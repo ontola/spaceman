@@ -6,25 +6,34 @@
 # it means every user has to uninstall and reinstall.
 #
 # Usage: tool/android_release_key.sh [path/to/spaceman-release.jks]
-# Needs keytool (comes with any JDK or Android Studio) and gh, logged in.
+# Needs keytool (comes with any JDK or Android Studio), openssl and gh,
+# logged in with access to the repository's secrets.
 set -euo pipefail
 
 keystore="${1:-$HOME/spaceman-release.jks}"
 alias=spaceman
 repo=ontola/spaceman
 
+# The password goes in a file next to the keystore (readable only by you),
+# never on screen, so it stays out of terminal logs.
+passfile="$keystore.password"
 if [ -e "$keystore" ]; then
   echo "$keystore exists; using it."
-  read -rsp "Its password: " password; echo
+  if [ -e "$passfile" ]; then
+    password="$(cat "$passfile")"
+  else
+    read -rsp "Its password: " password; echo
+  fi
 else
-  password="$(openssl rand -base64 24)"
-  keytool -genkeypair -v -keystore "$keystore" -alias "$alias" \
+  umask 077
+  password="$(openssl rand -base64 24 | tr -d '/+=')"
+  printf '%s' "$password" > "$passfile"
+  keytool -genkeypair -keystore "$keystore" -alias "$alias" \
     -keyalg RSA -keysize 4096 -validity 36500 \
-    -storepass "$password" -keypass "$password" \
+    -storepass:file "$passfile" -keypass:file "$passfile" \
     -dname "CN=SpaceMan, O=Ontola, C=NL"
-  echo
-  echo "Made $keystore. Its password (store it with the file):"
-  echo "  $password"
+  echo "Made $keystore, password in $passfile."
+  echo "Back both up somewhere safe (a password manager), then you may delete them here."
 fi
 
 base64 < "$keystore" | tr -d '\n' | gh secret set ANDROID_KEYSTORE --repo "$repo"

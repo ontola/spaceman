@@ -50,7 +50,7 @@ app. Until the secrets below exist, CI signs with a throwaway debug key that
 changes every build, so APK updates fail. Run once on your own machine:
 
 ```sh
-tool/android_release_key.sh ~/spaceman-release.jks
+tool/android_release_key.sh ~/spaceman-release.jks   # password goes to ~/spaceman-release.jks.password
 ```
 
 It makes the key and sets `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD`,
