@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:spaceman/src/rust/frb_generated.dart';
 
 import 'app_model.dart';
@@ -9,17 +12,24 @@ import 'screens/apps.dart';
 import 'screens/cleanup.dart';
 import 'screens/explorer.dart';
 import 'screens/protected.dart';
+import 'updater.dart';
 import 'widgets/fly_to.dart';
 import 'widgets/help.dart';
 import 'widgets/logo.dart';
 import 'widgets/scan_header.dart';
 import 'widgets/selection_bar.dart';
+import 'widgets/update_banner.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init();
   final model = AppModel();
   runApp(SpaceManApp(model: model));
+  unawaited(
+    getApplicationSupportDirectory().then(
+      (dir) => Updater.instance.start(dir.path),
+    ),
+  );
   await model.init();
 }
 
@@ -106,6 +116,7 @@ class _HomePageState extends State<HomePage> {
                 final wide = constraints.maxWidth >= 720;
                 final body = Column(
                   children: [
+                    UpdateBanner(updater: Updater.instance),
                     ScanHeader(model: model, showHelp: !wide),
                     const Divider(height: 1),
                     Expanded(child: page),

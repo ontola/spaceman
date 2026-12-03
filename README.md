@@ -38,6 +38,8 @@ Windows, Linux and Android from the same code. Website:
 All versions are on the [releases page](https://github.com/ontola/spaceman/releases).
 The newest build of `main` is the [development build](https://github.com/ontola/spaceman/releases/tag/dev).
 
+SpaceMan updates itself on every platform; see [docs/updates.md](docs/updates.md).
+
 ## Features
 
 - **Explore**: drill down through folders, largest first, as a treemap or
@@ -215,7 +217,8 @@ git tag v0.1.0 && git push origin v0.1.0
 ```
 
 CI builds macOS, Windows and Android and publishes them as release `v0.1.0`,
-which the download buttons above then point at.
+which the download buttons above then point at. Installed copies update to it
+by themselves; CI fails if the tag and `pubspec.yaml` disagree.
 
 ## Ideas
 

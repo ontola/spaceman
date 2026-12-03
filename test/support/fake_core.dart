@@ -312,6 +312,9 @@ class FakePathProvider extends PathProviderPlatform
 
   @override
   Future<String?> getApplicationDocumentsPath() async => '$dir/documents';
+
+  @override
+  Future<String?> getTemporaryPath() async => dir;
 }
 
 /// Sets up the fake core and path_provider for a test file.

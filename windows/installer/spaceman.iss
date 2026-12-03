@@ -46,3 +46,12 @@ Name: "{autodesktop}\SpaceMan"; Filename: "{app}\SpaceMan.exe"; Tasks: desktopic
 
 [Run]
 Filename: "{app}\SpaceMan.exe"; Description: "{cm:LaunchProgram,SpaceMan}"; Flags: nowait postinstall skipifsilent
+; SpaceMan updates itself by running this installer with /SILENT /RELAUNCH=1;
+; start it again once the new files are in place.
+Filename: "{app}\SpaceMan.exe"; Flags: nowait runasoriginaluser; Check: Relaunch
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
+end;
