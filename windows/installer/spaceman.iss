@@ -33,6 +33,9 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
+; One setup at a time: when an installer closes SpaceMan while an update is
+; waiting, the install-on-quit one finds this taken and stays out of the way.
+SetupMutex=SpaceManSetup
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
