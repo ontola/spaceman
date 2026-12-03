@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../platform.dart';
+import '../updater.dart';
+import 'update_banner.dart';
 
 /// Opens the help: what the tabs are for and the keyboard shortcuts.
 Future<void> showHelp(BuildContext context) =>
@@ -105,6 +107,10 @@ class _HelpDialog extends StatelessWidget {
                     ),
                 ],
               ),
+              if (Updater.instance.supported) ...[
+                heading('Updates'),
+                UpdateSettings(updater: Updater.instance),
+              ],
             ],
           ),
         ),

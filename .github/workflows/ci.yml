@@ -27,8 +27,22 @@ jobs:
 
   flutter:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      # The app compares this version with the update feed, so a tag must
+      # match pubspec: v0.3.0 with version 0.2.0 would offer the update
+      # forever.
+      - name: Version
+        id: version
+        run: |
+          version="$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' pubspec.yaml)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF_NAME#v}" != "$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in pubspec.yaml"
+            exit 1
+          fi
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -169,9 +183,25 @@ jobs:
         with:
           channel: stable
           cache: true
+      # Updates only install over an APK signed with the same key. Without
+      # the secrets (forks) the build falls back to a throwaway debug key.
+      - name: Release signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "No ANDROID_KEYSTORE secret: signing with a debug key, which cannot update earlier builds."
+            exit 0
+          fi
+          echo "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
       # arm64 only: every current phone, and emulators on Apple Silicon.
       # Building the Rust core for more ABIs would multiply the build time.
       - run: flutter build apk --release --target-platform android-arm64
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       - run: mv build/app/outputs/flutter-apk/app-release.apk SpaceMan-Android.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -210,7 +240,7 @@ jobs:
             SpaceMan-Linux-x86_64.tar.gz
 
   publish:
-    needs: [macos, windows, linux, android]
+    needs: [flutter, macos, windows, linux, android]
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
@@ -219,6 +249,40 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
+      # What the app checks for updates: the version, and where each
+      # platform's download is with its SHA-256. Apps read the one in the
+      # latest release; the dev release has one for testing
+      # (SPACEMAN_UPDATE_FEED, see docs/updates.md).
+      - name: Update feed
+        env:
+          VERSION: ${{ needs.flutter.outputs.version }}
+          TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || ((github.event_name == 'push' || github.base_ref == 'main') && 'dev' || format('dev-pr-{0}', github.event.number)) }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'EOF'
+          import hashlib, json, os
+          tag, repo = os.environ["TAG"], os.environ["REPO"]
+          assets = {
+              "macos": "SpaceMan-macOS.dmg",
+              "windows": "SpaceMan-Windows-Setup.exe",
+              "android": "SpaceMan-Android.apk",
+              "linux-appimage": "SpaceMan-Linux-x86_64.AppImage",
+          }
+          def entry(name):
+              data = open(name, "rb").read()
+              return {
+                  "url": f"https://github.com/{repo}/releases/download/{tag}/{name}",
+                  "sha256": hashlib.sha256(data).hexdigest(),
+                  "size": len(data),
+              }
+          feed = {
+              "version": os.environ["VERSION"],
+              "notes": f"https://github.com/{repo}/releases/tag/{tag}",
+              "assets": {key: entry(name) for key, name in assets.items()},
+          }
+          json.dump(feed, open("SpaceMan-update.json", "w"), indent=2)
+          EOF
+          cat SpaceMan-update.json
       # A tag like v0.1.0 publishes a release, which becomes "latest" and is
       # what the download links in the README point at. Asset names stay the
       # same for every version so those links keep working.
@@ -228,7 +292,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" SpaceMan-macOS.dmg SpaceMan-Windows-Setup.exe SpaceMan-Linux-x86_64.AppImage SpaceMan-Linux-x86_64.tar.gz SpaceMan-Android.apk \
+          gh release create "$GITHUB_REF_NAME" SpaceMan-macOS.dmg SpaceMan-Windows-Setup.exe SpaceMan-Linux-x86_64.AppImage SpaceMan-Linux-x86_64.tar.gz SpaceMan-Android.apk SpaceMan-update.json \
             --title "SpaceMan $GITHUB_REF_NAME" --generate-notes --latest \
             --notes "macOS: open the .dmg and drag SpaceMan to Applications (if macOS says it cannot check the app, right-click it and choose Open). Windows (unsigned): run SpaceMan-Windows-Setup.exe, and if SmartScreen warns, choose More info, Run anyway. Linux: make SpaceMan-Linux-x86_64.AppImage executable and run it, or unpack the .tar.gz. Android: open SpaceMan-Android.apk on your phone and allow installing from this source."
       # Pushes and pull requests into main share the "dev" release; a pull
@@ -243,6 +307,6 @@ jobs:
           TAG: ${{ (github.event_name == 'push' || github.base_ref == 'main') && 'dev' || format('dev-pr-{0}', github.event.number) }}
         run: |
           gh release delete "$TAG" --yes --cleanup-tag || true
-          gh release create "$TAG" SpaceMan-macOS.dmg SpaceMan-Windows-Setup.exe SpaceMan-Linux-x86_64.AppImage SpaceMan-Linux-x86_64.tar.gz SpaceMan-Android.apk --prerelease --target "$SHA" \
+          gh release create "$TAG" SpaceMan-macOS.dmg SpaceMan-Windows-Setup.exe SpaceMan-Linux-x86_64.AppImage SpaceMan-Linux-x86_64.tar.gz SpaceMan-Android.apk SpaceMan-update.json --prerelease --target "$SHA" \
             --title "Development build" \
             --notes "Latest builds ($SHA). macOS: open the .dmg and drag SpaceMan to Applications (if macOS says it cannot check the app, right-click it and choose Open). Windows (unsigned): run SpaceMan-Windows-Setup.exe, and if SmartScreen warns, choose More info, Run anyway. Linux: make SpaceMan-Linux-x86_64.AppImage executable and run it, or unpack the .tar.gz. Android: open SpaceMan-Android.apk on your phone and allow installing from this source."

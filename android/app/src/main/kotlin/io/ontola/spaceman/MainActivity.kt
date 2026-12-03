@@ -23,8 +23,11 @@ import io.flutter.plugin.common.MethodChannel
 /// reach. Their sizes come from StorageStatsManager, which needs "Usage
 /// access".
 class MainActivity : FlutterActivity() {
+    private var updater: SelfUpdater? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        updater = SelfUpdater(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "spaceman/storage")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -70,6 +73,12 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        updater?.dispose()
+        updater = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     private fun hasAccess(): Boolean =

@@ -25,15 +25,33 @@ android {
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
         // flag during build.
-        versionCode = flutter.versionCode
+        // Android refuses updates with a lower version code, so derive it
+        // from the version name (0.3.0 -> 300, 1.2.3 -> 10203) instead of
+        // relying on the build number in pubspec being bumped.
+        val parts = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)").find(flutter.versionName)
+            ?.groupValues?.drop(1)?.map { it.toInt() } ?: listOf(0, 0, 0)
+        versionCode = maxOf(flutter.versionCode, parts[0] * 10000 + parts[1] * 100 + parts[2])
         versionName = flutter.versionName
+    }
+
+    // Updates only install over a copy signed with the same key, so release
+    // builds need one fixed key. CI decodes it from the repository secrets
+    // (see docs/updates.md); without it, release builds use the debug key.
+    val keystore = System.getenv("ANDROID_KEYSTORE_PATH")
+    signingConfigs {
+        if (keystore != null) {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (keystore != null) "release" else "debug")
         }
     }
 }
