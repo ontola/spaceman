@@ -1,6 +1,6 @@
 //! Windows performance counters are sampled together so disk rates and GPU
 //! engine utilization describe the same interval.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::mem::size_of;
 
 use windows::core::{w, PCWSTR};
@@ -18,10 +18,12 @@ use super::{DiskLoad, GpuLoad};
 #[derive(Default)]
 pub(super) struct Devices {
     query: Option<Query>,
+    pub(super) process_gpu: HashMap<u32, f64>,
 }
 
 impl Devices {
     pub(super) fn sample(&mut self) -> (Vec<GpuLoad>, Vec<DiskLoad>) {
+        self.process_gpu.clear();
         if self.query.is_none() {
             self.query = Query::open();
         }
@@ -37,7 +39,8 @@ impl Devices {
             return Default::default();
         }
 
-        let gpus = gpu_loads(values(query.gpu), &query.adapter_names);
+        let (gpus, process_gpu) = gpu_loads(values(query.gpu), &query.adapter_names);
+        self.process_gpu = process_gpu;
         let mut disks = BTreeMap::new();
         for (counter, metric) in [(query.idle, 0), (query.read, 1), (query.write, 2)] {
             for (name, value) in values(counter) {
@@ -181,20 +184,23 @@ fn adapter_names() -> BTreeMap<u64, Option<String>> {
 fn gpu_loads(
     counters: Vec<(String, Option<f64>)>,
     names: &BTreeMap<u64, Option<String>>,
-) -> Vec<GpuLoad> {
+) -> (Vec<GpuLoad>, HashMap<u32, f64>) {
+    let mut processes = HashMap::<u32, f64>::new();
     let mut adapters = BTreeMap::<_, BTreeMap<u32, f64>>::new();
     for (name, value) in counters {
-        if let Some((luid, physical, engine)) = engine_id(&name) {
+        if let Some((pid, luid, physical, engine)) = engine_id(&name) {
             if matches!(names.get(&luid), Some(None)) {
                 continue;
             }
             let engines = adapters.entry((luid, physical)).or_default();
             if let Some(value) = value {
                 *engines.entry(engine).or_default() += value;
+                let busy = processes.entry(pid).or_default();
+                *busy = busy.max(value.min(100.0));
             }
         }
     }
-    adapters
+    let gpus = adapters
         .into_iter()
         .map(|((luid, physical), engines)| {
             let mut name = names
@@ -209,17 +215,19 @@ fn gpu_loads(
                 busy_percent: engines.into_values().reduce(f64::max).map(|p| p.min(100.0)),
             }
         })
-        .collect()
+        .collect();
+    (gpus, processes)
 }
 
-fn engine_id(instance: &str) -> Option<(u64, u32, u32)> {
-    let (_, adapter) = instance.split_once("_luid_")?;
+fn engine_id(instance: &str) -> Option<(u32, u64, u32, u32)> {
+    let (pid, adapter) = instance.split_once("_luid_")?;
     let (luid, rest) = adapter.split_once("_phys_")?;
     let (physical, rest) = rest.split_once("_eng_")?;
     let (engine, _) = rest.split_once("_engtype_")?;
     let (high, low) = luid.split_once('_')?;
     let hex = |s: &str| u32::from_str_radix(s.strip_prefix("0x")?, 16).ok();
     Some((
+        pid.strip_prefix("pid_")?.parse().ok()?,
         ((hex(high)? as u64) << 32) | hex(low)? as u64,
         physical.parse().ok()?,
         engine.parse().ok()?,
@@ -235,7 +243,7 @@ mod tests {
         let instance = |pid, adapter, engine| {
             format!("pid_{pid}_luid_0x00000000_0x{adapter:08x}_phys_0_eng_{engine}_engtype_3D")
         };
-        let gpus = gpu_loads(
+        let (gpus, processes) = gpu_loads(
             vec![
                 (instance(1, 10, 0), Some(55.0)),
                 (instance(2, 10, 0), Some(30.0)),
@@ -246,6 +254,8 @@ mod tests {
             ],
             &BTreeMap::from([(10, Some("GPU 0 · Test".into())), (12, None)]),
         );
+        assert_eq!(processes.get(&1), Some(&55.0));
+        assert_eq!(processes.get(&2), Some(&30.0));
         assert_eq!(gpus.len(), 2);
         assert_eq!(gpus[0].name, "GPU 0 · Test");
         assert_eq!(gpus[0].busy_percent, Some(85.0));

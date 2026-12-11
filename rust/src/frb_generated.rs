@@ -1112,6 +1112,20 @@ impl SseDecode for Vec<u8> {
     }
 }
 
+impl SseDecode for Vec<crate::core::performance::ProcessResourceLoad> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::core::performance::ProcessResourceLoad>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::spaceman::SuggestionView> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1228,6 +1242,10 @@ impl SseDecode for crate::core::performance::PerformanceSnapshot {
         let mut var_cpuPercent = <Option<f64>>::sse_decode(deserializer);
         let mut var_topCpuProcesses =
             <Vec<crate::core::performance::CpuProcessLoad>>::sse_decode(deserializer);
+        let mut var_processes =
+            <Vec<crate::core::performance::ProcessResourceLoad>>::sse_decode(deserializer);
+        let mut var_receiveBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
+        let mut var_sendBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
         let mut var_busiestCorePercent = <Option<f64>>::sse_decode(deserializer);
         let mut var_memoryPercent = <Option<f64>>::sse_decode(deserializer);
         let mut var_gpus = <Vec<crate::core::performance::GpuLoad>>::sse_decode(deserializer);
@@ -1235,10 +1253,45 @@ impl SseDecode for crate::core::performance::PerformanceSnapshot {
         return crate::core::performance::PerformanceSnapshot {
             cpu_percent: var_cpuPercent,
             top_cpu_processes: var_topCpuProcesses,
+            processes: var_processes,
+            receive_bytes_per_second: var_receiveBytesPerSecond,
+            send_bytes_per_second: var_sendBytesPerSecond,
             busiest_core_percent: var_busiestCorePercent,
             memory_percent: var_memoryPercent,
             gpus: var_gpus,
             disks: var_disks,
+        };
+    }
+}
+
+impl SseDecode for crate::core::performance::ProcessResourceLoad {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_appId = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_pid = <u32>::sse_decode(deserializer);
+        let mut var_startedAt = <i64>::sse_decode(deserializer);
+        let mut var_cpuPercent = <Option<f64>>::sse_decode(deserializer);
+        let mut var_memoryBytes = <Option<f64>>::sse_decode(deserializer);
+        let mut var_readBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
+        let mut var_writeBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
+        let mut var_gpuPercent = <Option<f64>>::sse_decode(deserializer);
+        let mut var_networkBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
+        let mut var_receiveBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
+        let mut var_sendBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
+        return crate::core::performance::ProcessResourceLoad {
+            app_id: var_appId,
+            name: var_name,
+            pid: var_pid,
+            started_at: var_startedAt,
+            cpu_percent: var_cpuPercent,
+            memory_bytes: var_memoryBytes,
+            read_bytes_per_second: var_readBytesPerSecond,
+            write_bytes_per_second: var_writeBytesPerSecond,
+            gpu_percent: var_gpuPercent,
+            network_bytes_per_second: var_networkBytesPerSecond,
+            receive_bytes_per_second: var_receiveBytesPerSecond,
+            send_bytes_per_second: var_sendBytesPerSecond,
         };
     }
 }
@@ -1654,6 +1707,9 @@ impl flutter_rust_bridge::IntoDart for crate::core::performance::PerformanceSnap
         [
             self.cpu_percent.into_into_dart().into_dart(),
             self.top_cpu_processes.into_into_dart().into_dart(),
+            self.processes.into_into_dart().into_dart(),
+            self.receive_bytes_per_second.into_into_dart().into_dart(),
+            self.send_bytes_per_second.into_into_dart().into_dart(),
             self.busiest_core_percent.into_into_dart().into_dart(),
             self.memory_percent.into_into_dart().into_dart(),
             self.gpus.into_into_dart().into_dart(),
@@ -1670,6 +1726,37 @@ impl flutter_rust_bridge::IntoIntoDart<crate::core::performance::PerformanceSnap
     for crate::core::performance::PerformanceSnapshot
 {
     fn into_into_dart(self) -> crate::core::performance::PerformanceSnapshot {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::core::performance::ProcessResourceLoad {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.app_id.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.pid.into_into_dart().into_dart(),
+            self.started_at.into_into_dart().into_dart(),
+            self.cpu_percent.into_into_dart().into_dart(),
+            self.memory_bytes.into_into_dart().into_dart(),
+            self.read_bytes_per_second.into_into_dart().into_dart(),
+            self.write_bytes_per_second.into_into_dart().into_dart(),
+            self.gpu_percent.into_into_dart().into_dart(),
+            self.network_bytes_per_second.into_into_dart().into_dart(),
+            self.receive_bytes_per_second.into_into_dart().into_dart(),
+            self.send_bytes_per_second.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::core::performance::ProcessResourceLoad
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::core::performance::ProcessResourceLoad>
+    for crate::core::performance::ProcessResourceLoad
+{
+    fn into_into_dart(self) -> crate::core::performance::ProcessResourceLoad {
         self
     }
 }
@@ -2030,6 +2117,16 @@ impl SseEncode for Vec<u8> {
     }
 }
 
+impl SseEncode for Vec<crate::core::performance::ProcessResourceLoad> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::core::performance::ProcessResourceLoad>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::spaceman::SuggestionView> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2124,10 +2221,34 @@ impl SseEncode for crate::core::performance::PerformanceSnapshot {
             self.top_cpu_processes,
             serializer,
         );
+        <Vec<crate::core::performance::ProcessResourceLoad>>::sse_encode(
+            self.processes,
+            serializer,
+        );
+        <Option<f64>>::sse_encode(self.receive_bytes_per_second, serializer);
+        <Option<f64>>::sse_encode(self.send_bytes_per_second, serializer);
         <Option<f64>>::sse_encode(self.busiest_core_percent, serializer);
         <Option<f64>>::sse_encode(self.memory_percent, serializer);
         <Vec<crate::core::performance::GpuLoad>>::sse_encode(self.gpus, serializer);
         <Vec<crate::core::performance::DiskLoad>>::sse_encode(self.disks, serializer);
+    }
+}
+
+impl SseEncode for crate::core::performance::ProcessResourceLoad {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.app_id, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <u32>::sse_encode(self.pid, serializer);
+        <i64>::sse_encode(self.started_at, serializer);
+        <Option<f64>>::sse_encode(self.cpu_percent, serializer);
+        <Option<f64>>::sse_encode(self.memory_bytes, serializer);
+        <Option<f64>>::sse_encode(self.read_bytes_per_second, serializer);
+        <Option<f64>>::sse_encode(self.write_bytes_per_second, serializer);
+        <Option<f64>>::sse_encode(self.gpu_percent, serializer);
+        <Option<f64>>::sse_encode(self.network_bytes_per_second, serializer);
+        <Option<f64>>::sse_encode(self.receive_bytes_per_second, serializer);
+        <Option<f64>>::sse_encode(self.send_bytes_per_second, serializer);
     }
 }
 

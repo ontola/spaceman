@@ -86,6 +86,9 @@ class GpuLoad {
 class PerformanceSnapshot {
   final double? cpuPercent;
   final List<CpuProcessLoad> topCpuProcesses;
+  final List<ProcessResourceLoad> processes;
+  final double? receiveBytesPerSecond;
+  final double? sendBytesPerSecond;
   final double? busiestCorePercent;
 
   /// Percentage of physical memory that is unavailable for new work.
@@ -96,6 +99,9 @@ class PerformanceSnapshot {
   const PerformanceSnapshot({
     this.cpuPercent,
     required this.topCpuProcesses,
+    required this.processes,
+    this.receiveBytesPerSecond,
+    this.sendBytesPerSecond,
     this.busiestCorePercent,
     this.memoryPercent,
     required this.gpus,
@@ -106,6 +112,9 @@ class PerformanceSnapshot {
   int get hashCode =>
       cpuPercent.hashCode ^
       topCpuProcesses.hashCode ^
+      processes.hashCode ^
+      receiveBytesPerSecond.hashCode ^
+      sendBytesPerSecond.hashCode ^
       busiestCorePercent.hashCode ^
       memoryPercent.hashCode ^
       gpus.hashCode ^
@@ -118,8 +127,79 @@ class PerformanceSnapshot {
           runtimeType == other.runtimeType &&
           cpuPercent == other.cpuPercent &&
           topCpuProcesses == other.topCpuProcesses &&
+          processes == other.processes &&
+          receiveBytesPerSecond == other.receiveBytesPerSecond &&
+          sendBytesPerSecond == other.sendBytesPerSecond &&
           busiestCorePercent == other.busiestCorePercent &&
           memoryPercent == other.memoryPercent &&
           gpus == other.gpus &&
           disks == other.disks;
+}
+
+class ProcessResourceLoad {
+  /// Executable or app bundle shared by this application's processes.
+  final String appId;
+  final String name;
+  final int pid;
+  final PlatformInt64 startedAt;
+
+  /// Share of whole-machine CPU capacity.
+  final double? cpuPercent;
+  final double? memoryBytes;
+  final double? readBytesPerSecond;
+  final double? writeBytesPerSecond;
+  final double? gpuPercent;
+
+  /// Total attributed traffic, including on systems that only expose a combined counter.
+  final double? networkBytesPerSecond;
+  final double? receiveBytesPerSecond;
+  final double? sendBytesPerSecond;
+
+  const ProcessResourceLoad({
+    required this.appId,
+    required this.name,
+    required this.pid,
+    required this.startedAt,
+    this.cpuPercent,
+    this.memoryBytes,
+    this.readBytesPerSecond,
+    this.writeBytesPerSecond,
+    this.gpuPercent,
+    this.networkBytesPerSecond,
+    this.receiveBytesPerSecond,
+    this.sendBytesPerSecond,
+  });
+
+  @override
+  int get hashCode =>
+      appId.hashCode ^
+      name.hashCode ^
+      pid.hashCode ^
+      startedAt.hashCode ^
+      cpuPercent.hashCode ^
+      memoryBytes.hashCode ^
+      readBytesPerSecond.hashCode ^
+      writeBytesPerSecond.hashCode ^
+      gpuPercent.hashCode ^
+      networkBytesPerSecond.hashCode ^
+      receiveBytesPerSecond.hashCode ^
+      sendBytesPerSecond.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ProcessResourceLoad &&
+          runtimeType == other.runtimeType &&
+          appId == other.appId &&
+          name == other.name &&
+          pid == other.pid &&
+          startedAt == other.startedAt &&
+          cpuPercent == other.cpuPercent &&
+          memoryBytes == other.memoryBytes &&
+          readBytesPerSecond == other.readBytesPerSecond &&
+          writeBytesPerSecond == other.writeBytesPerSecond &&
+          gpuPercent == other.gpuPercent &&
+          networkBytesPerSecond == other.networkBytesPerSecond &&
+          receiveBytesPerSecond == other.receiveBytesPerSecond &&
+          sendBytesPerSecond == other.sendBytesPerSecond;
 }

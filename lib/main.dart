@@ -21,6 +21,7 @@ Future<void> main() async {
   await RustLib.init();
   final model = AppModel();
   runApp(SpaceManApp(model: model));
+  model.performance.start();
   await model.init();
 }
 
@@ -89,7 +90,9 @@ class _HomePageState extends State<HomePage> {
           0 => ExplorerScreen(model: model),
           1 => CleanupScreen(model: model),
           2 => ProtectedScreen(model: model),
-          AppModel.performanceTab => const PerformanceScreen(),
+          AppModel.performanceTab => PerformanceScreen(
+            recorder: model.performance,
+          ),
           _ => AppsScreen(model: model),
         };
         final cleanupBadge = model.suggestions.isEmpty

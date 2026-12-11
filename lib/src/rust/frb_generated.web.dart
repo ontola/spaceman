@@ -134,6 +134,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<ProcessResourceLoad> dco_decode_list_process_resource_load(dynamic raw);
+
+  @protected
   List<SuggestionView> dco_decode_list_suggestion_view(dynamic raw);
 
   @protected
@@ -159,6 +162,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PerformanceSnapshot dco_decode_performance_snapshot(dynamic raw);
+
+  @protected
+  ProcessResourceLoad dco_decode_process_resource_load(dynamic raw);
 
   @protected
   ProtectionState dco_decode_protection_state(dynamic raw);
@@ -300,6 +306,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  List<ProcessResourceLoad> sse_decode_list_process_resource_load(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<SuggestionView> sse_decode_list_suggestion_view(
     SseDeserializer deserializer,
   );
@@ -331,6 +342,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PerformanceSnapshot sse_decode_performance_snapshot(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ProcessResourceLoad sse_decode_process_resource_load(
     SseDeserializer deserializer,
   );
 
@@ -505,6 +521,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_process_resource_load(
+    List<ProcessResourceLoad> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_suggestion_view(
     List<SuggestionView> self,
     SseSerializer serializer,
@@ -546,6 +568,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_performance_snapshot(
     PerformanceSnapshot self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_process_resource_load(
+    ProcessResourceLoad self,
     SseSerializer serializer,
   );
 

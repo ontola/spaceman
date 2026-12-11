@@ -48,13 +48,22 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   `target`, Flutter `build`, Xcode DerivedData, ...), logs, the Trash, old
   downloads and files of a gigabyte or more, grouped by kind. Nothing is
   ticked for you.
-- **Performance** shows a minute of live CPU, memory, GPU and disk activity.
-  Repeat the task that feels slow with this tab open. The summary flags
-  resources that stay busy across three readings. Check the busiest logical
-  core when overall CPU use looks low, or the top CPU processes to see which
-  apps are doing work. Each physical disk shows its read and write rates.
-  Windows and Linux also report disk active time. GPU utilization depends on
-  driver support, and Android can restrict access to system counters.
+- **Performance** records CPU, memory, GPU, disk and network activity while
+  SpaceMan is running. The process history chart covers the last 1, 5 or
+  15 minutes. Hover or touch a time to see the usage and PID behind each
+  color. Click to hold a reading and open **Other processes** to see its
+  contributors. Search to follow one process, or group processes by application.
+  Choose **Network** for combined traffic, or inspect receive and send rates.
+  SpaceMan keeps recent samples in its local cache across restarts and shows
+  gaps when it was closed or the computer was asleep.
+- The system overview highlights repeated high readings and shows the busiest
+  logical core and each physical disk. The available process and device
+  counters depend on the OS, driver and permissions. Network interface totals
+  remain visible when traffic cannot be attributed to individual processes.
+  On Windows the combined per-process network estimate can undercount transfers.
+  Separate receive/send readings use Windows performance tracing when permitted.
+  macOS reads directional counters through `nettop`. Linux and Android show
+  interface traffic totals.
 - **Do not touch**: protect any file or folder. Protected items, and
   everything inside them, are never suggested and cannot be removed.
 - Removing moves items to the Trash, so it can be undone. Folders that apps

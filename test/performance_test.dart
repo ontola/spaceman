@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spaceman/screens/performance.dart';
+import 'package:spaceman/performance_recorder.dart';
 import 'package:spaceman/src/rust/api/performance.dart';
 import 'package:spaceman/src/rust/core/performance.dart';
 
@@ -32,6 +33,7 @@ PerformanceSnapshot _snapshot({
   cpuPercent: cpu,
   busiestCorePercent: core,
   memoryPercent: 45,
+  processes: const [],
   topCpuProcesses: const [
     CpuProcessLoad(name: 'Compiler', pid: 321, cpuPercent: 18.3),
   ],
@@ -51,9 +53,16 @@ Future<void> _show(
   Future<PerformanceMonitor> Function() open,
 ) async {
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  final recorder = PerformanceRecorder(
+    openMonitor: open,
+    openArchive: null,
+    recordWhenHidden: false,
+  );
+  addTearDown(recorder.dispose);
+  recorder.start();
   await tester.pumpWidget(
     MaterialApp(
-      home: Scaffold(body: PerformanceScreen(openMonitor: open)),
+      home: Scaffold(body: PerformanceScreen(recorder: recorder)),
     ),
   );
   await tester.pump();
@@ -102,6 +111,8 @@ void main() {
       expect(find.text('321'), findsOneWidget);
       expect(find.text('18.3%'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
+      expect(monitor.disposed, isFalse);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       expect(monitor.disposed, isTrue);
     },
   );
@@ -130,12 +141,46 @@ void main() {
       expect(second.calls, 1);
       expect(find.text('Checking for sustained load'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       await _tick(tester);
       expect(second.disposed, isTrue);
       expect(opened, 2);
       expect(second.calls, 1);
     },
   );
+
+  testWidgets('records a hidden desktop and breaks the timeline after sleep', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final first = _Monitor(() async => _snapshot(cpu: 70));
+    final next = _Monitor(() async => _snapshot());
+    var opened = 0;
+    var time = DateTime(2026, 12, 11, 12);
+    final recorder = PerformanceRecorder(
+      openMonitor: () async => ++opened == 1 ? first : next,
+      openArchive: null,
+      recordWhenHidden: true,
+      now: () => time,
+    );
+    recorder.start();
+    await tester.pump();
+    expect(recorder.frames, hasLength(1));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    time = time.add(const Duration(seconds: 2));
+    await _tick(tester);
+    expect(recorder.frames.last.gapBefore, isFalse);
+    expect(first.calls, 2);
+    time = time.add(const Duration(minutes: 2));
+    await _tick(tester);
+    expect(first.disposed, isTrue);
+    expect(recorder.frames, hasLength(3));
+    expect(recorder.frames.last.gapBefore, isTrue);
+    expect(next.calls, 1);
+    expect(recorder.recent, hasLength(1));
+    recorder.dispose();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  });
 
   testWidgets('retries a failed monitor and reports missing measurements', (
     tester,
@@ -146,6 +191,7 @@ void main() {
         busiestCorePercent: null,
         memoryPercent: null,
         topCpuProcesses: [],
+        processes: [],
         gpus: [],
         disks: [],
       ),

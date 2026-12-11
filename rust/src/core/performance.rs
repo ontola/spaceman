@@ -1,16 +1,21 @@
 use std::collections::HashMap;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use sysinfo::{
-    MemoryRefreshKind, ProcessRefreshKind, ProcessesToUpdate, System, MINIMUM_CPU_UPDATE_INTERVAL,
+    MemoryRefreshKind, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind,
+    MINIMUM_CPU_UPDATE_INTERVAL,
 };
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+mod network;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+mod windows_process;
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use linux::Devices;
@@ -38,10 +43,31 @@ pub struct CpuProcessLoad {
     pub cpu_percent: f64,
 }
 
+pub struct ProcessResourceLoad {
+    /// Executable or app bundle shared by this application's processes.
+    pub app_id: String,
+    pub name: String,
+    pub pid: u32,
+    pub started_at: i64,
+    /// Share of whole-machine CPU capacity.
+    pub cpu_percent: Option<f64>,
+    pub memory_bytes: Option<f64>,
+    pub read_bytes_per_second: Option<f64>,
+    pub write_bytes_per_second: Option<f64>,
+    pub gpu_percent: Option<f64>,
+    /// Total attributed traffic, including on systems that only expose a combined counter.
+    pub network_bytes_per_second: Option<f64>,
+    pub receive_bytes_per_second: Option<f64>,
+    pub send_bytes_per_second: Option<f64>,
+}
+
 /// Each missing value denotes a counter still warming up or unavailable.
 pub struct PerformanceSnapshot {
     pub cpu_percent: Option<f64>,
     pub top_cpu_processes: Vec<CpuProcessLoad>,
+    pub processes: Vec<ProcessResourceLoad>,
+    pub receive_bytes_per_second: Option<f64>,
+    pub send_bytes_per_second: Option<f64>,
     pub busiest_core_percent: Option<f64>,
     /// Percentage of physical memory that is unavailable for new work.
     pub memory_percent: Option<f64>,
@@ -53,8 +79,8 @@ pub struct PerformanceSnapshot {
 pub(crate) struct Sampler {
     system: System,
     cpu_baseline: Option<Instant>,
-    // PID and start time identify one process even when PIDs are recycled.
-    process_times: HashMap<(u32, u64), u64>,
+    previous: HashMap<u32, ProcessCounters>,
+    network: network::NetworkSampler,
     #[cfg(any(
         windows,
         target_os = "linux",
@@ -66,26 +92,44 @@ pub(crate) struct Sampler {
 
 impl Sampler {
     pub(crate) fn sample(&mut self) -> PerformanceSnapshot {
+        #[cfg(any(
+            windows,
+            target_os = "linux",
+            target_os = "android",
+            target_os = "macos"
+        ))]
+        let (gpus, disks) = self.devices.sample();
+        #[cfg(not(any(
+            windows,
+            target_os = "linux",
+            target_os = "android",
+            target_os = "macos"
+        )))]
+        let (gpus, disks) = (Vec::new(), Vec::new());
+
+        let net = self.network.sample();
         let now = Instant::now();
         let mut cpu_percent = None;
         let mut busiest_core_percent = None;
-        let mut top_cpu_processes = Vec::new();
-        if self
+        let refresh_processes = self
             .cpu_baseline
-            .is_none_or(|last| now.duration_since(last) >= MINIMUM_CPU_UPDATE_INTERVAL)
-        {
+            .is_none_or(|last| now.duration_since(last) >= MINIMUM_CPU_UPDATE_INTERVAL);
+        let mut elapsed = None;
+        if refresh_processes {
             self.system.refresh_cpu_usage();
-            self.system.refresh_processes_specifics(
-                ProcessesToUpdate::All,
-                true,
-                ProcessRefreshKind::nothing().with_cpu().without_tasks(),
-            );
+            let refresh = ProcessRefreshKind::nothing()
+                .with_exe(UpdateKind::OnlyIfNotSet)
+                .without_tasks();
+            // The Windows system-wide snapshot already includes CPU and memory.
+            #[cfg(not(windows))]
+            let refresh = refresh.with_cpu().with_memory();
+            self.system
+                .refresh_processes_specifics(ProcessesToUpdate::All, true, refresh);
             let measured_at = Instant::now();
-            let elapsed = self
+            elapsed = self
                 .cpu_baseline
                 .replace(measured_at)
-                .map(|previous| measured_at.duration_since(previous));
-            top_cpu_processes = self.top_processes(elapsed);
+                .map(|p| measured_at.duration_since(p));
             if !self.system.cpus().is_empty() && elapsed.is_some() {
                 let percent = |value: f32| {
                     value
@@ -108,67 +152,249 @@ impl Sampler {
         let memory_percent = (total > 0 && available <= total)
             .then(|| (total - available) as f64 * 100.0 / total as f64);
 
-        #[cfg(any(
-            windows,
-            target_os = "linux",
-            target_os = "android",
-            target_os = "macos"
-        ))]
-        let (gpus, disks) = self.devices.sample();
-        #[cfg(not(any(
-            windows,
-            target_os = "linux",
-            target_os = "android",
-            target_os = "macos"
-        )))]
-        let (gpus, disks) = (Vec::new(), Vec::new());
-
+        let mut processes = if refresh_processes {
+            self.process_loads(elapsed, &net)
+        } else {
+            Vec::new()
+        };
+        // PID order keeps the bridge payload and UI series deterministic.
+        processes.sort_unstable_by_key(|p| p.pid);
+        let top_cpu_processes = top_cpu_processes(&processes);
         PerformanceSnapshot {
             cpu_percent,
             busiest_core_percent,
             top_cpu_processes,
+            processes,
+            receive_bytes_per_second: net.receive,
+            send_bytes_per_second: net.send,
             memory_percent,
             gpus,
             disks,
         }
     }
-    fn top_processes(&mut self, elapsed: Option<Duration>) -> Vec<CpuProcessLoad> {
-        // Use the change in CPU time for processes observed in both samples.
-        // On Windows a newly seen process can report a lifetime-average rate.
-        let previous = std::mem::take(&mut self.process_times);
-        let capacity_ms =
-            elapsed.unwrap_or_default().as_secs_f64() * 1000.0 * self.system.cpus().len() as f64;
-        let mut active = Vec::new();
+
+    fn process_loads(
+        &mut self,
+        elapsed: Option<Duration>,
+        net: &network::NetworkSample,
+    ) -> Vec<ProcessResourceLoad> {
+        let previous = std::mem::take(&mut self.previous);
+        let mut loads = Vec::with_capacity(self.system.processes().len());
+        #[cfg(windows)]
+        let mut counters = windows_process::read();
+        let cores = self.system.cpus().len();
+        let seconds = elapsed
+            .map(|duration| duration.as_secs_f64())
+            .filter(|s| *s > 0.0);
         for process in self.system.processes().values() {
             let pid = process.pid().as_u32();
+            // Windows accounts idle time under PID 0.
             if cfg!(windows) && pid == 0 {
                 continue;
-            } // Windows idle process
-            let key = (pid, process.start_time());
-            let total = process.accumulated_cpu_time();
-            self.process_times.insert(key, total);
-            if let Some(delta) = previous.get(&key).and_then(|old| total.checked_sub(*old)) {
-                if delta > 0 && capacity_ms > 0.0 {
-                    active.push((delta, process));
+            }
+            #[cfg(windows)]
+            let Some(current) = counters.remove(&pid) else {
+                continue;
+            };
+            #[cfg(windows)]
+            if process.start_time() != 0 && current.started_at != process.start_time() as i64 {
+                // A PID was recycled between metadata and counter enumeration.
+                continue;
+            }
+            #[cfg(not(windows))]
+            let current = ProcessCounters::read(process);
+            let old = current.same_process(previous.get(&pid));
+            let rate = |get: fn(&ProcessCounters) -> Option<u64>| {
+                counter_rate(get(&current), old.and_then(get), seconds)
+            };
+            let cpu_percent = rate(|c| c.cpu_ms)
+                .filter(|_| cores > 0)
+                .map(|ms| (ms / (10.0 * cores as f64)).min(100.0));
+            let (mut receive, mut send) = (None, None);
+            if old.is_some() {
+                if let Some(rates) = net.processes.get(&pid) {
+                    (receive, send) = *rates;
+                } else if net.process_coverage {
+                    (receive, send) = (Some(0.0), Some(0.0));
                 }
             }
+            let network = receive
+                .zip(send)
+                .map(|(r, s)| r + s)
+                .or_else(|| rate(|c| c.network));
+            #[cfg(any(windows, target_os = "linux"))]
+            let gpu_percent = old.and_then(|_| self.devices.process_gpu.get(&pid).copied());
+            #[cfg(not(any(windows, target_os = "linux")))]
+            let gpu_percent = None;
+            let name = process.name().to_string_lossy().into_owned();
+            loads.push(ProcessResourceLoad {
+                app_id: app_id(process.exe(), &name),
+                name,
+                pid,
+                started_at: current.started_at,
+                cpu_percent,
+                gpu_percent,
+                memory_bytes: current.memory.map(|bytes| bytes as f64),
+                read_bytes_per_second: rate(|c| c.read),
+                write_bytes_per_second: rate(|c| c.write),
+                receive_bytes_per_second: receive,
+                send_bytes_per_second: send,
+                network_bytes_per_second: network,
+            });
+            self.previous.insert(pid, current);
         }
-        active.sort_unstable_by_key(|(delta, process)| (std::cmp::Reverse(*delta), process.pid()));
-        active
-            .into_iter()
-            .take(5)
-            .map(|(delta, process)| CpuProcessLoad {
-                pid: process.pid().as_u32(),
-                name: process.name().to_string_lossy().into_owned(),
-                cpu_percent: (100.0 * delta as f64 / capacity_ms).min(100.0),
-            })
-            .collect()
+        loads
     }
+}
+
+fn top_cpu_processes(processes: &[ProcessResourceLoad]) -> Vec<CpuProcessLoad> {
+    let mut active: Vec<_> = processes
+        .iter()
+        .filter_map(|p| {
+            let busy = p.cpu_percent?;
+            (busy > 0.0).then_some((p, busy))
+        })
+        .collect();
+    active.sort_unstable_by(|(a, x), (b, y)| y.total_cmp(x).then(a.pid.cmp(&b.pid)));
+    active
+        .into_iter()
+        .take(5)
+        .map(|(p, cpu_percent)| CpuProcessLoad {
+            pid: p.pid,
+            name: p.name.clone(),
+            cpu_percent,
+        })
+        .collect()
+}
+
+fn app_id(executable: Option<&Path>, name: &str) -> String {
+    let path = executable.filter(|p| !p.as_os_str().is_empty());
+    #[cfg(target_os = "macos")]
+    let path = path.map(|p| {
+        p.ancestors()
+            .filter(|a| a.extension().is_some_and(|ext| ext == "app"))
+            .last()
+            .unwrap_or(p)
+    });
+    let identity = path.map(|p| p.to_string_lossy()).unwrap_or(name.into());
+    #[cfg(windows)]
+    let identity = identity.to_lowercase();
+    // Stable FNV-1a key, so local history needn't store executable paths.
+    let mut hash = 0xcbf29ce484222325_u64;
+    for byte in identity.bytes() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+    }
+    let kind = if path.is_some() { "exe" } else { "name" };
+    format!("{kind}-{hash:016x}")
+}
+
+struct ProcessCounters {
+    // Native creation stamp where available, including subsecond precision.
+    birth: u64,
+    started_at: i64,
+    cpu_ms: Option<u64>,
+    memory: Option<u64>,
+    read: Option<u64>,
+    write: Option<u64>,
+    network: Option<u64>,
+}
+
+impl ProcessCounters {
+    fn same_process<'a>(&self, previous: Option<&'a Self>) -> Option<&'a Self> {
+        previous.filter(|p| p.birth == self.birth)
+    }
+}
+
+fn counter_rate(current: Option<u64>, previous: Option<u64>, seconds: Option<f64>) -> Option<f64> {
+    Some(current?.checked_sub(previous?)? as f64 / seconds?)
+}
+
+#[cfg(not(windows))]
+impl ProcessCounters {
+    fn read(process: &sysinfo::Process) -> Self {
+        let pid = process.pid().as_u32();
+        let io = process_disk_bytes(pid);
+        Self {
+            birth: process.start_time(),
+            started_at: process.start_time() as i64,
+            cpu_ms: Some(process.accumulated_cpu_time()),
+            memory: (process.memory() > 0).then(|| process.memory()),
+            read: io.map(|(r, _)| r),
+            write: io.map(|(_, w)| w),
+            network: None,
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn process_disk_bytes(pid: u32) -> Option<(u64, u64)> {
+    let io = std::fs::read_to_string(format!("/proc/{pid}/io")).ok()?;
+    let field = |key| {
+        io.lines()
+            .find_map(|line| line.strip_prefix(key))?
+            .trim()
+            .parse()
+            .ok()
+    };
+    Some((field("read_bytes:")?, field("write_bytes:")?))
+}
+
+#[cfg(target_os = "macos")]
+fn process_disk_bytes(pid: u32) -> Option<(u64, u64)> {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage_info_v2>::uninit();
+    let result =
+        unsafe { libc::proc_pid_rusage(pid as _, libc::RUSAGE_INFO_V2, usage.as_mut_ptr().cast()) };
+    if result != 0 {
+        return None;
+    }
+    let usage = unsafe { usage.assume_init() };
+    Some((usage.ri_diskio_bytesread, usage.ri_diskio_byteswritten))
+}
+
+#[cfg(not(any(
+    windows,
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos"
+)))]
+fn process_disk_bytes(_pid: u32) -> Option<(u64, u64)> {
+    None
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rates_require_consecutive_counters_from_the_same_process() {
+        let counters = |birth| ProcessCounters {
+            birth,
+            started_at: 0,
+            cpu_ms: Some(11),
+            memory: None,
+            read: None,
+            write: None,
+            network: None,
+        };
+        let prior = counters(10);
+        let same = counters(10);
+        let recycled = counters(11);
+        assert!(same.same_process(Some(&prior)).is_some());
+        assert!(recycled.same_process(Some(&prior)).is_none());
+        assert_eq!(counter_rate(Some(1000), None, Some(2.0)), None);
+        assert_eq!(counter_rate(Some(1000), Some(900), Some(2.0)), Some(50.0));
+        assert_eq!(counter_rate(Some(100), Some(900), Some(2.0)), None);
+        assert_eq!(counter_rate(Some(900), Some(900), Some(2.0)), Some(0.0));
+    }
+
+    #[test]
+    fn app_keys_group_the_same_executable_without_retaining_its_path() {
+        let a = app_id(Some(Path::new("/opt/one/editor")), "editor");
+        assert_eq!(a, app_id(Some(Path::new("/opt/one/editor")), "worker"));
+        assert_ne!(a, app_id(Some(Path::new("/opt/two/editor")), "editor"));
+        assert_ne!(a, app_id(None, "editor"));
+        assert!(!a.contains("editor"));
+    }
 
     #[test]
     fn new_monitor_needs_a_cpu_baseline() {

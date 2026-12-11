@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'drives.dart';
 import 'paths.dart';
+import 'performance_recorder.dart';
 import 'platform.dart';
 import 'src/rust/api/spaceman.dart' as core;
 
@@ -44,6 +45,7 @@ typedef UnscannedPart = ({UnscannedKind kind, int size});
 /// App-wide state. The scanned tree itself lives in Rust; this only keeps
 /// track of what the UI is showing and forwards actions to the core.
 class AppModel extends ChangeNotifier {
+  final performance = PerformanceRecorder();
   late String _configDir;
 
   String root = '';
@@ -546,6 +548,7 @@ class AppModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    performance.dispose();
     _lifecycle?.dispose();
     _scanSub?.cancel();
     super.dispose();

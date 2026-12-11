@@ -1031,6 +1031,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<ProcessResourceLoad> dco_decode_list_process_resource_load(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_process_resource_load)
+        .toList();
+  }
+
+  @protected
   List<SuggestionView> dco_decode_list_suggestion_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_suggestion_view).toList();
@@ -1096,15 +1104,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PerformanceSnapshot dco_decode_performance_snapshot(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return PerformanceSnapshot(
       cpuPercent: dco_decode_opt_box_autoadd_f_64(arr[0]),
       topCpuProcesses: dco_decode_list_cpu_process_load(arr[1]),
-      busiestCorePercent: dco_decode_opt_box_autoadd_f_64(arr[2]),
-      memoryPercent: dco_decode_opt_box_autoadd_f_64(arr[3]),
-      gpus: dco_decode_list_gpu_load(arr[4]),
-      disks: dco_decode_list_disk_load(arr[5]),
+      processes: dco_decode_list_process_resource_load(arr[2]),
+      receiveBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[3]),
+      sendBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[4]),
+      busiestCorePercent: dco_decode_opt_box_autoadd_f_64(arr[5]),
+      memoryPercent: dco_decode_opt_box_autoadd_f_64(arr[6]),
+      gpus: dco_decode_list_gpu_load(arr[7]),
+      disks: dco_decode_list_disk_load(arr[8]),
+    );
+  }
+
+  @protected
+  ProcessResourceLoad dco_decode_process_resource_load(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    return ProcessResourceLoad(
+      appId: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      pid: dco_decode_u_32(arr[2]),
+      startedAt: dco_decode_i_64(arr[3]),
+      cpuPercent: dco_decode_opt_box_autoadd_f_64(arr[4]),
+      memoryBytes: dco_decode_opt_box_autoadd_f_64(arr[5]),
+      readBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[6]),
+      writeBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[7]),
+      gpuPercent: dco_decode_opt_box_autoadd_f_64(arr[8]),
+      networkBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[9]),
+      receiveBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[10]),
+      sendBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[11]),
     );
   }
 
@@ -1484,6 +1517,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<ProcessResourceLoad> sse_decode_list_process_resource_load(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ProcessResourceLoad>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_process_resource_load(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<SuggestionView> sse_decode_list_suggestion_view(
     SseDeserializer deserializer,
   ) {
@@ -1601,6 +1648,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_cpuPercent = sse_decode_opt_box_autoadd_f_64(deserializer);
     var var_topCpuProcesses = sse_decode_list_cpu_process_load(deserializer);
+    var var_processes = sse_decode_list_process_resource_load(deserializer);
+    var var_receiveBytesPerSecond = sse_decode_opt_box_autoadd_f_64(
+      deserializer,
+    );
+    var var_sendBytesPerSecond = sse_decode_opt_box_autoadd_f_64(deserializer);
     var var_busiestCorePercent = sse_decode_opt_box_autoadd_f_64(deserializer);
     var var_memoryPercent = sse_decode_opt_box_autoadd_f_64(deserializer);
     var var_gpus = sse_decode_list_gpu_load(deserializer);
@@ -1608,10 +1660,50 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return PerformanceSnapshot(
       cpuPercent: var_cpuPercent,
       topCpuProcesses: var_topCpuProcesses,
+      processes: var_processes,
+      receiveBytesPerSecond: var_receiveBytesPerSecond,
+      sendBytesPerSecond: var_sendBytesPerSecond,
       busiestCorePercent: var_busiestCorePercent,
       memoryPercent: var_memoryPercent,
       gpus: var_gpus,
       disks: var_disks,
+    );
+  }
+
+  @protected
+  ProcessResourceLoad sse_decode_process_resource_load(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_appId = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_pid = sse_decode_u_32(deserializer);
+    var var_startedAt = sse_decode_i_64(deserializer);
+    var var_cpuPercent = sse_decode_opt_box_autoadd_f_64(deserializer);
+    var var_memoryBytes = sse_decode_opt_box_autoadd_f_64(deserializer);
+    var var_readBytesPerSecond = sse_decode_opt_box_autoadd_f_64(deserializer);
+    var var_writeBytesPerSecond = sse_decode_opt_box_autoadd_f_64(deserializer);
+    var var_gpuPercent = sse_decode_opt_box_autoadd_f_64(deserializer);
+    var var_networkBytesPerSecond = sse_decode_opt_box_autoadd_f_64(
+      deserializer,
+    );
+    var var_receiveBytesPerSecond = sse_decode_opt_box_autoadd_f_64(
+      deserializer,
+    );
+    var var_sendBytesPerSecond = sse_decode_opt_box_autoadd_f_64(deserializer);
+    return ProcessResourceLoad(
+      appId: var_appId,
+      name: var_name,
+      pid: var_pid,
+      startedAt: var_startedAt,
+      cpuPercent: var_cpuPercent,
+      memoryBytes: var_memoryBytes,
+      readBytesPerSecond: var_readBytesPerSecond,
+      writeBytesPerSecond: var_writeBytesPerSecond,
+      gpuPercent: var_gpuPercent,
+      networkBytesPerSecond: var_networkBytesPerSecond,
+      receiveBytesPerSecond: var_receiveBytesPerSecond,
+      sendBytesPerSecond: var_sendBytesPerSecond,
     );
   }
 
@@ -2006,6 +2098,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_process_resource_load(
+    List<ProcessResourceLoad> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_process_resource_load(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_suggestion_view(
     List<SuggestionView> self,
     SseSerializer serializer,
@@ -2112,10 +2216,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_opt_box_autoadd_f_64(self.cpuPercent, serializer);
     sse_encode_list_cpu_process_load(self.topCpuProcesses, serializer);
+    sse_encode_list_process_resource_load(self.processes, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.receiveBytesPerSecond, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.sendBytesPerSecond, serializer);
     sse_encode_opt_box_autoadd_f_64(self.busiestCorePercent, serializer);
     sse_encode_opt_box_autoadd_f_64(self.memoryPercent, serializer);
     sse_encode_list_gpu_load(self.gpus, serializer);
     sse_encode_list_disk_load(self.disks, serializer);
+  }
+
+  @protected
+  void sse_encode_process_resource_load(
+    ProcessResourceLoad self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.appId, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_u_32(self.pid, serializer);
+    sse_encode_i_64(self.startedAt, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.cpuPercent, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.memoryBytes, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.readBytesPerSecond, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.writeBytesPerSecond, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.gpuPercent, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.networkBytesPerSecond, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.receiveBytesPerSecond, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.sendBytesPerSecond, serializer);
   }
 
   @protected

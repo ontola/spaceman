@@ -70,8 +70,9 @@ class _HelpDialog extends StatelessWidget {
                 'and cannot be removed.',
               ),
               para(
-                'Performance shows live system load and highlights resources '
-                'that stay busy across several readings.',
+                'In Performance, hover over the process history to see which '
+                'applications used CPU, memory, disk, GPU or network at that '
+                'time. Search for a process to follow it across the chart.',
               ),
               heading('Removing'),
               para(

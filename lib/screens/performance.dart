@@ -1,121 +1,51 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../format.dart';
-import '../src/rust/api/performance.dart';
+import '../performance_recorder.dart';
+import '../widgets/process_history_chart.dart';
 import '../src/rust/core/performance.dart';
 
-const _interval = Duration(seconds: 2);
 const _historyLength = 30;
 const _sustainedSamples = 3;
 
 class PerformanceScreen extends StatefulWidget {
-  const PerformanceScreen({
-    super.key,
-    this.openMonitor = createPerformanceMonitor,
-  });
+  const PerformanceScreen({super.key, required this.recorder});
 
-  final Future<PerformanceMonitor> Function() openMonitor;
+  final PerformanceRecorder recorder;
 
   @override
   State<PerformanceScreen> createState() => _PerformanceScreenState();
 }
 
-class _PerformanceScreenState extends State<PerformanceScreen>
-    with WidgetsBindingObserver {
-  final _history = <Map<_Metric, double?>>[];
-  PerformanceSnapshot? _latest;
-  PerformanceMonitor? _idleMonitor;
-  Timer? _timer;
-  int _session = 0;
-  bool _active = false;
-  bool _failed = false;
+class _PerformanceScreenState extends State<PerformanceScreen> {
+  int _minutes = 5;
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    final state = WidgetsBinding.instance.lifecycleState;
-    if (state == null || _visible(state)) _start();
-  }
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.recorder,
+    builder: (context, _) => _content(context),
+  );
 
-  // An unfocused desktop window can still be visible beside another app.
-  bool _visible(AppLifecycleState state) =>
-      state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (_visible(state) && !_active) {
-      setState(_start);
-    } else if (!_visible(state) && _active) {
-      _stop();
-    }
-  }
-
-  void _start() {
-    _active = true;
-    _failed = false;
-    _latest = null;
-    _history.clear();
-    unawaited(_poll(++_session));
-  }
-
-  void _stop() {
-    _active = false;
-    _session++;
-    _timer?.cancel();
-    _idleMonitor?.dispose();
-    _idleMonitor = null;
-  }
-
-  Future<void> _poll(int session) async {
-    // While a native call is in flight, it owns the handle until it returns.
-    // Leaving the page can cancel the next tick without invalidating that call.
-    var monitor = _idleMonitor;
-    _idleMonitor = null;
-    try {
-      monitor ??= await widget.openMonitor();
-      if (session != _session) return;
-      final sample = await monitor.sample();
-      if (session != _session) return;
-      setState(() {
-        _latest = sample;
-        if (_history.length == _historyLength) _history.removeAt(0);
-        _history.add(_percentages(sample));
-      });
-      _idleMonitor = monitor;
-      monitor = null;
-      _timer = Timer(_interval, () => _poll(session));
-    } catch (_) {
-      if (session == _session) setState(() => _failed = true);
-    } finally {
-      monitor?.dispose();
-    }
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _stop();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _content(BuildContext context) {
+    final recorder = widget.recorder;
+    final history = recorder.recent.map(_percentages).toList();
     final theme = Theme.of(context);
-    final latest = _latest;
+    final latest = recorder.recent.lastOrNull;
+    final frames = recorder.frames;
+    final cutoff = frames.lastOrNull?.time.subtract(
+      Duration(minutes: _minutes),
+    );
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
         Text('Performance', style: theme.textTheme.headlineSmall),
         const SizedBox(height: 12),
-        if (_failed) ...[
+        if (recorder.failed) ...[
           const Text('Couldn’t read system performance.'),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(
-              onPressed: () => setState(_start),
+              onPressed: recorder.retry,
               child: const Text('Retry'),
             ),
           ),
@@ -124,7 +54,30 @@ class _PerformanceScreenState extends State<PerformanceScreen>
           const SizedBox(height: 8),
           const Text('Reading system counters…'),
         ] else ...[
-          _LoadSummary(history: _history),
+          _LoadSummary(history: history),
+        ],
+        if (cutoff != null) ...[
+          const SizedBox(height: 20),
+          ProcessHistoryChart(
+            timeRangeControl: DropdownButton<int>(
+              value: _minutes,
+              isDense: true,
+              hint: const Text('Time range'),
+              items: [
+                for (final m in [1, 5, 15])
+                  DropdownMenuItem(value: m, child: Text('Last $m min')),
+              ],
+              onChanged: (m) {
+                if (m != null) setState(() => _minutes = m);
+              },
+            ),
+            frames: [
+              for (final f in frames)
+                if (!f.time.isBefore(cutoff)) f,
+            ],
+          ),
+        ],
+        if (latest != null) ...[
           const SizedBox(height: 20),
           Text('Recent utilization', style: theme.textTheme.titleMedium),
           Text(
@@ -148,12 +101,12 @@ class _PerformanceScreenState extends State<PerformanceScreen>
                 spacing: gap,
                 runSpacing: gap,
                 children: [
-                  for (final metric in _history.last.keys)
+                  for (final metric in history.last.keys)
                     SizedBox(
                       width: width,
                       child: _MetricCard(
                         metric: metric,
-                        values: [for (final sample in _history) sample[metric]],
+                        values: [for (final sample in history) sample[metric]],
                         disk: metric.kind == _Resource.disk
                             ? latest.disks
                                   .where((d) => d.name == metric.device)

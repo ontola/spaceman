@@ -10,6 +10,10 @@ pub(super) struct Devices {
     disks: HashMap<String, DiskCounters>,
     #[cfg(target_os = "linux")]
     nvml: std::sync::OnceLock<Option<nvml_wrapper::Nvml>>,
+    #[cfg(target_os = "linux")]
+    last_gpu_sample_us: Option<u64>,
+    #[cfg(target_os = "linux")]
+    pub(super) process_gpu: HashMap<u32, f64>,
 }
 
 struct DiskCounters {
@@ -54,11 +58,43 @@ impl Devices {
         #[cfg(target_os = "linux")]
         let mut gpus = gpus;
         #[cfg(target_os = "linux")]
+        let previous_timestamp = {
+            self.process_gpu.clear();
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .map(|d| d.as_micros() as u64);
+            std::mem::replace(&mut self.last_gpu_sample_us, now)
+        };
+        #[cfg(target_os = "linux")]
         if let Some(nvml) = self.nvml.get_or_init(|| nvml_wrapper::Nvml::init().ok()) {
             for index in 0..nvml.device_count().unwrap_or_default() {
                 let Ok(device) = nvml.device_by_index(index) else {
                     continue;
                 };
+                if let Some(previous) = previous_timestamp {
+                    if let Ok(samples) = device.process_utilization_stats(previous) {
+                        // Each NVML sample is a short driver-defined window. Keep
+                        // the newest observation per PID on this adapter.
+                        let mut latest = HashMap::new();
+                        for s in samples {
+                            let busy = [s.sm_util, s.enc_util, s.dec_util]
+                                .into_iter()
+                                .filter(|v| *v <= 100)
+                                .max();
+                            if let Some(busy) = busy {
+                                let observation = latest.entry(s.pid).or_insert((0, 0));
+                                if s.timestamp > observation.0 {
+                                    *observation = (s.timestamp, busy);
+                                }
+                            }
+                        }
+                        for (pid, (_, busy)) in latest {
+                            let load = self.process_gpu.entry(pid).or_default();
+                            *load = load.max(f64::from(busy));
+                        }
+                    }
+                }
                 let pci = device.pci_info().ok().map(|pci| pci_key(&pci.bus_id));
                 let key = pci.unwrap_or_else(|| format!("NVIDIA {index}"));
                 let model = device.name().unwrap_or_else(|_| "NVIDIA GPU".into());
@@ -115,9 +151,9 @@ fn drm_gpus(root: &Path) -> BTreeMap<String, GpuLoad> {
     };
     for entry in entries.flatten() {
         let card = entry.file_name().to_string_lossy().into_owned();
-        if !card
+        if card
             .strip_prefix("card")
-            .is_some_and(|n| n.parse::<u32>().is_ok())
+            .is_none_or(|n| n.parse::<u32>().is_err())
         {
             continue;
         }
