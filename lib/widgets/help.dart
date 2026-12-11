@@ -69,6 +69,10 @@ class _HelpDialog extends StatelessWidget {
                 'Do not touch lists what you locked: it is never suggested '
                 'and cannot be removed.',
               ),
+              para(
+                'Performance shows live system load and highlights resources '
+                'that stay busy across several readings.',
+              ),
               heading('Removing'),
               para(
                 hasTrash

@@ -3,6 +3,7 @@
 
 pub mod cache;
 pub mod live;
+pub mod performance;
 pub mod privacy;
 pub mod protect;
 pub mod rules;

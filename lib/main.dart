@@ -8,6 +8,7 @@ import 'screens/access_intro.dart';
 import 'screens/apps.dart';
 import 'screens/cleanup.dart';
 import 'screens/explorer.dart';
+import 'screens/performance.dart';
 import 'screens/protected.dart';
 import 'widgets/fly_to.dart';
 import 'widgets/help.dart';
@@ -67,6 +68,7 @@ class _HomePageState extends State<HomePage> {
       label: 'Clean up',
     ),
     (icon: Icons.lock_outline, active: Icons.lock, label: 'Do not touch'),
+    (icon: Icons.speed_outlined, active: Icons.speed, label: 'Performance'),
     // Android keeps apps out of reach of the file scan; see AppsScreen.
     if (AppModel.onAndroid)
       (icon: Icons.apps_outlined, active: Icons.apps, label: 'Apps'),
@@ -87,6 +89,7 @@ class _HomePageState extends State<HomePage> {
           0 => ExplorerScreen(model: model),
           1 => CleanupScreen(model: model),
           2 => ProtectedScreen(model: model),
+          AppModel.performanceTab => const PerformanceScreen(),
           _ => AppsScreen(model: model),
         };
         final cleanupBadge = model.suggestions.isEmpty
@@ -106,8 +109,10 @@ class _HomePageState extends State<HomePage> {
                 final wide = constraints.maxWidth >= 720;
                 final body = Column(
                   children: [
-                    ScanHeader(model: model, showHelp: !wide),
-                    const Divider(height: 1),
+                    if (model.tab != AppModel.performanceTab) ...[
+                      ScanHeader(model: model, showHelp: !wide),
+                      const Divider(height: 1),
+                    ],
                     Expanded(child: page),
                     if (model.tab < 2) SelectionBar(model: model),
                   ],

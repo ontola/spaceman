@@ -76,7 +76,12 @@ void main() {
       core.suggestionList = [suggestion(core, at('Movies'))];
       await start(tester);
       expect(find.byType(NavigationRail), findsOneWidget);
-      for (final tab in ['Explore', 'Clean up', 'Do not touch']) {
+      for (final tab in [
+        'Explore',
+        'Clean up',
+        'Do not touch',
+        'Performance',
+      ]) {
         expect(find.text(tab), findsOneWidget);
       }
       // The number of suggestions sits on the Clean up tab.
@@ -261,7 +266,7 @@ void main() {
         'Select',
         'Do not touch',
         'Show in $fileManagerName',
-        'Move to Trash',
+        'Move to $trashName',
         'Delete permanently',
       ]) {
         expect(
@@ -301,9 +306,9 @@ void main() {
       await tester.tap(find.text('Select this folder'));
       await tester.pumpAndSettle();
       expect(model.selection.keys, [at('Movies')]);
-      await tester.tap(find.byTooltip('Move to Trash this folder'));
+      await tester.tap(find.byTooltip('Move to $trashName this folder'));
       await tester.pumpAndSettle();
-      expect(find.text('Move "Movies" to the Trash?'), findsOneWidget);
+      expect(find.text('Move "Movies" to the $trashName?'), findsOneWidget);
     });
   });
 
@@ -683,16 +688,18 @@ void main() {
     testWidgets('moves to the trash after confirming', (tester) async {
       await start(tester, list: true);
       await selectMovies(tester);
-      await tester.tap(find.text('Move to Trash'));
+      await tester.tap(find.text('Move to $trashName'));
       await tester.pumpAndSettle();
-      expect(find.text('Move "Movies" to the Trash?'), findsOneWidget);
+      expect(find.text('Move "Movies" to the $trashName?'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(core.deleted, isNull);
 
-      await tester.tap(find.text('Move to Trash'));
+      await tester.tap(find.text('Move to $trashName'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Move to Trash').last);
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Move to $trashName').last,
+      );
       await tester.runAsync(() => pumpEventQueue());
       await tester.pumpAndSettle();
       expect(core.deleted, [at('Movies')]);

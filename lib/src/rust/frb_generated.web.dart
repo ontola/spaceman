@@ -6,7 +6,9 @@
 // Static analysis wrongly picks the IO variant, thus ignore this
 // ignore_for_file: argument_type_not_assignable
 
+import 'api/performance.dart';
 import 'api/spaceman.dart';
+import 'core/performance.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -23,8 +25,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     required super.portManager,
   });
 
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_PerformanceMonitorPtr => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor;
+
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw);
+
+  @protected
+  PerformanceMonitor
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+    dynamic raw,
+  );
+
+  @protected
+  PerformanceMonitor
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+    dynamic raw,
+  );
+
+  @protected
+  PerformanceMonitor
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+    dynamic raw,
+  );
 
   @protected
   RustStreamSink<DeleteProgress> dco_decode_StreamSink_delete_progress_Sse(
@@ -47,10 +71,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DiskSpace dco_decode_box_autoadd_disk_space(dynamic raw);
 
   @protected
+  double dco_decode_box_autoadd_f_64(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
   NodeView dco_decode_box_autoadd_node_view(dynamic raw);
+
+  @protected
+  CpuProcessLoad dco_decode_cpu_process_load(dynamic raw);
 
   @protected
   DeleteProgress dco_decode_delete_progress(dynamic raw);
@@ -59,13 +89,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DeleteReport dco_decode_delete_report(dynamic raw);
 
   @protected
+  DiskLoad dco_decode_disk_load(dynamic raw);
+
+  @protected
   DiskSpace dco_decode_disk_space(dynamic raw);
 
   @protected
   EntryKind dco_decode_entry_kind(dynamic raw);
 
   @protected
+  double dco_decode_f_64(dynamic raw);
+
+  @protected
   FailedDelete dco_decode_failed_delete(dynamic raw);
+
+  @protected
+  GpuLoad dco_decode_gpu_load(dynamic raw);
 
   @protected
   int dco_decode_i_32(dynamic raw);
@@ -77,7 +116,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
+  List<CpuProcessLoad> dco_decode_list_cpu_process_load(dynamic raw);
+
+  @protected
+  List<DiskLoad> dco_decode_list_disk_load(dynamic raw);
+
+  @protected
   List<FailedDelete> dco_decode_list_failed_delete(dynamic raw);
+
+  @protected
+  List<GpuLoad> dco_decode_list_gpu_load(dynamic raw);
 
   @protected
   List<NodeView> dco_decode_list_node_view(dynamic raw);
@@ -101,10 +149,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DiskSpace? dco_decode_opt_box_autoadd_disk_space(dynamic raw);
 
   @protected
+  double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
+
+  @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
   NodeView? dco_decode_opt_box_autoadd_node_view(dynamic raw);
+
+  @protected
+  PerformanceSnapshot dco_decode_performance_snapshot(dynamic raw);
 
   @protected
   ProtectionState dco_decode_protection_state(dynamic raw);
@@ -131,7 +185,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void dco_decode_unit(dynamic raw);
 
   @protected
+  BigInt dco_decode_usize(dynamic raw);
+
+  @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
+
+  @protected
+  PerformanceMonitor
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PerformanceMonitor
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PerformanceMonitor
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+    SseDeserializer deserializer,
+  );
 
   @protected
   RustStreamSink<DeleteProgress> sse_decode_StreamSink_delete_progress_Sse(
@@ -158,10 +233,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DiskSpace sse_decode_box_autoadd_disk_space(SseDeserializer deserializer);
 
   @protected
+  double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
   NodeView sse_decode_box_autoadd_node_view(SseDeserializer deserializer);
+
+  @protected
+  CpuProcessLoad sse_decode_cpu_process_load(SseDeserializer deserializer);
 
   @protected
   DeleteProgress sse_decode_delete_progress(SseDeserializer deserializer);
@@ -170,13 +251,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DeleteReport sse_decode_delete_report(SseDeserializer deserializer);
 
   @protected
+  DiskLoad sse_decode_disk_load(SseDeserializer deserializer);
+
+  @protected
   DiskSpace sse_decode_disk_space(SseDeserializer deserializer);
 
   @protected
   EntryKind sse_decode_entry_kind(SseDeserializer deserializer);
 
   @protected
+  double sse_decode_f_64(SseDeserializer deserializer);
+
+  @protected
   FailedDelete sse_decode_failed_delete(SseDeserializer deserializer);
+
+  @protected
+  GpuLoad sse_decode_gpu_load(SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
@@ -188,9 +278,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
+  List<CpuProcessLoad> sse_decode_list_cpu_process_load(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<DiskLoad> sse_decode_list_disk_load(SseDeserializer deserializer);
+
+  @protected
   List<FailedDelete> sse_decode_list_failed_delete(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<GpuLoad> sse_decode_list_gpu_load(SseDeserializer deserializer);
 
   @protected
   List<NodeView> sse_decode_list_node_view(SseDeserializer deserializer);
@@ -220,10 +321,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
+
+  @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
   NodeView? sse_decode_opt_box_autoadd_node_view(SseDeserializer deserializer);
+
+  @protected
+  PerformanceSnapshot sse_decode_performance_snapshot(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ProtectionState sse_decode_protection_state(SseDeserializer deserializer);
@@ -252,8 +361,32 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
+  BigInt sse_decode_usize(SseDeserializer deserializer);
+
+  @protected
   void sse_encode_AnyhowException(
     AnyhowException self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+    PerformanceMonitor self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+    PerformanceMonitor self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+    PerformanceMonitor self,
     SseSerializer serializer,
   );
 
@@ -288,6 +421,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
     SseSerializer serializer,
@@ -296,6 +432,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_node_view(
     NodeView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cpu_process_load(
+    CpuProcessLoad self,
     SseSerializer serializer,
   );
 
@@ -309,13 +451,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_delete_report(DeleteReport self, SseSerializer serializer);
 
   @protected
+  void sse_encode_disk_load(DiskLoad self, SseSerializer serializer);
+
+  @protected
   void sse_encode_disk_space(DiskSpace self, SseSerializer serializer);
 
   @protected
   void sse_encode_entry_kind(EntryKind self, SseSerializer serializer);
 
   @protected
+  void sse_encode_f_64(double self, SseSerializer serializer);
+
+  @protected
   void sse_encode_failed_delete(FailedDelete self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_gpu_load(GpuLoad self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
@@ -327,10 +478,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_cpu_process_load(
+    List<CpuProcessLoad> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_disk_load(List<DiskLoad> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_failed_delete(
     List<FailedDelete> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_gpu_load(List<GpuLoad> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_node_view(List<NodeView> self, SseSerializer serializer);
@@ -366,6 +529,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_i_64(
     PlatformInt64? self,
     SseSerializer serializer,
@@ -374,6 +540,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_node_view(
     NodeView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_performance_snapshot(
+    PerformanceSnapshot self,
     SseSerializer serializer,
   );
 
@@ -409,12 +581,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_usize(BigInt self, SseSerializer serializer);
 }
 
 // Section: wire_class
 
 class RustLibWire implements BaseWire {
   RustLibWire.fromExternalLibrary(ExternalLibrary lib);
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+        ptr,
+      );
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+        ptr,
+      );
 }
 
 @JS('wasm_bindgen')
@@ -422,4 +613,14 @@ external RustLibWasmModule get wasmModule;
 
 @JS()
 @anonymous
-extension type RustLibWasmModule._(JSObject _) implements JSObject {}
+extension type RustLibWasmModule._(JSObject _) implements JSObject {
+  external void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+    int ptr,
+  );
+
+  external void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+    int ptr,
+  );
+}

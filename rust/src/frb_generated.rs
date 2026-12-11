@@ -27,6 +27,7 @@
 
 // Section: imports
 
+use crate::api::performance::*;
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, ReadBytesExt, WriteBytesExt};
 use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
 use flutter_rust_bridge::{Handler, IntoIntoDart};
@@ -39,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -511669151;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1702023300;
 
 // Section: executor
 
@@ -47,6 +48,57 @@ flutter_rust_bridge::frb_generated_default_handler!();
 
 // Section: wire_funcs
 
+fn wire__crate__api__performance__PerformanceMonitor_sample_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "PerformanceMonitor_sample",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PerformanceMonitor>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = Ok::<_, ()>(
+                        crate::api::performance::PerformanceMonitor::sample(&*api_that_guard),
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__spaceman__breadcrumbs_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -199,6 +251,39 @@ fn wire__crate__api__spaceman__configure_impl(
                 })?;
                 std::result::Result::Ok(output_ok)
             })())
+        },
+    )
+}
+fn wire__crate__api__performance__create_performance_monitor_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "create_performance_monitor",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok =
+                        Ok::<_, ()>(crate::api::performance::create_performance_monitor())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
         },
     )
 }
@@ -725,6 +810,12 @@ fn wire__crate__api__spaceman__unreadable_folders_impl(
     )
 }
 
+// Section: related_funcs
+
+flutter_rust_bridge::frb_generated_moi_arc_impl_value!(
+    flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PerformanceMonitor>
+);
+
 // Section: dart2rust
 
 impl SseDecode for flutter_rust_bridge::for_generated::anyhow::Error {
@@ -732,6 +823,26 @@ impl SseDecode for flutter_rust_bridge::for_generated::anyhow::Error {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <String>::sse_decode(deserializer);
         return flutter_rust_bridge::for_generated::anyhow::anyhow!("{}", inner);
+    }
+}
+
+impl SseDecode for PerformanceMonitor {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <RustOpaqueMoi<
+            flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PerformanceMonitor>,
+        >>::sse_decode(deserializer);
+        return flutter_rust_bridge::for_generated::rust_auto_opaque_decode_owned(inner);
+    }
+}
+
+impl SseDecode
+    for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PerformanceMonitor>>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <usize>::sse_decode(deserializer);
+        return decode_rust_opaque_moi(inner);
     }
 }
 
@@ -773,6 +884,20 @@ impl SseDecode for bool {
     }
 }
 
+impl SseDecode for crate::core::performance::CpuProcessLoad {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_pid = <u32>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_cpuPercent = <f64>::sse_decode(deserializer);
+        return crate::core::performance::CpuProcessLoad {
+            pid: var_pid,
+            name: var_name,
+            cpu_percent: var_cpuPercent,
+        };
+    }
+}
+
 impl SseDecode for crate::api::spaceman::DeleteProgress {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -809,6 +934,22 @@ impl SseDecode for crate::api::spaceman::DeleteReport {
     }
 }
 
+impl SseDecode for crate::core::performance::DiskLoad {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_busyPercent = <Option<f64>>::sse_decode(deserializer);
+        let mut var_readBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
+        let mut var_writeBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
+        return crate::core::performance::DiskLoad {
+            name: var_name,
+            busy_percent: var_busyPercent,
+            read_bytes_per_second: var_readBytesPerSecond,
+            write_bytes_per_second: var_writeBytesPerSecond,
+        };
+    }
+}
+
 impl SseDecode for crate::api::spaceman::DiskSpace {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -834,6 +975,13 @@ impl SseDecode for crate::api::spaceman::EntryKind {
     }
 }
 
+impl SseDecode for f64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_f64::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for crate::api::spaceman::FailedDelete {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -842,6 +990,18 @@ impl SseDecode for crate::api::spaceman::FailedDelete {
         return crate::api::spaceman::FailedDelete {
             path: var_path,
             reason: var_reason,
+        };
+    }
+}
+
+impl SseDecode for crate::core::performance::GpuLoad {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_busyPercent = <Option<f64>>::sse_decode(deserializer);
+        return crate::core::performance::GpuLoad {
+            name: var_name,
+            busy_percent: var_busyPercent,
         };
     }
 }
@@ -872,6 +1032,34 @@ impl SseDecode for Vec<String> {
     }
 }
 
+impl SseDecode for Vec<crate::core::performance::CpuProcessLoad> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::core::performance::CpuProcessLoad>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::core::performance::DiskLoad> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::core::performance::DiskLoad>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::spaceman::FailedDelete> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -879,6 +1067,20 @@ impl SseDecode for Vec<crate::api::spaceman::FailedDelete> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::spaceman::FailedDelete>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::core::performance::GpuLoad> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::core::performance::GpuLoad>::sse_decode(
                 deserializer,
             ));
         }
@@ -987,6 +1189,17 @@ impl SseDecode for Option<crate::api::spaceman::DiskSpace> {
     }
 }
 
+impl SseDecode for Option<f64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<f64>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<i64> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1006,6 +1219,27 @@ impl SseDecode for Option<crate::api::spaceman::NodeView> {
         } else {
             return None;
         }
+    }
+}
+
+impl SseDecode for crate::core::performance::PerformanceSnapshot {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_cpuPercent = <Option<f64>>::sse_decode(deserializer);
+        let mut var_topCpuProcesses =
+            <Vec<crate::core::performance::CpuProcessLoad>>::sse_decode(deserializer);
+        let mut var_busiestCorePercent = <Option<f64>>::sse_decode(deserializer);
+        let mut var_memoryPercent = <Option<f64>>::sse_decode(deserializer);
+        let mut var_gpus = <Vec<crate::core::performance::GpuLoad>>::sse_decode(deserializer);
+        let mut var_disks = <Vec<crate::core::performance::DiskLoad>>::sse_decode(deserializer);
+        return crate::core::performance::PerformanceSnapshot {
+            cpu_percent: var_cpuPercent,
+            top_cpu_processes: var_topCpuProcesses,
+            busiest_core_percent: var_busiestCorePercent,
+            memory_percent: var_memoryPercent,
+            gpus: var_gpus,
+            disks: var_disks,
+        };
     }
 }
 
@@ -1117,6 +1351,13 @@ impl SseDecode for () {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {}
 }
 
+impl SseDecode for usize {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_u64::<NativeEndian>().unwrap() as _
+    }
+}
+
 fn pde_ffi_dispatcher_primary_impl(
     func_id: i32,
     port: flutter_rust_bridge::for_generated::MessagePort,
@@ -1126,17 +1367,29 @@ fn pde_ffi_dispatcher_primary_impl(
 ) {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        6 => wire__crate__api__spaceman__delete_paths_impl(port, ptr, rust_vec_len, data_len),
-        7 => wire__crate__api__spaceman__delete_paths_with_progress_impl(
+        1 => wire__crate__api__performance__PerformanceMonitor_sample_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        11 => wire__crate__api__spaceman__init_app_impl(port, ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__spaceman__load_cached_scan_impl(port, ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__spaceman__scan_dir_impl(port, ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__spaceman__suggestions_impl(port, ptr, rust_vec_len, data_len),
+        7 => wire__crate__api__performance__create_performance_monitor_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        8 => wire__crate__api__spaceman__delete_paths_impl(port, ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__spaceman__delete_paths_with_progress_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        13 => wire__crate__api__spaceman__init_app_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__spaceman__load_cached_scan_impl(port, ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__spaceman__scan_dir_impl(port, ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__spaceman__suggestions_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1149,27 +1402,67 @@ fn pde_ffi_dispatcher_sync_impl(
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        1 => wire__crate__api__spaceman__breadcrumbs_impl(ptr, rust_vec_len, data_len),
-        2 => wire__crate__api__spaceman__cancel_delete_impl(ptr, rust_vec_len, data_len),
-        3 => wire__crate__api__spaceman__cancel_scan_impl(ptr, rust_vec_len, data_len),
-        4 => wire__crate__api__spaceman__children_impl(ptr, rust_vec_len, data_len),
-        5 => wire__crate__api__spaceman__configure_impl(ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__spaceman__disk_space_impl(ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__spaceman__has_full_disk_access_impl(ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__spaceman__home_dir_impl(ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__spaceman__node_at_impl(ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__spaceman__protect_path_impl(ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__spaceman__protected_paths_impl(ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__spaceman__root_node_impl(ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__spaceman__scanned_at_impl(ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__spaceman__unprotect_path_impl(ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__spaceman__unreadable_folders_impl(ptr, rust_vec_len, data_len),
+        2 => wire__crate__api__spaceman__breadcrumbs_impl(ptr, rust_vec_len, data_len),
+        3 => wire__crate__api__spaceman__cancel_delete_impl(ptr, rust_vec_len, data_len),
+        4 => wire__crate__api__spaceman__cancel_scan_impl(ptr, rust_vec_len, data_len),
+        5 => wire__crate__api__spaceman__children_impl(ptr, rust_vec_len, data_len),
+        6 => wire__crate__api__spaceman__configure_impl(ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__spaceman__disk_space_impl(ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__spaceman__has_full_disk_access_impl(ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__spaceman__home_dir_impl(ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__spaceman__node_at_impl(ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__spaceman__protect_path_impl(ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__spaceman__protected_paths_impl(ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__spaceman__root_node_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__spaceman__scanned_at_impl(ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__spaceman__unprotect_path_impl(ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__spaceman__unreadable_folders_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
 
 // Section: rust2dart
 
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<PerformanceMonitor> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, MoiArc<_>>(self.0)
+            .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<PerformanceMonitor>
+{
+}
+
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<PerformanceMonitor>> for PerformanceMonitor {
+    fn into_into_dart(self) -> FrbWrapper<PerformanceMonitor> {
+        self.into()
+    }
+}
+
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::core::performance::CpuProcessLoad {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.pid.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.cpu_percent.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::core::performance::CpuProcessLoad
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::core::performance::CpuProcessLoad>
+    for crate::core::performance::CpuProcessLoad
+{
+    fn into_into_dart(self) -> crate::core::performance::CpuProcessLoad {
+        self
+    }
+}
 // Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::spaceman::DeleteProgress {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
@@ -1215,6 +1508,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::spaceman::DeleteReport>
     for crate::api::spaceman::DeleteReport
 {
     fn into_into_dart(self) -> crate::api::spaceman::DeleteReport {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::core::performance::DiskLoad {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.name.into_into_dart().into_dart(),
+            self.busy_percent.into_into_dart().into_dart(),
+            self.read_bytes_per_second.into_into_dart().into_dart(),
+            self.write_bytes_per_second.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::core::performance::DiskLoad
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::core::performance::DiskLoad>
+    for crate::core::performance::DiskLoad
+{
+    fn into_into_dart(self) -> crate::core::performance::DiskLoad {
         self
     }
 }
@@ -1283,6 +1599,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::spaceman::FailedDelete>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::core::performance::GpuLoad {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.name.into_into_dart().into_dart(),
+            self.busy_percent.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::core::performance::GpuLoad
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::core::performance::GpuLoad>
+    for crate::core::performance::GpuLoad
+{
+    fn into_into_dart(self) -> crate::core::performance::GpuLoad {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::spaceman::NodeView {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -1308,6 +1645,31 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::spaceman::NodeView>
     for crate::api::spaceman::NodeView
 {
     fn into_into_dart(self) -> crate::api::spaceman::NodeView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::core::performance::PerformanceSnapshot {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.cpu_percent.into_into_dart().into_dart(),
+            self.top_cpu_processes.into_into_dart().into_dart(),
+            self.busiest_core_percent.into_into_dart().into_dart(),
+            self.memory_percent.into_into_dart().into_dart(),
+            self.gpus.into_into_dart().into_dart(),
+            self.disks.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::core::performance::PerformanceSnapshot
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::core::performance::PerformanceSnapshot>
+    for crate::core::performance::PerformanceSnapshot
+{
+    fn into_into_dart(self) -> crate::core::performance::PerformanceSnapshot {
         self
     }
 }
@@ -1442,6 +1804,24 @@ impl SseEncode for flutter_rust_bridge::for_generated::anyhow::Error {
     }
 }
 
+impl SseEncode for PerformanceMonitor {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PerformanceMonitor>>>::sse_encode(flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, MoiArc<_>>(self), serializer);
+    }
+}
+
+impl SseEncode
+    for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PerformanceMonitor>>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        let (ptr, size) = self.sse_encode_raw();
+        <usize>::sse_encode(ptr, serializer);
+        <i32>::sse_encode(size, serializer);
+    }
+}
+
 impl SseEncode
     for StreamSink<
         crate::api::spaceman::DeleteProgress,
@@ -1477,6 +1857,15 @@ impl SseEncode for bool {
     }
 }
 
+impl SseEncode for crate::core::performance::CpuProcessLoad {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.pid, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <f64>::sse_encode(self.cpu_percent, serializer);
+    }
+}
+
 impl SseEncode for crate::api::spaceman::DeleteProgress {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1496,6 +1885,16 @@ impl SseEncode for crate::api::spaceman::DeleteReport {
         <Vec<String>>::sse_encode(self.deleted, serializer);
         <i64>::sse_encode(self.freed, serializer);
         <Vec<crate::api::spaceman::FailedDelete>>::sse_encode(self.failed, serializer);
+    }
+}
+
+impl SseEncode for crate::core::performance::DiskLoad {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.name, serializer);
+        <Option<f64>>::sse_encode(self.busy_percent, serializer);
+        <Option<f64>>::sse_encode(self.read_bytes_per_second, serializer);
+        <Option<f64>>::sse_encode(self.write_bytes_per_second, serializer);
     }
 }
 
@@ -1524,11 +1923,26 @@ impl SseEncode for crate::api::spaceman::EntryKind {
     }
 }
 
+impl SseEncode for f64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_f64::<NativeEndian>(self).unwrap();
+    }
+}
+
 impl SseEncode for crate::api::spaceman::FailedDelete {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.path, serializer);
         <String>::sse_encode(self.reason, serializer);
+    }
+}
+
+impl SseEncode for crate::core::performance::GpuLoad {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.name, serializer);
+        <Option<f64>>::sse_encode(self.busy_percent, serializer);
     }
 }
 
@@ -1556,12 +1970,42 @@ impl SseEncode for Vec<String> {
     }
 }
 
+impl SseEncode for Vec<crate::core::performance::CpuProcessLoad> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::core::performance::CpuProcessLoad>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::core::performance::DiskLoad> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::core::performance::DiskLoad>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::spaceman::FailedDelete> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::spaceman::FailedDelete>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::core::performance::GpuLoad> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::core::performance::GpuLoad>::sse_encode(item, serializer);
         }
     }
 }
@@ -1642,6 +2086,16 @@ impl SseEncode for Option<crate::api::spaceman::DiskSpace> {
     }
 }
 
+impl SseEncode for Option<f64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <f64>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<i64> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1659,6 +2113,21 @@ impl SseEncode for Option<crate::api::spaceman::NodeView> {
         if let Some(value) = self {
             <crate::api::spaceman::NodeView>::sse_encode(value, serializer);
         }
+    }
+}
+
+impl SseEncode for crate::core::performance::PerformanceSnapshot {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<f64>>::sse_encode(self.cpu_percent, serializer);
+        <Vec<crate::core::performance::CpuProcessLoad>>::sse_encode(
+            self.top_cpu_processes,
+            serializer,
+        );
+        <Option<f64>>::sse_encode(self.busiest_core_percent, serializer);
+        <Option<f64>>::sse_encode(self.memory_percent, serializer);
+        <Vec<crate::core::performance::GpuLoad>>::sse_encode(self.gpus, serializer);
+        <Vec<crate::core::performance::DiskLoad>>::sse_encode(self.disks, serializer);
     }
 }
 
@@ -1763,6 +2232,16 @@ impl SseEncode for () {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {}
 }
 
+impl SseEncode for usize {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer
+            .cursor
+            .write_u64::<NativeEndian>(self as _)
+            .unwrap();
+    }
+}
+
 #[cfg(not(target_family = "wasm"))]
 mod io {
     // This file is automatically generated, so please do not edit it.
@@ -1771,6 +2250,7 @@ mod io {
     // Section: imports
 
     use super::*;
+    use crate::api::performance::*;
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
     };
@@ -1780,6 +2260,20 @@ mod io {
     // Section: boilerplate
 
     flutter_rust_bridge::frb_generated_boilerplate_io!();
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_spaceman_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PerformanceMonitor>>::increment_strong_count(ptr as _);
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_spaceman_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PerformanceMonitor>>::decrement_strong_count(ptr as _);
+    }
 }
 #[cfg(not(target_family = "wasm"))]
 pub use io::*;
@@ -1793,6 +2287,7 @@ mod web {
     // Section: imports
 
     use super::*;
+    use crate::api::performance::*;
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
     };
@@ -1804,6 +2299,20 @@ mod web {
     // Section: boilerplate
 
     flutter_rust_bridge::frb_generated_boilerplate_web!();
+
+    #[wasm_bindgen]
+    pub fn rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PerformanceMonitor>>::increment_strong_count(ptr as _);
+    }
+
+    #[wasm_bindgen]
+    pub fn rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPerformanceMonitor(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PerformanceMonitor>>::decrement_strong_count(ptr as _);
+    }
 }
 #[cfg(target_family = "wasm")]
 pub use web::*;

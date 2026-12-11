@@ -96,7 +96,7 @@ class AppModel extends ChangeNotifier {
     }
   }
 
-  /// The tab that is shown: Explore, Clean up, Do not touch, Apps.
+  /// The tab that is shown: Explore, Clean up, Do not touch, Performance, Apps.
   int tab = 0;
 
   void showTab(int i) {
@@ -104,7 +104,8 @@ class AppModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  static const appsTab = 3;
+  static const performanceTab = 3;
+  static const appsTab = 4;
 
   /// Android: whether SpaceMan may read app sizes (usage access), unknown
   /// until checked.

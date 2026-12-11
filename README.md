@@ -48,6 +48,13 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   `target`, Flutter `build`, Xcode DerivedData, ...), logs, the Trash, old
   downloads and files of a gigabyte or more, grouped by kind. Nothing is
   ticked for you.
+- **Performance** shows a minute of live CPU, memory, GPU and disk activity.
+  Repeat the task that feels slow with this tab open. The summary flags
+  resources that stay busy across three readings. Check the busiest logical
+  core when overall CPU use looks low, or the top CPU processes to see which
+  apps are doing work. Each physical disk shows its read and write rates.
+  Windows and Linux also report disk active time. GPU utilization depends on
+  driver support, and Android can restrict access to system counters.
 - **Do not touch**: protect any file or folder. Protected items, and
   everything inside them, are never suggested and cannot be removed.
 - Removing moves items to the Trash, so it can be undone. Folders that apps
@@ -110,7 +117,7 @@ rust/src/core/      platform-independent core (no Flutter)
 rust/src/api/       the API exposed to Dart (flutter_rust_bridge)
 lib/                Flutter UI
   app_model.dart    app state, forwards actions to the core
-  screens/          Explore, Clean up, Do not touch, Apps (Android)
+  screens/          Explore, Clean up, Do not touch, Performance, Apps (Android)
   widgets/          header, selection bar, row controls, treemap
 lib/src/rust/       generated bindings, do not edit
 test/               Flutter tests, against a fake core (test/support)
