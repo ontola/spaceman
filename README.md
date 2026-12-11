@@ -49,12 +49,14 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   downloads and files of a gigabyte or more, grouped by kind. Nothing is
   ticked for you.
 - **Performance** records CPU, memory, GPU, disk and network activity while
-  SpaceMan is running. Choose **Processes**, **Applications** or **System**
-  to explore the last 1, 5 or 15 minutes. Hover or touch the chart to see
-  the readings at that time. The legend ranks contributors by usage across
-  the selected period. Click to hold a reading and open **Other processes** to see its
-  contributors. Search to follow one process, or group processes by application.
-  Choose **Network** for combined traffic, or inspect receive and send rates.
+  SpaceMan is running. CPU, memory, GPU, disk read/write, and network
+  (combined, received and sent) each have a graph in the same vertical stack.
+  Choose **Processes**, **Applications** or **System** and a shared 1, 5 or
+  15 minute range. Disk active time is shown per physical disk in every view. Hover or touch any
+  graph to inspect the same time across all of them. Click to hold the reading
+  while scrolling. Each legend ranks contributors by usage over the selected
+  period. Search to follow one contributor or open **Other processes** to see
+  its contributors at the inspected time.
   SpaceMan keeps recent samples in its local cache across restarts and shows
   gaps when it was closed or the computer was asleep.
 - The system overview highlights repeated high readings and shows the busiest

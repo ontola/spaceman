@@ -71,9 +71,10 @@ class _HelpDialog extends StatelessWidget {
               ),
               para(
                 'In Performance, choose Processes, Applications or System. '
-                'Hover over the chart to see a reading. The legend ranks '
-                'contributors by usage over the selected period. Click a '
-                'resource card to open its system history.',
+                'Scroll through the resource graphs. Hover over one graph to '
+                'inspect the same time on every graph, or click to hold that '
+                'time while scrolling. Each legend ranks contributors by '
+                'usage over the selected period.',
               ),
               heading('Removing'),
               para(

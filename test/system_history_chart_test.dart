@@ -46,7 +46,7 @@ void main() {
             body: SingleChildScrollView(
               child: ProcessHistoryChart(
                 frames: frames,
-                initialSystemMetric: SystemHistoryMetric.cpu,
+                initialSystemMetric: HistoryMetric.cpu,
               ),
             ),
           ),
@@ -116,7 +116,7 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: ProcessHistoryChart(
-              initialSystemMetric: SystemHistoryMetric.memory,
+              initialSystemMetric: HistoryMetric.memory,
               frames: [
                 ProcessHistoryFrame(time: DateTime(2026), processes: const []),
               ],

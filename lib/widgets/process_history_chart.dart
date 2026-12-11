@@ -22,7 +22,10 @@ enum _Resource {
   send('Network sent', 'Sent bytes per second'),
   gpu('GPU', 'Busiest GPU engine for each process'),
   memoryUsed('Memory', 'Physical memory used'),
-  diskActive('Disk active time', 'Time spent servicing disk requests');
+  diskActive(
+    'Disk active time',
+    'Time each physical disk spent servicing requests',
+  );
 
   const _Resource(this.label, this.description);
   final String label;
@@ -59,25 +62,32 @@ enum _Resource {
   }
 }
 
-enum SystemHistoryMetric {
+enum HistoryMetric {
   cpu(_Resource.cpu),
-  memory(_Resource.memoryUsed),
+  memory(_Resource.memory),
   gpu(_Resource.gpu),
   diskActive(_Resource.diskActive),
   diskRead(_Resource.read),
   diskWrite(_Resource.write),
-  network(_Resource.traffic);
+  network(_Resource.traffic),
+  received(_Resource.receive),
+  sent(_Resource.send);
 
-  const SystemHistoryMetric(this._resource);
+  const HistoryMetric(this._resource);
   final _Resource _resource;
+  String get label => _resource.label;
+  _Resource _resourceFor(HistoryScope scope) =>
+      this == memory && scope == HistoryScope.system
+      ? _Resource.memoryUsed
+      : _resource;
 }
 
-enum _Scope {
+enum HistoryScope {
   processes('Processes'),
   applications('Applications'),
   system('System');
 
-  const _Scope(this.label);
+  const HistoryScope(this.label);
   final String label;
 }
 
@@ -551,6 +561,63 @@ class _Chart {
   }
 }
 
+/// Reuses a contributor's color across all mounted metrics and time windows.
+class HistoryPalette {
+  final _hues = <_SeriesKey, double>{};
+
+  List<double?> _assign(List<_SeriesKey?> bands) {
+    final inUse = <double>[for (final p in bands) ?_hues[p]];
+    for (final p in bands.nonNulls) {
+      final current = _hues.remove(p);
+      if (current != null) {
+        _hues[p] = current;
+        continue;
+      }
+      final seed = (p.app.hashCode + p.pid * 47 + p.started * 13) % 360;
+      var best = seed.toDouble();
+      var clearance = -1.0;
+      for (var n = 0; n < 12; n++) {
+        final hue = (seed + n * 30) % 360.0;
+        var distance = 360.0;
+        for (final other in inUse) {
+          final d = (other - hue).abs();
+          distance = math.min(distance, math.min(d, 360 - d));
+        }
+        if (distance > clearance) {
+          best = hue;
+          clearance = distance;
+        }
+      }
+      _hues[p] = best;
+      inUse.add(best);
+    }
+    final result = [for (final p in bands) _hues[p]];
+    // Recently displayed series stay stable while long-running sessions shed old PIDs.
+    while (_hues.length > 1024) {
+      _hues.remove(_hues.keys.first);
+    }
+    return result;
+  }
+}
+
+typedef _Inspection = ({int ms, double toleranceMs, bool held, Object source});
+
+/// Links the inspected time across resource timelines.
+class HistoryCursorController extends ChangeNotifier {
+  _Inspection? _reading;
+
+  int? get timestamp => _reading?.ms;
+  bool get held => _reading?.held ?? false;
+
+  void clear() => _update(null);
+
+  void _update(_Inspection? reading) {
+    if (_reading == reading) return;
+    _reading = reading;
+    notifyListeners();
+  }
+}
+
 class ProcessHistoryChart extends StatefulWidget {
   const ProcessHistoryChart({
     super.key,
@@ -558,8 +625,33 @@ class ProcessHistoryChart extends StatefulWidget {
     this.timeRangeControl,
     this.initialSystemMetric,
     this.initialSeries,
-  });
-  final SystemHistoryMetric? initialSystemMetric;
+    this.cursorController,
+    this.palette,
+  }) : metric = null,
+       scope = null,
+       observeCursor = true;
+
+  const ProcessHistoryChart.panel({
+    super.key,
+    required this.frames,
+    required HistoryMetric this.metric,
+    required HistoryScope this.scope,
+    this.observeCursor = true,
+    this.initialSeries,
+    this.cursorController,
+    this.palette,
+  }) : assert(
+         metric != HistoryMetric.diskActive || scope == HistoryScope.system,
+       ),
+       initialSystemMetric = null,
+       timeRangeControl = null;
+
+  final HistoryMetric? metric;
+  final HistoryScope? scope;
+  final bool observeCursor;
+  final HistoryCursorController? cursorController;
+  final HistoryPalette? palette;
+  final HistoryMetric? initialSystemMetric;
   final String? initialSeries;
   final Widget? timeRangeControl;
   final List<ProcessHistoryFrame> frames;
@@ -570,34 +662,60 @@ class ProcessHistoryChart extends StatefulWidget {
 
 class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   var _resource = _Resource.cpu;
-  var _scope = _Scope.processes;
-  bool get _groupApps => _scope == _Scope.applications;
-  bool get _system => _scope == _Scope.system;
+  var _scope = HistoryScope.processes;
+  bool get _groupApps => _scope == HistoryScope.applications;
+  bool get _system => _scope == HistoryScope.system;
   final _focus = FocusNode();
   _SeriesKey? _pin;
-  int? _cursor;
-  bool _hold = false;
-  double? _cursorY;
-  double _cursorToleranceMs = 0;
+  late HistoryCursorController _inspection;
+  final _cursorOwner = Object();
+  double? _pointerY;
+  int? get _cursor => _inspection.timestamp;
+  double? get _cursorY =>
+      _inspection._reading?.source == _cursorOwner ? _pointerY : null;
+  double get _cursorToleranceMs => _inspection._reading?.toleranceMs ?? 0;
   _Chart _chart = _Chart(const [], _Resource.cpu, false, null);
-  final _hues = <_SeriesKey, double>{};
+  late final _localPalette = HistoryPalette();
+  List<double?> _bandHues = const [];
+
+  void _configurePanel() {
+    final metric = widget.metric ?? widget.initialSystemMetric;
+    _scope =
+        widget.scope ??
+        (widget.initialSystemMetric == null
+            ? HistoryScope.processes
+            : HistoryScope.system);
+    _resource = metric?._resourceFor(_scope) ?? _Resource.cpu;
+    final series = widget.initialSeries;
+    _pin = series != null && _system ? _systemSeries(series) : null;
+  }
 
   @override
   void initState() {
     super.initState();
-    if (widget.initialSystemMetric case final metric?) {
-      _scope = _Scope.system;
-      _resource = metric._resource;
-      if (widget.initialSeries case final name?) {
-        _pin = _systemSeries(name);
-      }
-    }
+    _attachCursor();
+    _configurePanel();
     _refresh();
   }
 
   @override
   void didUpdateWidget(ProcessHistoryChart oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.cursorController != widget.cursorController) {
+      _detachCursor(oldWidget.cursorController);
+      _attachCursor();
+    }
+    if (widget.scope != oldWidget.scope ||
+        widget.metric != oldWidget.metric ||
+        widget.initialSystemMetric != oldWidget.initialSystemMetric ||
+        widget.initialSeries != oldWidget.initialSeries) {
+      _configurePanel();
+      _refresh();
+      return;
+    }
+    if (widget.palette != oldWidget.palette) {
+      _bandHues = (widget.palette ?? _localPalette)._assign(_chart.bands);
+    }
     if (widget.frames.isEmpty && _chart.frames.isEmpty) return;
     if (widget.frames.length == _chart.frames.length &&
         widget.frames.isNotEmpty &&
@@ -619,61 +737,77 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
             _chart.system ? null : _chart,
           );
     if (!_chart.names.containsKey(_pin)) _pin = null;
-    if (_cursor != null && (_chart.frames.isEmpty || _cursor! < _chart.ms(0))) {
-      _cursor = null;
-      _hold = false;
+    final inspected = _cursor;
+    if (widget.observeCursor &&
+        inspected != null &&
+        _outsideWindow(inspected)) {
+      // Sibling panels can still be building when the recorded window changes.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            widget.observeCursor &&
+            _cursor == inspected &&
+            _outsideWindow(inspected)) {
+          _inspection.clear();
+        }
+      });
     }
-    _hues.removeWhere((k, _) => !_chart.names.containsKey(k));
-    // Keep established process colours. Give each new band the hue furthest
-    // from the visible neighbours, including after a PID is recycled.
-    final inUse = <double>[for (final p in _chart.bands) ?_hues[p]];
-    for (final p in _chart.bands.whereType<_SeriesKey>()) {
-      if (_hues.containsKey(p)) continue;
-      final seed = (p.app.hashCode + p.pid * 47 + p.started * 13) % 360;
-      var best = seed.toDouble();
-      var clearance = -1.0;
-      for (var n = 0; n < 12; n++) {
-        final hue = (seed + n * 30) % 360.0;
-        var distance = 360.0;
-        for (final other in inUse) {
-          final d = (other - hue).abs();
-          distance = math.min(distance, math.min(d, 360 - d));
-        }
-        if (distance > clearance) {
-          best = hue;
-          clearance = distance;
-        }
-      }
-      _hues[p] = best;
-      inUse.add(best);
+    _bandHues = (widget.palette ?? _localPalette)._assign(_chart.bands);
+  }
+
+  bool _outsideWindow(int ms) =>
+      _chart.frames.isEmpty ||
+      ms < _chart.ms(0) ||
+      ms > _chart.ms(_chart.frames.length - 1);
+
+  void _attachCursor() {
+    _inspection = widget.cursorController ?? HistoryCursorController();
+    _inspection.addListener(_cursorChanged);
+  }
+
+  void _detachCursor(HistoryCursorController? external) {
+    _inspection.removeListener(_cursorChanged);
+    if (external == null) _inspection.dispose();
+  }
+
+  void _cursorChanged() {
+    if (widget.observeCursor || _inspection._reading?.source == _cursorOwner) {
+      setState(() {});
     }
   }
 
   @override
   void dispose() {
+    _detachCursor(widget.cursorController);
     _focus.dispose();
     super.dispose();
   }
 
-  void _setCursor(int? ms, [double? y, double toleranceMs = 0]) {
-    if (ms == null) _hold = false;
-    if (_cursor == ms && _cursorY == y && _cursorToleranceMs == toleranceMs) {
-      return;
-    }
-    setState(() {
-      _cursor = ms;
-      _cursorY = y;
-      _cursorToleranceMs = toleranceMs;
-    });
+  void _inspect(
+    int ms, {
+    double? y,
+    double toleranceMs = 0,
+    bool held = false,
+  }) {
+    // Moving vertically can change this panel's highlighted band while its
+    // siblings keep the same inspected time.
+    if (_pointerY != y) setState(() => _pointerY = y);
+    _inspection._update((
+      ms: ms,
+      toleranceMs: toleranceMs,
+      held: held,
+      source: _cursorOwner,
+    ));
   }
 
   void _step(int delta) {
     if (_chart.frames.isEmpty) return;
-    _hold = true;
     final current = _cursor == null
         ? _chart.frames.length - 1
         : _chart.nearest(_cursor!);
-    _setCursor(_chart.ms((current + delta).clamp(0, _chart.frames.length - 1)));
+    _inspect(
+      _chart.ms((current + delta).clamp(0, _chart.frames.length - 1)),
+      held: true,
+    );
   }
 
   void _setPin(_SeriesKey? key) => setState(() {
@@ -726,13 +860,13 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     final scheme = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
     final colors = [
-      for (final p in _chart.bands)
-        if (p == null)
+      for (final hue in _bandHues)
+        if (hue == null)
           scheme.outline
         else
           HSLColor.fromAHSL(
             1,
-            _hues[p]!,
+            hue,
             dark ? .60 : .68,
             dark ? .64 : .43,
           ).toColor(),
@@ -756,65 +890,71 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 12,
               children: [
-                Text(switch (_scope) {
-                  _Scope.system => 'System history',
-                  _Scope.applications => 'Application history',
-                  _Scope.processes => 'Process history',
-                }, style: theme.textTheme.titleLarge),
+                Text(
+                  widget.metric?.label ??
+                      switch (_scope) {
+                        HistoryScope.system => 'System history',
+                        HistoryScope.applications => 'Application history',
+                        HistoryScope.processes => 'Process history',
+                      },
+                  style: theme.textTheme.titleLarge,
+                ),
                 Wrap(
                   spacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    ?widget.timeRangeControl,
-                    DropdownButton<_Scope>(
-                      key: const ValueKey('history-grouping'),
-                      value: _scope,
-                      isDense: true,
-                      items: [
-                        for (final scope in _Scope.values)
-                          DropdownMenuItem(
-                            value: scope,
-                            child: Text(scope.label),
-                          ),
-                      ],
-                      onChanged: (scope) {
-                        if (scope == null) return;
-                        setState(() {
-                          _scope = scope;
-                          _resource = switch ((_system, _resource)) {
-                            (true, _Resource.memory) => _Resource.memoryUsed,
-                            (false, _Resource.memoryUsed) => _Resource.memory,
-                            (false, _Resource.diskActive) => _Resource.read,
-                            _ => _resource,
-                          };
-                          _pin = null;
-                          _cursorY = null;
-                          _refresh();
-                        });
-                      },
-                    ),
-                    DropdownButton<_Resource>(
-                      key: const ValueKey('history-resource'),
-                      value: _resource,
-                      isDense: true,
-                      items: [
-                        for (final r in _Resource.values)
-                          if (_system
-                              ? r != _Resource.memory
-                              : r != _Resource.diskActive &&
-                                    r != _Resource.memoryUsed)
-                            DropdownMenuItem(value: r, child: Text(r.label)),
-                      ],
-                      onChanged: (r) {
-                        if (r != null) {
+                    if (widget.metric == null) ...[
+                      ?widget.timeRangeControl,
+                      DropdownButton<HistoryScope>(
+                        key: const ValueKey('history-grouping'),
+                        value: _scope,
+                        isDense: true,
+                        items: [
+                          for (final scope in HistoryScope.values)
+                            DropdownMenuItem(
+                              value: scope,
+                              child: Text(scope.label),
+                            ),
+                        ],
+                        onChanged: (scope) {
+                          if (scope == null) return;
                           setState(() {
-                            _resource = r;
-                            _cursorY = null;
+                            _scope = scope;
+                            _resource = switch ((_system, _resource)) {
+                              (true, _Resource.memory) => _Resource.memoryUsed,
+                              (false, _Resource.memoryUsed) => _Resource.memory,
+                              (false, _Resource.diskActive) => _Resource.read,
+                              _ => _resource,
+                            };
+                            _pin = null;
+                            _pointerY = null;
                             _refresh();
                           });
-                        }
-                      },
-                    ),
+                        },
+                      ),
+                      DropdownButton<_Resource>(
+                        key: const ValueKey('history-resource'),
+                        value: _resource,
+                        isDense: true,
+                        items: [
+                          for (final r in _Resource.values)
+                            if (_system
+                                ? r != _Resource.memory
+                                : r != _Resource.diskActive &&
+                                      r != _Resource.memoryUsed)
+                              DropdownMenuItem(value: r, child: Text(r.label)),
+                        ],
+                        onChanged: (r) {
+                          if (r != null) {
+                            setState(() {
+                              _resource = r;
+                              _pointerY = null;
+                              _refresh();
+                            });
+                          }
+                        },
+                      ),
+                    ],
                     if (!_system)
                       IconButton(
                         tooltip: _groupApps
@@ -887,15 +1027,16 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                   );
                 },
               ),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  Platform.isAndroid || Platform.isIOS
-                      ? 'Tap or drag across the graph to inspect a reading.'
-                      : 'Hover to inspect. Click to hold a reading.',
-                  style: theme.textTheme.bodySmall,
+              if (widget.metric == null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    Platform.isAndroid || Platform.isIOS
+                        ? 'Tap or drag across the graph to inspect a reading.'
+                        : 'Hover to inspect. Click to hold a reading.',
+                    style: theme.textTheme.bodySmall,
+                  ),
                 ),
-              ),
               if (_chart.showInterfaceTotal)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -927,9 +1068,13 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     final frames = _chart.frames;
     final first = frames.first.time;
     final last = frames.last.time;
-    final plotHeight = MediaQuery.sizeOf(context).width >= 720 ? 340.0 : 240.0;
+    final wide = MediaQuery.sizeOf(context).width >= 720;
+    final fixedPanel = widget.metric != null;
+    final plotHeight = fixedPanel
+        ? (wide ? 220.0 : 180.0)
+        : (wide ? 340.0 : 240.0);
     final textStyle = theme.textTheme.labelSmall;
-    void inspect(Offset p, Size size) {
+    void inspect(Offset p, Size size, {bool held = false}) {
       final frac = (p.dx / size.width).clamp(0.0, 1.0);
       final t = _chart.ms(0) + (_chart.span * frac).round();
       final tolerance = _Chart.markerRadius * _chart.span / size.width;
@@ -938,7 +1083,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
               (frac - .5).abs() * size.width > _Chart.markerRadius
           ? null
           : (p.dy / size.height).clamp(0.0, 1.0);
-      _setCursor(t, y, tolerance);
+      _inspect(t, y: y, toleranceMs: tolerance, held: held);
     }
 
     return Column(
@@ -947,6 +1092,9 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
+              width: fixedPanel
+                  ? MediaQuery.textScalerOf(context).scale(64)
+                  : null,
               height: plotHeight,
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -989,7 +1137,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                               );
                             } else if (event.logicalKey ==
                                 LogicalKeyboardKey.escape) {
-                              _setCursor(null);
+                              _inspection.clear();
                             } else {
                               return KeyEventResult.ignored;
                             }
@@ -998,21 +1146,33 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                           child: MouseRegion(
                             cursor: SystemMouseCursors.precise,
                             onHover: (event) {
-                              if (!_hold) inspect(event.localPosition, size);
+                              if (!_inspection.held) {
+                                inspect(event.localPosition, size);
+                              }
                             },
                             onExit: (_) {
-                              if (!_hold) _setCursor(null);
+                              if (!_inspection.held &&
+                                  _inspection._reading?.source ==
+                                      _cursorOwner) {
+                                _inspection.clear();
+                              }
                             },
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
                               onTapDown: (details) {
-                                _hold = true;
                                 _focus.requestFocus();
-                                inspect(details.localPosition, size);
+                                inspect(
+                                  details.localPosition,
+                                  size,
+                                  held: true,
+                                );
                               },
                               onHorizontalDragUpdate: (details) {
-                                _hold = true;
-                                inspect(details.localPosition, size);
+                                inspect(
+                                  details.localPosition,
+                                  size,
+                                  held: true,
+                                );
                               },
                               child: Stack(
                                 children: [
@@ -1144,41 +1304,44 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                 style: theme.textTheme.titleSmall,
               ),
             ),
-            if (_cursor != null)
-              TextButton(
-                onPressed: () => _setCursor(null),
+            Visibility(
+              visible: _cursor != null,
+              maintainState: true,
+              maintainAnimation: true,
+              maintainSize: true,
+              child: TextButton(
+                onPressed: _inspection.clear,
                 child: const Text('Live'),
               ),
+            ),
           ],
         ),
-        if (index == null)
-          const Text('No sample in this gap.')
-        else ...[
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Text(
-              'Ranked by usage over this period',
-              style: theme.textTheme.labelSmall,
-            ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(
+            index == null
+                ? 'No sample in this gap.'
+                : 'Ranked by usage over this period',
+            style: theme.textTheme.labelSmall,
           ),
-          for (final b in _chart.legendOrder)
-            row(
-              colors[b],
-              _chart.label(b),
-              _chart.rows[index][b],
-              active: b == band,
-              onTap: _chart.bands[b] == null
-                  ? () => _findProcess(otherAt: index)
-                  : null,
-            ),
-          if (_chart.showInterfaceTotal && _chart.totals.any((v) => v != null))
-            row(
-              theme.colorScheme.onSurface,
-              'Interface total',
-              _chart.totals[index],
-              line: true,
-            ),
-        ],
+        ),
+        for (final b in _chart.legendOrder)
+          row(
+            colors[b],
+            _chart.label(b),
+            index == null ? null : _chart.rows[index][b],
+            active: b == band,
+            onTap: _chart.bands[b] == null && index != null
+                ? () => _findProcess(otherAt: index)
+                : null,
+          ),
+        if (_chart.showInterfaceTotal && _chart.totals.any((v) => v != null))
+          row(
+            theme.colorScheme.onSurface,
+            'Interface total',
+            index == null ? null : _chart.totals[index],
+            line: true,
+          ),
       ],
     );
   }

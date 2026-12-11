@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/rendering.dart' show RenderSliver;
 import 'package:material_ui/material_ui.dart';
 
 import '../format.dart';
 import '../performance_recorder.dart';
+import '../process_history.dart';
 import '../widgets/process_history_chart.dart';
 import '../src/rust/core/performance.dart';
 
@@ -22,27 +24,46 @@ class PerformanceScreen extends StatefulWidget {
 
 class _PerformanceScreenState extends State<PerformanceScreen> {
   int _minutes = 5;
-  final _chartAnchor = GlobalKey();
-  int _chartRequest = 0;
-  SystemHistoryMetric? _requestedMetric;
+  var _scope = HistoryScope.processes;
+  final _cursor = HistoryCursorController();
+  final _palette = HistoryPalette();
+  final _anchors = {
+    for (final metric in HistoryMetric.values) metric: GlobalKey(),
+  };
+  final _built = <HistoryMetric>{};
+  HistoryMetric? _requestedMetric;
   String? _requestedSeries;
+  int _request = 0;
 
-  void _openHistory(SystemHistoryMetric metric, [String? series]) {
+  void _openHistory(HistoryMetric metric, [String? series]) {
     setState(() {
-      _chartRequest++;
+      if (_scope != HistoryScope.system) _built.clear();
+      _scope = HistoryScope.system;
       _requestedMetric = metric;
       _requestedSeries = series;
+      _built.add(metric);
+      _request++;
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final anchor = _chartAnchor.currentContext;
-      if (anchor != null) {
-        Scrollable.ensureVisible(
-          anchor,
-          duration: const Duration(milliseconds: 280),
-          curve: Curves.easeOutCubic,
-        );
+    final request = _request;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final anchor = _anchors[metric]?.currentContext;
+      if (anchor == null || !mounted || request != _request) return;
+      await Scrollable.ensureVisible(
+        anchor,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+      // An intervening panel may have resolved to a shorter, empty reading.
+      if (anchor.mounted && request == _request) {
+        await Scrollable.ensureVisible(anchor);
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _cursor.dispose();
+    super.dispose();
   }
 
   @override
@@ -60,100 +81,223 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
     final cutoff = frames.lastOrNull?.time.subtract(
       Duration(minutes: _minutes),
     );
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Performance', style: theme.textTheme.headlineSmall),
-          const SizedBox(height: 12),
-          if (recorder.failed) ...[
-            const Text('Couldn’t read system performance.'),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: recorder.retry,
-                child: const Text('Retry'),
+    final window = cutoff == null
+        ? const <ProcessHistoryFrame>[]
+        : [
+            for (final frame in frames)
+              if (!frame.time.isBefore(cutoff)) frame,
+          ];
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Performance', style: theme.textTheme.headlineSmall),
+                const SizedBox(height: 12),
+                if (recorder.failed) ...[
+                  const Text('Couldn’t read system performance.'),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: recorder.retry,
+                      child: const Text('Retry'),
+                    ),
+                  ),
+                ] else if (latest == null) ...[
+                  const LinearProgressIndicator(),
+                  const SizedBox(height: 8),
+                  const Text('Reading system counters…'),
+                ] else ...[
+                  _LoadSummary(history: history),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (window.isNotEmpty) ...[
+          PinnedHeaderSliver(
+            child: ColoredBox(
+              color: theme.colorScheme.surface,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 8,
+                ),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 16,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Resource history',
+                          style: theme.textTheme.titleLarge,
+                        ),
+                        Text(switch (theme.platform) {
+                          TargetPlatform.android || TargetPlatform.iOS => 'Tap a graph to hold the same time across all charts.',
+                          _ =>
+                            'Hover to compare charts. Click to hold the time.',
+                        }, style: theme.textTheme.bodySmall),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 16,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        DropdownButton<HistoryScope>(
+                          key: const ValueKey('history-grouping'),
+                          value: _scope,
+                          isDense: true,
+                          items: [
+                            for (final scope in HistoryScope.values)
+                              DropdownMenuItem(
+                                value: scope,
+                                child: Text(scope.label),
+                              ),
+                          ],
+                          onChanged: (scope) {
+                            if (scope == null || scope == _scope) return;
+                            setState(() {
+                              _scope = scope;
+                              _requestedMetric = null;
+                              _requestedSeries = null;
+                              _request++;
+                              _built.clear();
+                            });
+                          },
+                        ),
+                        DropdownButton<int>(
+                          key: const ValueKey('history-range'),
+                          value: _minutes,
+                          isDense: true,
+                          items: [
+                            for (final m in [1, 5, 15])
+                              DropdownMenuItem(
+                                value: m,
+                                child: Text('Last $m min'),
+                              ),
+                          ],
+                          onChanged: (m) {
+                            if (m == null || m == _minutes) return;
+                            setState(() {
+                              _minutes = m;
+                              _built.clear();
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
-          ] else if (latest == null) ...[
-            const LinearProgressIndicator(),
-            const SizedBox(height: 8),
-            const Text('Reading system counters…'),
-          ] else ...[
-            _LoadSummary(history: history),
-          ],
-          if (cutoff != null) ...[
-            const SizedBox(height: 20),
-            KeyedSubtree(
-              key: _chartAnchor,
-              child: ProcessHistoryChart(
-                key: ValueKey(_chartRequest),
-                initialSystemMetric: _requestedMetric,
-                initialSeries: _requestedSeries,
-                timeRangeControl: DropdownButton<int>(
-                  value: _minutes,
-                  isDense: true,
-                  hint: const Text('Time range'),
-                  items: [
-                    for (final m in [1, 5, 15])
-                      DropdownMenuItem(value: m, child: Text('Last $m min')),
+          ),
+          for (final metric in HistoryMetric.values) _timeline(metric, window),
+        ],
+        if (latest != null)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 20),
+                  Text(
+                    'Recent utilization',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  Text(
+                    'Up to 30 readings · 2 s apart',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      const gap = 12.0;
+                      final columns = constraints.maxWidth >= 900
+                          ? 3
+                          : constraints.maxWidth >= 530
+                          ? 2
+                          : 1;
+                      final width =
+                          (constraints.maxWidth - (columns - 1) * gap) /
+                          columns;
+                      return Wrap(
+                        spacing: gap,
+                        runSpacing: gap,
+                        children: [
+                          for (final metric in history.last.keys)
+                            SizedBox(
+                              width: width,
+                              child: _utilizationCard(metric, history, latest),
+                            ),
+                          SizedBox(
+                            width: width,
+                            child: _networkCard(recorder.recent),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  if (latest.topCpuProcesses.isNotEmpty) ...[
+                    const SizedBox(height: 20),
+                    _CpuProcesses(processes: latest.topCpuProcesses),
                   ],
-                  onChanged: (m) {
-                    if (m != null) setState(() => _minutes = m);
-                  },
-                ),
-                frames: [
-                  for (final f in frames)
-                    if (!f.time.isBefore(cutoff)) f,
                 ],
               ),
             ),
-          ],
-          if (latest != null) ...[
-            const SizedBox(height: 20),
-            Text('Recent utilization', style: theme.textTheme.titleMedium),
-            Text(
-              'Up to 30 readings · 2 s apart',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+          ),
+      ],
+    );
+  }
+
+  Widget _timeline(HistoryMetric metric, List<ProcessHistoryFrame> frames) {
+    return SliverLayoutBuilder(
+      key: ValueKey(metric),
+      builder: (context, constraints) {
+        // Build expensive process histories as they approach the viewport.
+        // Once inspected, keep a panel's incremental model and pins alive.
+        const estimatedExtent = 360.0;
+        final sliver = context.findRenderObject() as RenderSliver?;
+        final extent = sliver?.geometry?.scrollExtent ?? estimatedExtent;
+        final nearViewport =
+            constraints.remainingCacheExtent > 0 &&
+            constraints.scrollOffset + constraints.cacheOrigin < extent;
+        if (nearViewport) _built.add(metric);
+        final requested = metric == _requestedMetric;
+        return SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+            child: KeyedSubtree(
+              key: _anchors[metric],
+              child: RepaintBoundary(
+                key: ValueKey('history-panel-${metric.name}'),
+                child: _built.contains(metric)
+                    ? ProcessHistoryChart.panel(
+                        key: ValueKey(requested ? _request : 0),
+                        frames: frames,
+                        scope: metric == HistoryMetric.diskActive
+                            ? HistoryScope.system
+                            : _scope,
+                        metric: metric,
+                        cursorController: _cursor,
+                        observeCursor: nearViewport,
+                        palette: _palette,
+                        initialSeries: requested ? _requestedSeries : null,
+                      )
+                    : const SizedBox(height: estimatedExtent),
               ),
             ),
-            const SizedBox(height: 10),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                const gap = 12.0;
-                final columns = constraints.maxWidth >= 900
-                    ? 3
-                    : constraints.maxWidth >= 530
-                    ? 2
-                    : 1;
-                final width =
-                    (constraints.maxWidth - (columns - 1) * gap) / columns;
-                return Wrap(
-                  spacing: gap,
-                  runSpacing: gap,
-                  children: [
-                    for (final metric in history.last.keys)
-                      SizedBox(
-                        width: width,
-                        child: _utilizationCard(metric, history, latest),
-                      ),
-                    SizedBox(
-                      width: width,
-                      child: _networkCard(recorder.recent),
-                    ),
-                  ],
-                );
-              },
-            ),
-            if (latest.topCpuProcesses.isNotEmpty) ...[
-              const SizedBox(height: 20),
-              _CpuProcesses(processes: latest.topCpuProcesses),
-            ],
-          ],
-        ],
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -171,15 +315,12 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
         ? device
         : '${kind.label} · $device';
     final (metricType, series) = switch (kind) {
-      _Resource.cpu => (SystemHistoryMetric.cpu, 'Overall CPU'),
-      _Resource.core => (SystemHistoryMetric.cpu, 'Busiest core'),
-      _Resource.memory => (SystemHistoryMetric.memory, 'Physical memory'),
-      _Resource.gpu => (
-        SystemHistoryMetric.gpu,
-        device.isEmpty ? null : device,
-      ),
+      _Resource.cpu => (HistoryMetric.cpu, 'Overall CPU'),
+      _Resource.core => (HistoryMetric.cpu, 'Busiest core'),
+      _Resource.memory => (HistoryMetric.memory, 'Physical memory'),
+      _Resource.gpu => (HistoryMetric.gpu, device.isEmpty ? null : device),
       _Resource.disk => (
-        SystemHistoryMetric.diskActive,
+        HistoryMetric.diskActive,
         device.isEmpty ? null : device,
       ),
     };
@@ -199,13 +340,12 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
               spacing: 8,
               children: [
                 TextButton(
-                  onPressed: () =>
-                      _openHistory(SystemHistoryMetric.diskRead, device),
+                  onPressed: () => _openHistory(HistoryMetric.diskRead, device),
                   child: Text('Read ${_rate(disk.readBytesPerSecond)}'),
                 ),
                 TextButton(
                   onPressed: () =>
-                      _openHistory(SystemHistoryMetric.diskWrite, device),
+                      _openHistory(HistoryMetric.diskWrite, device),
                   child: Text('Write ${_rate(disk.writeBytesPerSecond)}'),
                 ),
               ],
@@ -229,7 +369,7 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
       reading: totals.last == null ? 'Unavailable' : _rate(totals.last),
       values: totals,
       maximum: totals.nonNulls.fold(1.0, math.max),
-      onTap: () => _openHistory(SystemHistoryMetric.network),
+      onTap: () => _openHistory(HistoryMetric.network),
       details: Wrap(
         spacing: 16,
         children: [
