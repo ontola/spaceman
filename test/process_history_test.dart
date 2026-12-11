@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spaceman/process_history.dart';
@@ -6,7 +8,7 @@ import 'package:spaceman/src/rust/core/performance.dart';
 
 void main() {
   test(
-    'restores recent process history, including gaps and missing counters',
+    'restores system and process history, including gaps and missing counters',
     () async {
       final directory = await Directory.systemTemp.createTemp(
         'spaceman_history_test',
@@ -32,6 +34,22 @@ void main() {
         time: now,
         gapBefore: true,
         processes: const [process],
+        cpuPercent: 0,
+        busiestCorePercent: 41.5,
+        memoryPercent: 65,
+        gpus: const [
+          GpuLoad(name: 'Discrete', busyPercent: 16),
+          GpuLoad(name: 'Integrated'),
+        ],
+        disks: const [
+          DiskLoad(
+            name: 'SSD',
+            busyPercent: 38,
+            readBytesPerSecond: 128,
+            writeBytesPerSecond: 0,
+          ),
+          DiskLoad(name: 'USB'),
+        ],
         receiveBytesPerSecond: 0,
         sendBytesPerSecond: 2000,
       );
@@ -48,10 +66,64 @@ void main() {
       expect(restored, hasLength(1));
       expect(restored.single.processes.single, process);
       expect(restored.single.time, now);
+      expect(restored.single.cpuPercent, 0);
+      expect(restored.single.busiestCorePercent, 41.5);
+      expect(restored.single.memoryPercent, 65);
+      expect(restored.single.gpus, recent.gpus);
+      expect(restored.single.disks, recent.disks);
       expect(restored.single.receiveBytesPerSecond, 0);
       expect(restored.single.sendBytesPerSecond, 2000);
       expect(restored.single.gapBefore, isTrue);
       expect(await unrelated.exists(), isTrue);
     },
   );
+
+  test('restores legacy v1 frames alongside current frames', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'spaceman_history_v1_test',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final now = DateTime(2026, 12, 11, 12);
+    final timestamp = now.millisecondsSinceEpoch;
+    final legacy = File(
+      '${directory.path}/${(timestamp - 2000) ~/ 60000}-1.bin',
+    );
+    for (final row in [
+      [timestamp - 4000, true, null, null],
+      [
+        timestamp - 2000,
+        false,
+        10,
+        5,
+        [44, 123, 'legacy', 'Browser', 15, 128, null, 0, null, 8, 4, 12],
+      ],
+    ]) {
+      final bytes = gzip.encode(utf8.encode(jsonEncode(row)));
+      final header = ByteData(4)..setUint32(0, bytes.length);
+      await legacy.writeAsBytes([
+        ...header.buffer.asUint8List(),
+        ...bytes,
+      ], mode: FileMode.append);
+    }
+
+    final archive = ProcessHistoryArchive(directory);
+    await archive.append(ProcessHistoryFrame(time: now, processes: const []));
+    final frames = await archive.restore(now);
+    expect(frames, hasLength(3));
+    expect(frames.first.gapBefore, isTrue);
+    expect(frames.first.processes, isEmpty);
+    final process = frames[1].processes.single;
+    expect(process.appId, 'legacy');
+    expect(process.cpuPercent, 15);
+    expect(process.networkBytesPerSecond, 12);
+    expect(frames[1].receiveBytesPerSecond, 10);
+    expect(frames[1].sendBytesPerSecond, 5);
+    for (final frame in frames) {
+      expect(frame.cpuPercent, isNull);
+      expect(frame.busiestCorePercent, isNull);
+      expect(frame.memoryPercent, isNull);
+      expect(frame.gpus, isEmpty);
+      expect(frame.disks, isEmpty);
+    }
+  });
 }

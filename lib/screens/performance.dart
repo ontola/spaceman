@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../format.dart';
@@ -19,6 +22,28 @@ class PerformanceScreen extends StatefulWidget {
 
 class _PerformanceScreenState extends State<PerformanceScreen> {
   int _minutes = 5;
+  final _chartAnchor = GlobalKey();
+  int _chartRequest = 0;
+  SystemHistoryMetric? _requestedMetric;
+  String? _requestedSeries;
+
+  void _openHistory(SystemHistoryMetric metric, [String? series]) {
+    setState(() {
+      _chartRequest++;
+      _requestedMetric = metric;
+      _requestedSeries = series;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final anchor = _chartAnchor.currentContext;
+      if (anchor != null) {
+        Scrollable.ensureVisible(
+          anchor,
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -35,97 +60,188 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
     final cutoff = frames.lastOrNull?.time.subtract(
       Duration(minutes: _minutes),
     );
-    return ListView(
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
-      children: [
-        Text('Performance', style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 12),
-        if (recorder.failed) ...[
-          const Text('Couldn’t read system performance.'),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: recorder.retry,
-              child: const Text('Retry'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Performance', style: theme.textTheme.headlineSmall),
+          const SizedBox(height: 12),
+          if (recorder.failed) ...[
+            const Text('Couldn’t read system performance.'),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: recorder.retry,
+                child: const Text('Retry'),
+              ),
             ),
-          ),
-        ] else if (latest == null) ...[
-          const LinearProgressIndicator(),
-          const SizedBox(height: 8),
-          const Text('Reading system counters…'),
-        ] else ...[
-          _LoadSummary(history: history),
-        ],
-        if (cutoff != null) ...[
-          const SizedBox(height: 20),
-          ProcessHistoryChart(
-            timeRangeControl: DropdownButton<int>(
-              value: _minutes,
-              isDense: true,
-              hint: const Text('Time range'),
-              items: [
-                for (final m in [1, 5, 15])
-                  DropdownMenuItem(value: m, child: Text('Last $m min')),
-              ],
-              onChanged: (m) {
-                if (m != null) setState(() => _minutes = m);
-              },
+          ] else if (latest == null) ...[
+            const LinearProgressIndicator(),
+            const SizedBox(height: 8),
+            const Text('Reading system counters…'),
+          ] else ...[
+            _LoadSummary(history: history),
+          ],
+          if (cutoff != null) ...[
+            const SizedBox(height: 20),
+            KeyedSubtree(
+              key: _chartAnchor,
+              child: ProcessHistoryChart(
+                key: ValueKey(_chartRequest),
+                initialSystemMetric: _requestedMetric,
+                initialSeries: _requestedSeries,
+                timeRangeControl: DropdownButton<int>(
+                  value: _minutes,
+                  isDense: true,
+                  hint: const Text('Time range'),
+                  items: [
+                    for (final m in [1, 5, 15])
+                      DropdownMenuItem(value: m, child: Text('Last $m min')),
+                  ],
+                  onChanged: (m) {
+                    if (m != null) setState(() => _minutes = m);
+                  },
+                ),
+                frames: [
+                  for (final f in frames)
+                    if (!f.time.isBefore(cutoff)) f,
+                ],
+              ),
             ),
-            frames: [
-              for (final f in frames)
-                if (!f.time.isBefore(cutoff)) f,
-            ],
-          ),
-        ],
-        if (latest != null) ...[
-          const SizedBox(height: 20),
-          Text('Recent utilization', style: theme.textTheme.titleMedium),
-          Text(
-            'Up to 30 readings · 2 s apart · 0–100%',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+          ],
+          if (latest != null) ...[
+            const SizedBox(height: 20),
+            Text('Recent utilization', style: theme.textTheme.titleMedium),
+            Text(
+              'Up to 30 readings · 2 s apart',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
-          ),
-          const SizedBox(height: 10),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              const gap = 12.0;
-              final columns = constraints.maxWidth >= 900
-                  ? 3
-                  : constraints.maxWidth >= 530
-                  ? 2
-                  : 1;
-              final width =
-                  (constraints.maxWidth - (columns - 1) * gap) / columns;
-              return Wrap(
-                spacing: gap,
-                runSpacing: gap,
-                children: [
-                  for (final metric in history.last.keys)
+            const SizedBox(height: 10),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                const gap = 12.0;
+                final columns = constraints.maxWidth >= 900
+                    ? 3
+                    : constraints.maxWidth >= 530
+                    ? 2
+                    : 1;
+                final width =
+                    (constraints.maxWidth - (columns - 1) * gap) / columns;
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  children: [
+                    for (final metric in history.last.keys)
+                      SizedBox(
+                        width: width,
+                        child: _utilizationCard(metric, history, latest),
+                      ),
                     SizedBox(
                       width: width,
-                      child: _MetricCard(
-                        metric: metric,
-                        values: [for (final sample in history) sample[metric]],
-                        disk: metric.kind == _Resource.disk
-                            ? latest.disks
-                                  .where((d) => d.name == metric.device)
-                                  .firstOrNull
-                            : null,
-                      ),
+                      child: _networkCard(recorder.recent),
                     ),
-                ],
-              );
-            },
-          ),
-          if (latest.topCpuProcesses.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            _CpuProcesses(processes: latest.topCpuProcesses),
+                  ],
+                );
+              },
+            ),
+            if (latest.topCpuProcesses.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              _CpuProcesses(processes: latest.topCpuProcesses),
+            ],
           ],
         ],
-      ],
+      ),
     );
   }
+
+  Widget _utilizationCard(
+    _Metric metric,
+    List<Map<_Metric, double?>> history,
+    PerformanceSnapshot latest,
+  ) {
+    final (kind: kind, device: device) = metric;
+    final values = [for (final sample in history) sample[metric]];
+    final value = values.last;
+    final title = device.isEmpty
+        ? kind.label
+        : device.toLowerCase().startsWith(kind.label.toLowerCase())
+        ? device
+        : '${kind.label} · $device';
+    final (metricType, series) = switch (kind) {
+      _Resource.cpu => (SystemHistoryMetric.cpu, 'Overall CPU'),
+      _Resource.core => (SystemHistoryMetric.cpu, 'Busiest core'),
+      _Resource.memory => (SystemHistoryMetric.memory, 'Physical memory'),
+      _Resource.gpu => (
+        SystemHistoryMetric.gpu,
+        device.isEmpty ? null : device,
+      ),
+      _Resource.disk => (
+        SystemHistoryMetric.diskActive,
+        device.isEmpty ? null : device,
+      ),
+    };
+    final disk = kind == _Resource.disk
+        ? latest.disks.where((d) => d.name == device).firstOrNull
+        : null;
+    return _MetricCard(
+      title: title,
+      icon: kind.icon,
+      reading: value == null ? 'Unavailable' : '${value.round()}%',
+      measure: kind.measure,
+      values: values,
+      onTap: () => _openHistory(metricType, series),
+      details: disk == null
+          ? null
+          : Wrap(
+              spacing: 8,
+              children: [
+                TextButton(
+                  onPressed: () =>
+                      _openHistory(SystemHistoryMetric.diskRead, device),
+                  child: Text('Read ${_rate(disk.readBytesPerSecond)}'),
+                ),
+                TextButton(
+                  onPressed: () =>
+                      _openHistory(SystemHistoryMetric.diskWrite, device),
+                  child: Text('Write ${_rate(disk.writeBytesPerSecond)}'),
+                ),
+              ],
+            ),
+    );
+  }
+
+  Widget _networkCard(List<PerformanceSnapshot> recent) {
+    final latest = recent.last;
+    final totals = [
+      for (final sample in recent)
+        switch ((sample.receiveBytesPerSecond, sample.sendBytesPerSecond)) {
+          (final double rx, final double tx) => rx + tx,
+          _ => null,
+        },
+    ];
+    return _MetricCard(
+      title: 'Network',
+      icon: Icons.swap_vert,
+      measure: 'Total traffic',
+      reading: totals.last == null ? 'Unavailable' : _rate(totals.last),
+      values: totals,
+      maximum: totals.nonNulls.fold(1.0, math.max),
+      onTap: () => _openHistory(SystemHistoryMetric.network),
+      details: Wrap(
+        spacing: 16,
+        children: [
+          Text('Received ${_rate(latest.receiveBytesPerSecond)}'),
+          Text('Sent ${_rate(latest.sendBytesPerSecond)}'),
+        ],
+      ),
+    );
+  }
+
+  String _rate(double? rate) =>
+      rate == null ? 'unavailable' : '${formatBytes(rate.round())}/s';
 }
 
 enum _Resource {
@@ -297,80 +413,79 @@ class _CpuProcesses extends StatelessWidget {
 }
 
 class _MetricCard extends StatelessWidget {
-  const _MetricCard({required this.metric, required this.values, this.disk});
+  const _MetricCard({
+    required this.title,
+    required this.icon,
+    required this.measure,
+    required this.reading,
+    required this.values,
+    required this.onTap,
+    this.maximum = 100,
+    this.details,
+  });
 
-  final _Metric metric;
+  final String title;
+  final IconData icon;
+  final String measure;
+  final String reading;
   final List<double?> values;
-  final DiskLoad? disk;
-
-  String _rate(double? rate) =>
-      rate == null ? 'unavailable' : '${formatBytes(rate.round())}/s';
+  final VoidCallback onTap;
+  final double maximum;
+  final Widget? details;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final kind = metric.kind;
-    final device = metric.device;
-    final String title;
-    if (device.isEmpty) {
-      title = kind.label;
-    } else if (device.toLowerCase().startsWith(kind.label.toLowerCase())) {
-      title = device;
-    } else {
-      title = '${kind.label} · $device';
-    }
-    final percent = values.last;
     return Card.outlined(
       margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(kind.icon, size: 18, color: colors.primary),
-                const SizedBox(width: 8),
-                Expanded(child: Text(title, style: theme.textTheme.titleSmall)),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              percent == null ? 'Unavailable' : '${percent.round()}%',
-              style: theme.textTheme.titleLarge,
-            ),
-            Text(kind.measure, style: theme.textTheme.bodySmall),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 24,
-              width: double.infinity,
-              child: CustomPaint(
-                painter: _HistoryPainter(
-                  values,
-                  colors.primary,
-                  colors.outlineVariant,
-                ),
-              ),
-            ),
-            if (disk case final d?) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 16,
-                runSpacing: 4,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  Text(
-                    'Read ${_rate(d.readBytesPerSecond)}',
-                    style: theme.textTheme.bodySmall,
+                  Icon(icon, size: 18, color: colors.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(title, style: theme.textTheme.titleSmall),
                   ),
-                  Text(
-                    'Write ${_rate(d.writeBytesPerSecond)}',
-                    style: theme.textTheme.bodySmall,
+                  Icon(
+                    Icons.chevron_right,
+                    size: 16,
+                    color: colors.onSurfaceVariant,
                   ),
                 ],
               ),
+              const SizedBox(height: 8),
+              Text(reading, style: theme.textTheme.titleLarge),
+              Text(measure, style: theme.textTheme.bodySmall),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 24,
+                width: double.infinity,
+                child: CustomPaint(
+                  painter: _HistoryPainter(
+                    values,
+                    maximum,
+                    colors.primary,
+                    colors.outlineVariant,
+                  ),
+                ),
+              ),
+              if (details case final content?) ...[
+                const SizedBox(height: 8),
+                DefaultTextStyle(
+                  style: theme.textTheme.bodySmall!,
+                  child: content,
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -378,8 +493,9 @@ class _MetricCard extends StatelessWidget {
 }
 
 class _HistoryPainter extends CustomPainter {
-  _HistoryPainter(this.values, this.color, this.grid);
+  _HistoryPainter(this.values, this.maximum, this.color, this.grid);
   final List<double?> values;
+  final double maximum;
   final Color color;
   final Color grid;
 
@@ -391,26 +507,58 @@ class _HistoryPainter extends CustomPainter {
     }
     final paint = Paint()
       ..color = color
-      ..strokeWidth = 2;
-    Offset? previous;
-    for (final (i, value) in values.indexed) {
-      if (value == null) {
-        previous = null;
-        continue;
-      }
-      final x =
-          size.width * (1 - (values.length - 1 - i) / (_historyLength - 1));
-      final y = size.height * (1 - value.clamp(0, 100) / 100);
-      final point = Offset(x, y);
-      if (previous != null) canvas.drawLine(previous, point, paint);
-      canvas.drawCircle(point, 1.5, paint);
-      previous = point;
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    final path = Path();
+    final dx = (size.width - 2) / (_historyLength - 1);
+    final ys = [
+      for (final v in values)
+        if (v == null)
+          null
+        else
+          1 + (size.height - 2) * (1 - (v / maximum).clamp(0, 1)),
+    ];
+    // Monotone cubic tangents pass through each sample and preserve its peaks.
+    double tangent(int i) {
+      final y = ys[i]!;
+      final prev = i > 0 ? ys[i - 1] : null;
+      final next = i + 1 < ys.length ? ys[i + 1] : null;
+      final rise = y - (prev ?? y);
+      final run = (next ?? y) - y;
+      if (prev == null) return run;
+      if (next == null) return rise;
+      if (rise * run <= 0) return 0;
+      return 2 * rise * run / (rise + run);
     }
+
+    for (final (i, y) in ys.indexed) {
+      if (y == null) continue;
+      final x = size.width - 1 - dx * (ys.length - 1 - i);
+      final previous = i > 0 ? ys[i - 1] : null;
+      if (previous == null) {
+        path.moveTo(x, y);
+        if (i + 1 == ys.length || ys[i + 1] == null) {
+          path.lineTo(math.max(1, x - 2), y);
+        }
+      } else {
+        path.cubicTo(
+          x - dx * 2 / 3,
+          previous + tangent(i - 1) / 3,
+          x - dx / 3,
+          y - tangent(i) / 3,
+          x,
+          y,
+        );
+      }
+    }
+    canvas.drawPath(path, paint);
   }
 
   @override
   bool shouldRepaint(_HistoryPainter oldDelegate) =>
-      values != oldDelegate.values ||
+      !listEquals(values, oldDelegate.values) ||
+      maximum != oldDelegate.maximum ||
       color != oldDelegate.color ||
       grid != oldDelegate.grid;
 }

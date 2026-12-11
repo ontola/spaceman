@@ -12,6 +12,11 @@ class ProcessHistoryFrame {
   const ProcessHistoryFrame({
     required this.time,
     required this.processes,
+    this.cpuPercent,
+    this.busiestCorePercent,
+    this.memoryPercent,
+    this.gpus = const [],
+    this.disks = const [],
     this.receiveBytesPerSecond,
     this.sendBytesPerSecond,
     this.gapBefore = false,
@@ -19,6 +24,11 @@ class ProcessHistoryFrame {
 
   final DateTime time;
   final List<ProcessResourceLoad> processes;
+  final double? cpuPercent;
+  final double? busiestCorePercent;
+  final double? memoryPercent;
+  final List<GpuLoad> gpus;
+  final List<DiskLoad> disks;
   final double? receiveBytesPerSecond;
   final double? sendBytesPerSecond;
   final bool gapBefore;
@@ -28,6 +38,23 @@ class ProcessHistoryFrame {
     gapBefore,
     receiveBytesPerSecond,
     sendBytesPerSecond,
+    {
+      'cpu': cpuPercent,
+      'core': busiestCorePercent,
+      'memory': memoryPercent,
+      'gpus': [
+        for (final gpu in gpus) [gpu.name, gpu.busyPercent],
+      ],
+      'disks': [
+        for (final disk in disks)
+          [
+            disk.name,
+            disk.busyPercent,
+            disk.readBytesPerSecond,
+            disk.writeBytesPerSecond,
+          ],
+      ],
+    },
     for (final p in processes)
       [
         p.pid,
@@ -47,13 +74,33 @@ class ProcessHistoryFrame {
 
   factory ProcessHistoryFrame._decode(List<dynamic> row) {
     double? number(dynamic n) => (n as num?)?.toDouble();
+    // Older v1 records put their first process tuple directly after TX.
+    final system = row.length > 4 && row[4] is Map<String, dynamic>
+        ? row[4] as Map<String, dynamic>
+        : null;
     return ProcessHistoryFrame(
       time: DateTime.fromMillisecondsSinceEpoch(row[0] as int),
       gapBefore: row[1] as bool,
       receiveBytesPerSecond: number(row[2]),
       sendBytesPerSecond: number(row[3]),
+      cpuPercent: number(system?['cpu']),
+      busiestCorePercent: number(system?['core']),
+      memoryPercent: number(system?['memory']),
+      gpus: [
+        for (final gpu in system?['gpus'] as List<dynamic>? ?? const [])
+          GpuLoad(name: gpu[0] as String, busyPercent: number(gpu[1])),
+      ],
+      disks: [
+        for (final disk in system?['disks'] as List<dynamic>? ?? const [])
+          DiskLoad(
+            name: disk[0] as String,
+            busyPercent: number(disk[1]),
+            readBytesPerSecond: number(disk[2]),
+            writeBytesPerSecond: number(disk[3]),
+          ),
+      ],
       processes: [
-        for (final p in row.skip(4).cast<List<dynamic>>())
+        for (final p in row.skip(system == null ? 4 : 5).cast<List<dynamic>>())
           ProcessResourceLoad(
             pid: p[0] as int,
             startedAt: p[1] as int,

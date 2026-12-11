@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spaceman/screens/performance.dart';
+import 'package:spaceman/widgets/process_history_chart.dart';
 import 'package:spaceman/performance_recorder.dart';
 import 'package:spaceman/src/rust/api/performance.dart';
 import 'package:spaceman/src/rust/core/performance.dart';
@@ -33,6 +34,8 @@ PerformanceSnapshot _snapshot({
   cpuPercent: cpu,
   busiestCorePercent: core,
   memoryPercent: 45,
+  receiveBytesPerSecond: 10000,
+  sendBytesPerSecond: 2500,
   processes: const [],
   topCpuProcesses: const [
     CpuProcessLoad(name: 'Compiler', pid: 321, cpuPercent: 18.3),
@@ -114,6 +117,48 @@ void main() {
       expect(monitor.disposed, isFalse);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       expect(monitor.disposed, isTrue);
+    },
+  );
+
+  testWidgets(
+    'resource cards open the matching system timeline and keep its time range',
+    (tester) async {
+      final monitor = _Monitor(
+        () async => _snapshot(cpu: 52, core: 80, gpu: 15, busy: 20),
+      );
+      await _show(tester, () async => monitor);
+      await tester.tap(find.text('Last 5 min'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Last 1 min').last);
+      await tester.pumpAndSettle();
+      final chart = find.byType(ProcessHistoryChart);
+      Key? previousKey = tester.widget<ProcessHistoryChart>(chart).key;
+      for (final (label, metric, series) in [
+        ('Overall utilization', SystemHistoryMetric.cpu, 'Overall CPU'),
+        ('Peak core utilization', SystemHistoryMetric.cpu, 'Busiest core'),
+        ('Memory', SystemHistoryMetric.memory, 'Physical memory'),
+        ('GPU · Display adapter', SystemHistoryMetric.gpu, 'Display adapter'),
+        ('Disk · SSD', SystemHistoryMetric.diskActive, 'SSD'),
+        ('Read 1.0 GB/s', SystemHistoryMetric.diskRead, 'SSD'),
+        ('Write 0 B/s', SystemHistoryMetric.diskWrite, 'SSD'),
+        ('Total traffic', SystemHistoryMetric.network, null),
+        ('Total traffic', SystemHistoryMetric.network, null),
+      ]) {
+        final card = find.text(label).last;
+        await tester.ensureVisible(card);
+        await tester.tap(card);
+        await tester.pumpAndSettle();
+        final selected = tester.widget<ProcessHistoryChart>(chart);
+        expect(selected.initialSystemMetric, metric);
+        expect(selected.initialSeries, series);
+        expect(selected.key, isNot(previousKey));
+        previousKey = selected.key;
+        expect(find.text('System history').hitTestable(), findsOneWidget);
+        expect(find.text('Last 1 min').hitTestable(), findsOneWidget);
+      }
+      expect(find.text('Received 10.0 KB/s'), findsOneWidget);
+      expect(find.text('Sent 2.5 KB/s'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
     },
   );
 

@@ -20,12 +20,15 @@ enum _Resource {
   traffic('Network', 'Received and sent bytes per second'),
   receive('Network received', 'Received bytes per second'),
   send('Network sent', 'Sent bytes per second'),
-  gpu('GPU', 'Busiest GPU engine for each process');
+  gpu('GPU', 'Busiest GPU engine for each process'),
+  memoryUsed('Memory', 'Physical memory used'),
+  diskActive('Disk active time', 'Time spent servicing disk requests');
 
   const _Resource(this.label, this.description);
   final String label;
   final String description;
-  bool get percent => this == cpu || this == gpu;
+  bool get percent =>
+      this == cpu || this == gpu || this == memoryUsed || this == diskActive;
   bool get network => this == traffic || this == receive || this == send;
   double? value(ProcessResourceLoad p) => switch (this) {
     cpu => p.cpuPercent,
@@ -36,6 +39,7 @@ enum _Resource {
     receive => p.receiveBytesPerSecond,
     send => p.sendBytesPerSecond,
     gpu => p.gpuPercent,
+    memoryUsed || diskActive => null,
   };
 
   double? interfaceTotal(ProcessHistoryFrame f) => switch (this) {
@@ -55,9 +59,53 @@ enum _Resource {
   }
 }
 
-typedef _Process = ({String app, int pid, int started});
+enum SystemHistoryMetric {
+  cpu(_Resource.cpu),
+  memory(_Resource.memoryUsed),
+  gpu(_Resource.gpu),
+  diskActive(_Resource.diskActive),
+  diskRead(_Resource.read),
+  diskWrite(_Resource.write),
+  network(_Resource.traffic);
 
-_Process _identity(ProcessResourceLoad p, bool groupApps) => groupApps
+  const SystemHistoryMetric(this._resource);
+  final _Resource _resource;
+}
+
+enum _Scope {
+  processes('Processes'),
+  applications('Applications'),
+  system('System');
+
+  const _Scope(this.label);
+  final String label;
+}
+
+Map<String, double?> _systemReadings(ProcessHistoryFrame f, _Resource r) =>
+    switch (r) {
+      _Resource.cpu => {
+        'Overall CPU': f.cpuPercent,
+        'Busiest core': f.busiestCorePercent,
+      },
+      _Resource.memoryUsed => {'Physical memory': f.memoryPercent},
+      _Resource.gpu => {for (final g in f.gpus) g.name: g.busyPercent},
+      _Resource.diskActive => {for (final d in f.disks) d.name: d.busyPercent},
+      _Resource.read => {for (final d in f.disks) d.name: d.readBytesPerSecond},
+      _Resource.write => {
+        for (final d in f.disks) d.name: d.writeBytesPerSecond,
+      },
+      _Resource.traffic || _Resource.receive || _Resource.send => {
+        if (r != _Resource.send) 'Received': f.receiveBytesPerSecond,
+        if (r != _Resource.receive) 'Sent': f.sendBytesPerSecond,
+      },
+      _Resource.memory => const {},
+    };
+
+typedef _SeriesKey = ({String app, int pid, int started});
+
+_SeriesKey _systemSeries(String name) => (app: name, pid: -2, started: 0);
+
+_SeriesKey _identity(ProcessResourceLoad p, bool groupApps) => groupApps
     ? (app: p.appId, pid: -1, started: 0)
     : (app: p.appId, pid: p.pid, started: p.startedAt);
 
@@ -75,6 +123,27 @@ class _Score {
   int present = 0;
   int measured = 0;
   double sum = 0;
+  double area = 0;
+  int intervals = 0;
+
+  void addInterval(double left, double right, double seconds, int direction) {
+    intervals += direction;
+    area = intervals == 0
+        ? 0
+        : area + direction * (left + right) * .5 * seconds;
+  }
+
+  /// Descending usage over measured time. Isolated observations can still be
+  /// ranked when neither series has a positive measured area.
+  int compareUsage(_Score other) {
+    final byArea = other.area.compareTo(area);
+    if (byArea != 0) return byArea;
+    if (area == 0) {
+      final byReading = other.sum.compareTo(sum);
+      if (byReading != 0) return byReading;
+    }
+    return (other.measured > 0 ? 1 : 0).compareTo(measured > 0 ? 1 : 0);
+  }
 }
 
 class _Chart {
@@ -82,9 +151,9 @@ class _Chart {
     this.frames,
     this.resource,
     this.groupApps,
-    _Process? pin, [
+    _SeriesKey? pin, [
     _Chart? previous,
-  ]) {
+  ]) : system = false {
     final prior =
         previous?.resource == resource && previous?.groupApps == groupApps
         ? previous
@@ -92,24 +161,31 @@ class _Chart {
     // On a live update, revisit only the samples entering or leaving the
     // window. A 15-minute window can contain hundreds of thousands of rows.
     _scores = prior?._scores ?? {};
+    for (final f in frames) {
+      if (!(prior?.rowsByFrame.containsKey(f) ?? false)) _score(f, 1);
+    }
     final current = frames.toSet();
+    for (var i = 1; i < frames.length; i++) {
+      if (!frames[i].gapBefore && frames[i].time.isAfter(frames[i - 1].time)) {
+        _predecessors[frames[i]] = frames[i - 1];
+      }
+    }
     if (prior != null) {
+      _scoreIntervals(prior._predecessors, _predecessors, -1);
       for (final f in prior.frames) {
         if (!current.contains(f)) _score(f, -1);
       }
     }
-    for (final f in frames) {
-      if (!(prior?.rowsByFrame.containsKey(f) ?? false)) _score(f, 1);
-    }
+    _scoreIntervals(_predecessors, prior?._predecessors ?? const {}, 1);
     for (final e in _scores.entries) {
       names[e.key] = e.value.name;
     }
     final ranked = _scores.keys.where((p) => _scores[p]!.measured > 0).toList()
       ..sort((a, b) {
-        final cmp = _scores[b]!.sum.compareTo(_scores[a]!.sum);
+        final cmp = _scores[a]!.compareUsage(_scores[b]!);
         return cmp != 0 ? cmp : _compareProcesses(a, b);
       });
-    hasProcessData = ranked.isNotEmpty;
+    hasSeriesData = ranked.isNotEmpty;
     final visible = ranked.take(6).toList();
     if (pin != null && names.containsKey(pin) && !visible.contains(pin)) {
       if (visible.length == 6) visible.removeLast();
@@ -136,24 +212,61 @@ class _Chart {
       );
       peak = math.max(peak, math.max(combined, total ?? 0));
     }
+    legendOrder = _rankBands();
+    ceiling = _scale(peak);
+  }
+
+  _Chart.system(this.frames, this.resource) : groupApps = false, system = true {
+    final readings = [
+      for (final frame in frames) _systemReadings(frame, resource),
+    ];
+    final labels = {for (final row in readings) ...row.keys}.toList()..sort();
+    for (final label in labels) {
+      final id = _systemSeries(label);
+      bands.add(id);
+      names[id] = label;
+    }
+    var peak = 0.0;
+    var measured = false;
+    for (final row in readings) {
+      final values = [for (final label in labels) row[label]];
+      for (final v in values.whereType<double>()) {
+        measured = true;
+        peak = math.max(peak, v);
+      }
+      rows.add(values);
+      totals.add(null);
+    }
+    hasSeriesData = measured;
+    ceiling = _scale(peak);
+    legendOrder = _rankBands();
+  }
+
+  double _scale(double peak) {
     final base = resource.percent ? 100.0 : 1.0;
     if (peak <= base) {
-      ceiling = base;
+      return base;
     } else {
       final power = math
           .pow(10, (math.log(peak) / math.ln10).floor())
           .toDouble();
-      ceiling =
-          [1, 2, 5, 10].firstWhere((n) => n * power >= peak, orElse: () => 10) *
+      return [
+            1,
+            2,
+            5,
+            10,
+          ].firstWhere((n) => n * power >= peak, orElse: () => 10) *
           power;
     }
   }
 
-  late final Map<_Process, _Score> _scores;
+  late final Map<_SeriesKey, _Score> _scores;
+  final _predecessors = <ProcessHistoryFrame, ProcessHistoryFrame>{};
+  late final List<int> legendOrder;
   final rowsByFrame = <ProcessHistoryFrame, List<double?>>{};
 
   void _score(ProcessHistoryFrame f, int direction) {
-    final peaks = <_Process, double>{};
+    final peaks = <_SeriesKey, double>{};
     for (final p in f.processes) {
       final key = _identity(p, groupApps);
       final score = _scores[key] ??= _Score(
@@ -176,7 +289,73 @@ class _Chart {
     }
   }
 
-  List<double?> _reduce(ProcessHistoryFrame f, Map<_Process, int> indices) {
+  Map<_SeriesKey, double> _measuredValues(ProcessHistoryFrame frame) {
+    final values = <_SeriesKey, double>{};
+    for (final process in frame.processes) {
+      final value = resource.value(process);
+      if (value == null) continue;
+      final key = _identity(process, groupApps);
+      final previous = values[key] ?? 0;
+      values[key] = resource == _Resource.gpu
+          ? math.max(previous, value)
+          : previous + value;
+    }
+    return values;
+  }
+
+  void _scoreIntervals(
+    Map<ProcessHistoryFrame, ProcessHistoryFrame> intervals,
+    Map<ProcessHistoryFrame, ProcessHistoryFrame> retained,
+    int direction,
+  ) {
+    ProcessHistoryFrame? previousRight;
+    Map<_SeriesKey, double>? previousValues;
+    for (final entry in intervals.entries) {
+      final left = entry.value, right = entry.key;
+      if (identical(retained[right], left)) continue;
+      final leftValues = identical(left, previousRight)
+          ? previousValues!
+          : _measuredValues(left);
+      final rightValues = _measuredValues(right);
+      final seconds = right.time.difference(left.time).inMicroseconds / 1e6;
+      for (final e in rightValues.entries) {
+        final before = leftValues[e.key];
+        if (before != null) {
+          _scores[e.key]!.addInterval(before, e.value, seconds, direction);
+        }
+      }
+      previousRight = right;
+      previousValues = rightValues;
+    }
+  }
+
+  List<int> _rankBands() {
+    // Rank the displayed aggregates themselves. In particular, Other can be
+    // the largest band and its GPU value is the busiest remaining process.
+    final scores = List.generate(bands.length, (_) => _Score(''));
+    for (var i = 0; i < rows.length; i++) {
+      final seconds = i == 0 || frames[i].gapBefore
+          ? 0.0
+          : frames[i].time.difference(frames[i - 1].time).inMicroseconds / 1e6;
+      for (var b = 0; b < scores.length; b++) {
+        final value = rows[i][b];
+        if (value == null) continue;
+        final score = scores[b];
+        score.measured++;
+        score.sum += value;
+        if (seconds > 0) {
+          final left = rows[i - 1][b];
+          if (left != null) score.addInterval(left, value, seconds, 1);
+        }
+      }
+    }
+    return List.generate(bands.length, (b) => b)..sort((a, b) {
+      final byUsage = scores[a].compareUsage(scores[b]);
+      return byUsage == 0 ? a.compareTo(b) : byUsage;
+    });
+  }
+
+  List<double?> _reduce(ProcessHistoryFrame f, Map<_SeriesKey, int> indices) {
     final values = List<double?>.filled(bands.length, null);
     for (final p in f.processes) {
       final v = resource.value(p);
@@ -192,14 +371,16 @@ class _Chart {
   final List<ProcessHistoryFrame> frames;
   final _Resource resource;
   final bool groupApps;
-  final names = <_Process, String>{};
-  final bands = <_Process?>[]; // null represents the remaining processes.
+  final bool system;
+  bool get showInterfaceTotal => !system && resource.network;
+  final names = <_SeriesKey, String>{};
+  final bands = <_SeriesKey?>[]; // null represents the remaining processes.
   final rows = <List<double?>>[];
   final totals = <double?>[];
-  late final bool hasProcessData;
+  late final bool hasSeriesData;
   late final double ceiling;
 
-  int _compareProcesses(_Process a, _Process b) {
+  int _compareProcesses(_SeriesKey a, _SeriesKey b) {
     final byName = names[a]!.compareTo(names[b]!);
     if (byName != 0) return byName;
     final byPid = a.pid.compareTo(b.pid);
@@ -217,19 +398,17 @@ class _Chart {
     return seriesName(p);
   }
 
-  String seriesName(_Process p) {
-    return groupApps ? names[p]! : '${names[p]} · ${p.pid}';
+  String seriesName(_SeriesKey p) {
+    return groupApps || system ? names[p]! : '${names[p]} · ${p.pid}';
   }
 
   int ms(int i) => frames[i].time.millisecondsSinceEpoch;
   int get span => frames.isEmpty ? 0 : ms(frames.length - 1) - ms(0);
   double position(int i) => span == 0 ? .5 : (ms(i) - ms(0)) / span;
-  double left(int i) => i == 0 || frames[i].gapBefore
-      ? position(i)
-      : (position(i - 1) + position(i)) / 2;
-  double right(int i) => i + 1 == frames.length || frames[i + 1].gapBefore
-      ? position(i)
-      : (position(i) + position(i + 1)) / 2;
+  bool get overlay => system || resource == _Resource.gpu;
+  static const markerRadius = 1.5;
+
+  double cursorPosition(int target) => span == 0 ? .5 : (target - ms(0)) / span;
 
   int nearest(int target) {
     var lo = 0;
@@ -246,13 +425,14 @@ class _Chart {
     return lo - 1;
   }
 
-  int? at(int target) {
+  int? at(int target, [double toleranceMs = 0]) {
     if (frames.isEmpty) return null;
     final i = nearest(target);
-    if (span == 0) return i;
-    final frac = (target - ms(0)) / span;
-    if (frac < left(i) || frac > right(i)) return null;
-    return i;
+    if ((target - ms(i)).abs() <= toleranceMs) return i;
+    final next = target < ms(i) ? i : i + 1;
+    return next > 0 && next < frames.length && !frames[next].gapBefore
+        ? i
+        : null;
   }
 
   Size? _pathSize;
@@ -261,71 +441,113 @@ class _Chart {
   List<Path> paths(Size size) {
     if (size == _pathSize) return _paths;
     _pathSize = size;
-    final w = size.width, h = size.height;
-    Path line(double? Function(int) value) {
+    final n = frames.length;
+    final xs = List.generate(n, (i) => position(i) * size.width);
+    final bottoms = List<double>.filled(n, 0);
+    double y(double value) => size.height * (1 - value / ceiling);
+
+    Path series(double? Function(int) reading, {bool fill = false}) {
       final path = Path();
-      var connected = false;
-      for (var i = 0; i < frames.length; i++) {
-        final v = value(i);
-        if (v == null) {
-          connected = false;
+      double upper(int i) => y(reading(i)! + (fill ? bottoms[i] : 0));
+      // Linear x controls and horizontal end tangents produce smoothstep in
+      // time. Every stack boundary uses the same bounded interpolation.
+      void curve(int a, int b, double Function(int) edge) {
+        final dx = (xs[b] - xs[a]) / 3;
+        path.cubicTo(xs[a] + dx, edge(a), xs[b] - dx, edge(b), xs[b], edge(b));
+      }
+
+      var i = 0;
+      while (i < n) {
+        if (reading(i) == null) {
+          i++;
           continue;
         }
-        final x = left(i) * w, y = h * (1 - v / ceiling);
-        if (connected && !frames[i].gapBefore) {
-          path.lineTo(x, y);
-        } else {
-          path.moveTo(x, y);
+        final first = i;
+        path.moveTo(xs[i], upper(i));
+        while (i + 1 < n &&
+            !frames[i + 1].gapBefore &&
+            reading(i + 1) != null) {
+          curve(i, i + 1, upper);
+          i++;
         }
-        path.lineTo(math.max(right(i) * w, x + 1), y);
-        connected = true;
+        if (i == first) {
+          if (fill) {
+            path.addRect(
+              Rect.fromLTRB(
+                xs[i] - markerRadius,
+                upper(i),
+                xs[i] + markerRadius,
+                y(bottoms[i]),
+              ),
+            );
+          } else {
+            path.moveTo(xs[i] - markerRadius, upper(i));
+            path.lineTo(xs[i] + markerRadius, upper(i));
+          }
+        } else if (fill) {
+          double lower(int j) => y(bottoms[j]);
+          path.lineTo(xs[i], lower(i));
+          for (var j = i; j > first; j--) {
+            curve(j, j - 1, lower);
+          }
+          path.close();
+        }
+        i++;
       }
-      return path;
-    }
-
-    final bottoms = List<double>.filled(frames.length, 0);
-    Path area(int band) {
-      final path = Path();
-      for (var i = 0; i < frames.length; i++) {
-        final v = rows[i][band];
-        if (v == null || v == 0) continue;
-        final bottom = h * (1 - bottoms[i] / ceiling);
-        bottoms[i] += v;
-        final top = h * (1 - bottoms[i] / ceiling);
-        final x = left(i) * w;
-        path.addRect(
-          Rect.fromLTRB(x, top, math.max(right(i) * w, x + .7), bottom),
-        );
+      if (fill) {
+        for (var j = 0; j < n; j++) {
+          bottoms[j] += reading(j) ?? 0;
+        }
       }
       return path;
     }
 
     return _paths = [
       for (var b = 0; b < bands.length; b++)
-        resource == _Resource.gpu ? line((i) => rows[i][b]) : area(b),
-      if (resource.network) line((i) => totals[i]),
+        series((i) => rows[i][b], fill: !overlay),
+      if (showInterfaceTotal) series((i) => totals[i]),
     ];
   }
 
-  int? bandAt(int i, double fraction) {
+  bool _isolated(int i, int b) =>
+      (i == 0 || frames[i].gapBefore || rows[i - 1][b] == null) &&
+      (i + 1 == frames.length ||
+          frames[i + 1].gapBefore ||
+          rows[i + 1][b] == null);
+
+  int? bandAt(int i, int target, double fraction, double toleranceMs) {
     final height = (1 - fraction) * ceiling;
-    var bottom = 0.0;
+    final delta = target - ms(i);
+    final j = delta < 0 ? i - 1 : i + 1;
+    final connected =
+        j >= 0 && j < frames.length && !frames[math.max(i, j)].gapBefore;
+    final t = connected && ms(i) != ms(j) ? delta / (ms(j) - ms(i)) : 0.0;
+    final weight = t * t * (3 - 2 * t);
+    var bottom = 0.0, neighborBottom = 0.0;
     var closest = .04 * ceiling;
-    int? line;
-    for (final (band, v) in rows[i].indexed) {
-      if (v == null) continue;
-      if (resource == _Resource.gpu) {
-        final distance = (height - v).abs();
-        if (distance <= closest) {
-          closest = distance;
-          line = band;
+    int? hit;
+    for (final (b, value) in rows[i].indexed) {
+      final neighbor = connected ? rows[j][b] : null;
+      final marker =
+          value != null && delta.abs() <= toleranceMs && _isolated(i, b);
+      if (value != null && (delta == 0 || marker || neighbor != null)) {
+        final w = marker ? 0.0 : weight;
+        final v = value + ((neighbor ?? value) - value) * w;
+        if (overlay) {
+          final distance = (height - v).abs();
+          if (distance <= closest) {
+            closest = distance;
+            hit = b;
+          }
+        } else {
+          final base = bottom + (neighborBottom - bottom) * w;
+          if (v > 0 && height >= base && height <= base + v) hit = b;
         }
-      } else {
-        bottom += v;
-        if (v > 0 && height <= bottom) return band;
       }
+      bottom += value ?? 0;
+      neighborBottom += neighbor ?? 0;
     }
-    return line;
+    return hit;
   }
 }
 
@@ -334,7 +556,11 @@ class ProcessHistoryChart extends StatefulWidget {
     super.key,
     required this.frames,
     this.timeRangeControl,
+    this.initialSystemMetric,
+    this.initialSeries,
   });
+  final SystemHistoryMetric? initialSystemMetric;
+  final String? initialSeries;
   final Widget? timeRangeControl;
   final List<ProcessHistoryFrame> frames;
 
@@ -344,18 +570,28 @@ class ProcessHistoryChart extends StatefulWidget {
 
 class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   var _resource = _Resource.cpu;
-  bool _groupApps = false;
+  var _scope = _Scope.processes;
+  bool get _groupApps => _scope == _Scope.applications;
+  bool get _system => _scope == _Scope.system;
   final _focus = FocusNode();
-  _Process? _pin;
+  _SeriesKey? _pin;
   int? _cursor;
   bool _hold = false;
   double? _cursorY;
+  double _cursorToleranceMs = 0;
   _Chart _chart = _Chart(const [], _Resource.cpu, false, null);
-  final _hues = <_Process, double>{};
+  final _hues = <_SeriesKey, double>{};
 
   @override
   void initState() {
     super.initState();
+    if (widget.initialSystemMetric case final metric?) {
+      _scope = _Scope.system;
+      _resource = metric._resource;
+      if (widget.initialSeries case final name?) {
+        _pin = _systemSeries(name);
+      }
+    }
     _refresh();
   }
 
@@ -373,13 +609,15 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   }
 
   void _refresh() {
-    _chart = _Chart(
-      List.of(widget.frames),
-      _resource,
-      _groupApps,
-      _pin,
-      _chart,
-    );
+    _chart = _system
+        ? _Chart.system(List.of(widget.frames), _resource)
+        : _Chart(
+            List.of(widget.frames),
+            _resource,
+            _groupApps,
+            _pin,
+            _chart.system ? null : _chart,
+          );
     if (!_chart.names.containsKey(_pin)) _pin = null;
     if (_cursor != null && (_chart.frames.isEmpty || _cursor! < _chart.ms(0))) {
       _cursor = null;
@@ -389,7 +627,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     // Keep established process colours. Give each new band the hue furthest
     // from the visible neighbours, including after a PID is recycled.
     final inUse = <double>[for (final p in _chart.bands) ?_hues[p]];
-    for (final p in _chart.bands.whereType<_Process>()) {
+    for (final p in _chart.bands.whereType<_SeriesKey>()) {
       if (_hues.containsKey(p)) continue;
       final seed = (p.app.hashCode + p.pid * 47 + p.started * 13) % 360;
       var best = seed.toDouble();
@@ -417,12 +655,15 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     super.dispose();
   }
 
-  void _setCursor(int? ms, [double? y]) {
+  void _setCursor(int? ms, [double? y, double toleranceMs = 0]) {
     if (ms == null) _hold = false;
-    if (_cursor == ms && _cursorY == y) return;
+    if (_cursor == ms && _cursorY == y && _cursorToleranceMs == toleranceMs) {
+      return;
+    }
     setState(() {
       _cursor = ms;
       _cursorY = y;
+      _cursorToleranceMs = toleranceMs;
     });
   }
 
@@ -435,7 +676,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     _setCursor(_chart.ms((current + delta).clamp(0, _chart.frames.length - 1)));
   }
 
-  void _setPin(_Process? key) => setState(() {
+  void _setPin(_SeriesKey? key) => setState(() {
     _pin = key;
     _refresh();
   });
@@ -443,8 +684,10 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   Future<void> _findProcess({int? otherAt}) async {
     final index =
         otherAt ??
-        (_cursor == null ? _chart.frames.length - 1 : _chart.at(_cursor!));
-    final values = <_Process, double>{};
+        (_cursor == null
+            ? _chart.frames.length - 1
+            : _chart.at(_cursor!, _cursorToleranceMs));
+    final values = <_SeriesKey, double>{};
     final frame = index == null || index < 0 ? null : _chart.frames[index];
     if (frame != null) {
       for (final p in frame.processes) {
@@ -462,6 +705,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
           ? _chart.names
           : {for (final k in values.keys) k: _chart.names[k]!},
       groupApps: _groupApps,
+      scores: otherAt == null ? Map.of(_chart._scores) : null,
       values: values,
       resource: _resource,
       measured: frame?.time,
@@ -469,7 +713,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
           ? (_groupApps ? 'Other applications' : 'Other processes')
           : (_groupApps ? 'Find an application' : 'Find a process'),
     );
-    final chosen = await showDialog<_Process>(
+    final chosen = await showDialog<_SeriesKey>(
       context: context,
       builder: (context) => picker,
     );
@@ -493,13 +737,12 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
             dark ? .64 : .43,
           ).toColor(),
     ];
-    final hasData =
-        _chart.hasProcessData || _chart.totals.any((v) => v != null);
+    final hasData = _chart.hasSeriesData || _chart.totals.any((v) => v != null);
     final i = _cursor == null
         ? (_chart.frames.isEmpty ? null : _chart.frames.length - 1)
-        : _chart.at(_cursor!);
+        : _chart.at(_cursor!, _cursorToleranceMs);
     final band = i != null && _cursorY != null
-        ? _chart.bandAt(i, _cursorY!)
+        ? _chart.bandAt(i, _cursor!, _cursorY!, _cursorToleranceMs)
         : null;
     return Card.outlined(
       margin: EdgeInsets.zero,
@@ -513,30 +756,37 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 12,
               children: [
-                Text('Process history', style: theme.textTheme.titleLarge),
+                Text(switch (_scope) {
+                  _Scope.system => 'System history',
+                  _Scope.applications => 'Application history',
+                  _Scope.processes => 'Process history',
+                }, style: theme.textTheme.titleLarge),
                 Wrap(
                   spacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     ?widget.timeRangeControl,
-                    DropdownButton<bool>(
+                    DropdownButton<_Scope>(
                       key: const ValueKey('history-grouping'),
-                      value: _groupApps,
+                      value: _scope,
                       isDense: true,
-                      items: const [
-                        DropdownMenuItem(
-                          value: false,
-                          child: Text('Processes'),
-                        ),
-                        DropdownMenuItem(
-                          value: true,
-                          child: Text('Applications'),
-                        ),
+                      items: [
+                        for (final scope in _Scope.values)
+                          DropdownMenuItem(
+                            value: scope,
+                            child: Text(scope.label),
+                          ),
                       ],
-                      onChanged: (groupApps) {
-                        if (groupApps == null) return;
+                      onChanged: (scope) {
+                        if (scope == null) return;
                         setState(() {
-                          _groupApps = groupApps;
+                          _scope = scope;
+                          _resource = switch ((_system, _resource)) {
+                            (true, _Resource.memory) => _Resource.memoryUsed,
+                            (false, _Resource.memoryUsed) => _Resource.memory,
+                            (false, _Resource.diskActive) => _Resource.read,
+                            _ => _resource,
+                          };
                           _pin = null;
                           _cursorY = null;
                           _refresh();
@@ -549,7 +799,11 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                       isDense: true,
                       items: [
                         for (final r in _Resource.values)
-                          DropdownMenuItem(value: r, child: Text(r.label)),
+                          if (_system
+                              ? r != _Resource.memory
+                              : r != _Resource.diskActive &&
+                                    r != _Resource.memoryUsed)
+                            DropdownMenuItem(value: r, child: Text(r.label)),
                       ],
                       onChanged: (r) {
                         if (r != null) {
@@ -561,18 +815,27 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                         }
                       },
                     ),
-                    IconButton(
-                      tooltip: _groupApps
-                          ? 'Find an application'
-                          : 'Find a process',
-                      icon: const Icon(Icons.search),
-                      onPressed: _chart.names.isEmpty ? null : _findProcess,
-                    ),
+                    if (!_system)
+                      IconButton(
+                        tooltip: _groupApps
+                            ? 'Find an application'
+                            : 'Find a process',
+                        icon: const Icon(Icons.search),
+                        onPressed: _chart.names.isEmpty ? null : _findProcess,
+                      ),
                   ],
                 ),
               ],
             ),
             Text(switch ((_resource, _groupApps)) {
+              (_Resource.cpu, _) when _system =>
+                'Overall CPU and busiest core utilization',
+              (_Resource.gpu, _) when _system => 'Utilization per GPU',
+              (_Resource.read || _Resource.write, _) when _system =>
+                'Transfer rate per disk',
+              (_Resource.traffic || _Resource.receive || _Resource.send, _)
+                  when _system =>
+                'Transfer rate across network interfaces',
               (_Resource.memory, _) when Platform.isWindows =>
                 'Private working set',
               (_Resource.gpu, true) => "Busiest process engine per application",
@@ -585,7 +848,9 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                   avatar: const Icon(Icons.push_pin, size: 15),
                   label: Text(_chart.seriesName(p)),
                   onDeleted: () => _setPin(null),
-                  deleteButtonTooltipMessage: 'Unpin process',
+                  deleteButtonTooltipMessage: _system
+                      ? 'Unpin series'
+                      : 'Unpin process',
                 ),
               ),
             const SizedBox(height: 12),
@@ -594,7 +859,9 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                 padding: const EdgeInsets.symmetric(vertical: 36),
                 child: Text(
                   _chart.frames.isEmpty
-                      ? 'Waiting for process readings…'
+                      ? (_system
+                            ? 'Waiting for system readings…'
+                            : 'Waiting for process readings…')
                       : 'No ${_resource.label.toLowerCase()} measurements for this period.',
                   textAlign: TextAlign.center,
                 ),
@@ -629,7 +896,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                   style: theme.textTheme.bodySmall,
                 ),
               ),
-              if (_resource.network)
+              if (_chart.showInterfaceTotal)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(_networkNote(), style: theme.textTheme.bodySmall),
@@ -645,7 +912,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     if (Platform.isWindows && _resource == _Resource.traffic) {
       return 'Process traffic estimates can undercount transfers. The line shows total interface traffic.';
     }
-    if (!_chart.hasProcessData) {
+    if (!_chart.hasSeriesData) {
       if (Platform.isWindows) {
         return 'Per-process receive and send rates require performance trace access on Windows. Network shows combined traffic.';
       }
@@ -665,7 +932,13 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     void inspect(Offset p, Size size) {
       final frac = (p.dx / size.width).clamp(0.0, 1.0);
       final t = _chart.ms(0) + (_chart.span * frac).round();
-      _setCursor(t, (p.dy / size.height).clamp(0.0, 1.0));
+      final tolerance = _Chart.markerRadius * _chart.span / size.width;
+      final y =
+          _chart.span == 0 &&
+              (frac - .5).abs() * size.width > _Chart.markerRadius
+          ? null
+          : (p.dy / size.height).clamp(0.0, 1.0);
+      _setCursor(t, y, tolerance);
     }
 
     return Column(
@@ -752,7 +1025,6 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                                       scheme.outlineVariant,
                                       scheme.onSurface,
                                       _cursor,
-                                      selected,
                                       band,
                                       _pin,
                                     ),
@@ -788,7 +1060,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final width = math.min(200.0, size.width);
-    final x = _chart.position(sample) * size.width;
+    final x = _chart.cursorPosition(_cursor!) * size.width;
     final left = x + 10 + width <= size.width ? x + 10 : x - width - 10;
     return Positioned(
       left: left.clamp(0.0, size.width - width),
@@ -882,7 +1154,14 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         if (index == null)
           const Text('No sample in this gap.')
         else ...[
-          for (var b = 0; b < _chart.bands.length; b++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              'Ranked by usage over this period',
+              style: theme.textTheme.labelSmall,
+            ),
+          ),
+          for (final b in _chart.legendOrder)
             row(
               colors[b],
               _chart.label(b),
@@ -892,7 +1171,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                   ? () => _findProcess(otherAt: index)
                   : null,
             ),
-          if (_resource.network && _chart.totals.any((v) => v != null))
+          if (_chart.showInterfaceTotal && _chart.totals.any((v) => v != null))
             row(
               theme.colorScheme.onSurface,
               'Interface total',
@@ -912,15 +1191,14 @@ class _TimelinePainter extends CustomPainter {
     this.grid,
     this.ink,
     this.cursor,
-    this.selected,
     this.active,
     this.pin,
   );
   final _Chart chart;
   final List<Color> colors;
   final Color grid, ink;
-  final int? cursor, selected, active;
-  final _Process? pin;
+  final int? cursor, active;
+  final _SeriesKey? pin;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -938,14 +1216,12 @@ class _TimelinePainter extends CustomPainter {
       final highlighted = active == b || pin != null && chart.bands[b] == pin;
       final fade = active != null && !highlighted;
       paint
-        ..style = chart.resource == _Resource.gpu
-            ? PaintingStyle.stroke
-            : PaintingStyle.fill
+        ..style = chart.overlay ? PaintingStyle.stroke : PaintingStyle.fill
         ..strokeWidth = highlighted ? 3 : 2
         ..color = colors[b].withValues(alpha: fade ? .45 : .95);
       canvas.drawPath(paths[b], paint);
     }
-    if (chart.resource.network) {
+    if (chart.showInterfaceTotal) {
       canvas.drawPath(
         paths.last,
         paint
@@ -955,10 +1231,7 @@ class _TimelinePainter extends CustomPainter {
       );
     }
     if (cursor != null) {
-      final fraction = selected != null
-          ? chart.position(selected!)
-          : (cursor! - chart.ms(0)) / math.max(chart.span, 1);
-      final x = fraction * w;
+      final x = chart.cursorPosition(cursor!) * w;
       canvas.drawLine(
         Offset(x, 0),
         Offset(x, h),
@@ -974,6 +1247,8 @@ class _TimelinePainter extends CustomPainter {
   bool shouldRepaint(_TimelinePainter old) =>
       chart != old.chart ||
       grid != old.grid ||
+      ink != old.ink ||
+      !listEquals(colors, old.colors) ||
       cursor != old.cursor ||
       active != old.active ||
       pin != old.pin;
@@ -982,18 +1257,20 @@ class _TimelinePainter extends CustomPainter {
 class _ProcessPicker extends StatefulWidget {
   const _ProcessPicker({
     required this.names,
+    required this.scores,
     required this.groupApps,
     required this.values,
     required this.resource,
     required this.measured,
     required this.title,
   });
-  final Map<_Process, double> values;
+  final Map<_SeriesKey, _Score>? scores;
+  final Map<_SeriesKey, double> values;
   final _Resource resource;
   final DateTime? measured;
   final String title;
   final bool groupApps;
-  final Map<_Process, String> names;
+  final Map<_SeriesKey, String> names;
   @override
   State<_ProcessPicker> createState() => _ProcessPickerState();
 }
@@ -1011,9 +1288,12 @@ class _ProcessPickerState extends State<_ProcessPicker> {
             )
             .toList()
           ..sort((a, b) {
-            final byValue = (widget.values[b.key] ?? -1).compareTo(
-              widget.values[a.key] ?? -1,
-            );
+            final scores = widget.scores;
+            final byValue = scores == null
+                ? (widget.values[b.key] ?? -1).compareTo(
+                    widget.values[a.key] ?? -1,
+                  )
+                : scores[a.key]!.compareUsage(scores[b.key]!);
             if (byValue != 0) return byValue;
             final cmp = a.value.compareTo(b.value);
             return cmp == 0 ? a.key.pid.compareTo(b.key.pid) : cmp;

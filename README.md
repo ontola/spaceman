@@ -49,15 +49,17 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   downloads and files of a gigabyte or more, grouped by kind. Nothing is
   ticked for you.
 - **Performance** records CPU, memory, GPU, disk and network activity while
-  SpaceMan is running. The process history chart covers the last 1, 5 or
-  15 minutes. Hover or touch a time to see the usage and PID behind each
-  color. Click to hold a reading and open **Other processes** to see its
+  SpaceMan is running. Choose **Processes**, **Applications** or **System**
+  to explore the last 1, 5 or 15 minutes. Hover or touch the chart to see
+  the readings at that time. The legend ranks contributors by usage across
+  the selected period. Click to hold a reading and open **Other processes** to see its
   contributors. Search to follow one process, or group processes by application.
   Choose **Network** for combined traffic, or inspect receive and send rates.
   SpaceMan keeps recent samples in its local cache across restarts and shows
   gaps when it was closed or the computer was asleep.
 - The system overview highlights repeated high readings and shows the busiest
-  logical core and each physical disk. The available process and device
+  logical core and each physical disk. Select a resource card to open its
+  system history, including per-device GPU and disk readings. The available process and device
   counters depend on the OS, driver and permissions. Network interface totals
   remain visible when traffic cannot be attributed to individual processes.
   On Windows the combined per-process network estimate can undercount transfers.

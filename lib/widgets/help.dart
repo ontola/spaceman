@@ -70,9 +70,10 @@ class _HelpDialog extends StatelessWidget {
                 'and cannot be removed.',
               ),
               para(
-                'In Performance, hover over the process history to see which '
-                'applications used CPU, memory, disk, GPU or network at that '
-                'time. Search for a process to follow it across the chart.',
+                'In Performance, choose Processes, Applications or System. '
+                'Hover over the chart to see a reading. The legend ranks '
+                'contributors by usage over the selected period. Click a '
+                'resource card to open its system history.',
               ),
               heading('Removing'),
               para(

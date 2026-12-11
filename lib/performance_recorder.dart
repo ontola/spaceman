@@ -152,6 +152,11 @@ class PerformanceRecorder extends ChangeNotifier with WidgetsBindingObserver {
         time: time,
         gapBefore: interrupted,
         processes: sample.processes,
+        cpuPercent: sample.cpuPercent,
+        busiestCorePercent: sample.busiestCorePercent,
+        memoryPercent: sample.memoryPercent,
+        gpus: sample.gpus,
+        disks: sample.disks,
         receiveBytesPerSecond: sample.receiveBytesPerSecond,
         sendBytesPerSecond: sample.sendBytesPerSecond,
       );
