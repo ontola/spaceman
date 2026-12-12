@@ -1,0 +1,201 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:material_ui/material_ui.dart';
+
+import '../history_chart_data.dart';
+
+/// Drawing and hit testing use the same interpolation and isolated markers.
+extension HistoryChartGeometry on HistoryChartData {
+  static const markerRadius = 1.5;
+  static final _cache = Expando<({Size size, List<Path> paths})>();
+
+  List<Path> paths(Size size) {
+    final cached = _cache[this];
+    if (cached != null && cached.size == size) return cached.paths;
+    final n = frames.length;
+    final xs = List.generate(
+      n,
+      (i) => cursorPosition(frames.timeMs(i)) * size.width,
+    );
+    final bottoms = List<double>.filled(n, 0);
+    double y(double value) => size.height * (1 - value / ceiling);
+
+    Path series(double? Function(int) reading, {bool fill = false}) {
+      final path = Path();
+      double upper(int i) => y(reading(i)! + (fill ? bottoms[i] : 0));
+      // Linear x controls and horizontal end tangents produce smoothstep in
+      // time. Every stack boundary uses the same bounded interpolation.
+      void curve(int a, int b, double Function(int) edge) {
+        final dx = (xs[b] - xs[a]) / 3;
+        path.cubicTo(xs[a] + dx, edge(a), xs[b] - dx, edge(b), xs[b], edge(b));
+      }
+
+      var i = 0;
+      while (i < n) {
+        if (reading(i) == null) {
+          i++;
+          continue;
+        }
+        final first = i;
+        path.moveTo(xs[i], upper(i));
+        while (i + 1 < n &&
+            !frames[i + 1].gapBefore &&
+            reading(i + 1) != null) {
+          curve(i, i + 1, upper);
+          i++;
+        }
+        if (i == first) {
+          if (fill) {
+            path.addRect(
+              Rect.fromLTRB(
+                xs[i] - markerRadius,
+                upper(i),
+                xs[i] + markerRadius,
+                y(bottoms[i]),
+              ),
+            );
+          } else {
+            path.moveTo(xs[i] - markerRadius, upper(i));
+            path.lineTo(xs[i] + markerRadius, upper(i));
+          }
+        } else if (fill) {
+          double lower(int j) => y(bottoms[j]);
+          path.lineTo(xs[i], lower(i));
+          for (var j = i; j > first; j--) {
+            curve(j, j - 1, lower);
+          }
+          path.close();
+        }
+        i++;
+      }
+      if (fill) {
+        for (var j = 0; j < n; j++) {
+          bottoms[j] += reading(j) ?? 0;
+        }
+      }
+      return path;
+    }
+
+    final paths = [
+      for (var b = 0; b < bands.length; b++)
+        series((i) => rows[i][b], fill: !overlay),
+      if (showInterfaceTotal) series((i) => totals[i]),
+    ];
+    _cache[this] = (size: size, paths: paths);
+    return paths;
+  }
+
+  bool _isolated(int i, int b) =>
+      (i == 0 || frames[i].gapBefore || rows[i - 1][b] == null) &&
+      (i + 1 == frames.length ||
+          frames[i + 1].gapBefore ||
+          rows[i + 1][b] == null);
+
+  int? bandAt(int i, int target, double fraction, double toleranceMs) {
+    final height = (1 - fraction) * ceiling;
+    final delta = target - frames.timeMs(i);
+    final j = delta < 0 ? i - 1 : i + 1;
+    final connected =
+        j >= 0 && j < frames.length && !frames[math.max(i, j)].gapBefore;
+    final t = connected && frames.timeMs(i) != frames.timeMs(j)
+        ? delta / (frames.timeMs(j) - frames.timeMs(i))
+        : 0.0;
+    final weight = t * t * (3 - 2 * t);
+    var bottom = 0.0, neighborBottom = 0.0;
+    var closest = .04 * ceiling;
+    int? hit;
+    for (final (b, value) in rows[i].indexed) {
+      final neighbor = connected ? rows[j][b] : null;
+      final marker =
+          value != null && delta.abs() <= toleranceMs && _isolated(i, b);
+      if (value != null && (delta == 0 || marker || neighbor != null)) {
+        final w = marker ? 0.0 : weight;
+        final v = value + ((neighbor ?? value) - value) * w;
+        if (overlay) {
+          final distance = (height - v).abs();
+          if (distance <= closest) {
+            closest = distance;
+            hit = b;
+          }
+        } else {
+          final base = bottom + (neighborBottom - bottom) * w;
+          if (v > 0 && height >= base && height <= base + v) hit = b;
+        }
+      }
+      bottom += value ?? 0;
+      neighborBottom += neighbor ?? 0;
+    }
+    return hit;
+  }
+}
+
+class HistoryChartPainter extends CustomPainter {
+  HistoryChartPainter(
+    this.chart,
+    this.colors,
+    this.grid,
+    this.ink,
+    this.cursor,
+    this.active,
+    this.pin,
+  );
+  final HistoryChartData chart;
+  final List<Color> colors;
+  final Color grid, ink;
+  final int? cursor, active;
+  final HistorySeriesKey? pin;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    if (w <= 0 || h <= 0) return;
+    final paint = Paint()..color = grid;
+    for (var i = 0; i <= 4; i++) {
+      final y = h * i / 4;
+      canvas.drawLine(Offset(0, y), Offset(w, y), paint);
+    }
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    final paths = chart.paths(size);
+    for (var b = 0; b < chart.bands.length; b++) {
+      final highlighted = active == b || pin != null && chart.bands[b] == pin;
+      final fade = active != null && !highlighted;
+      paint
+        ..style = chart.overlay ? PaintingStyle.stroke : PaintingStyle.fill
+        ..strokeWidth = highlighted ? 3 : 2
+        ..color = colors[b].withValues(alpha: fade ? .45 : .95);
+      canvas.drawPath(paths[b], paint);
+    }
+    if (chart.showInterfaceTotal) {
+      canvas.drawPath(
+        paths.last,
+        paint
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..color = ink,
+      );
+    }
+    if (cursor != null) {
+      final x = chart.cursorPosition(cursor!) * w;
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, h),
+        paint
+          ..color = ink
+          ..strokeWidth = 1,
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(HistoryChartPainter old) =>
+      chart != old.chart ||
+      grid != old.grid ||
+      ink != old.ink ||
+      !listEquals(colors, old.colors) ||
+      cursor != old.cursor ||
+      active != old.active ||
+      pin != old.pin;
+}

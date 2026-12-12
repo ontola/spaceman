@@ -1,0 +1,543 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show listEquals;
+
+import 'format.dart';
+import 'process_history.dart';
+import 'src/rust/core/performance.dart';
+
+enum HistoryMetric {
+  cpu('CPU', 'Share of total CPU capacity'),
+  memory(
+    'Memory',
+    'Resident memory · shared pages may appear in several processes',
+  ),
+  gpu('GPU', 'Busiest GPU engine for each process'),
+  diskActive(
+    'Disk active time',
+    'Time each physical disk spent servicing requests',
+  ),
+  diskRead('Disk read', 'Read bytes per second'),
+  diskWrite('Disk write', 'Write bytes per second'),
+  network('Network', 'Received and sent bytes per second'),
+  received('Network received', 'Received bytes per second'),
+  sent('Network sent', 'Sent bytes per second');
+
+  const HistoryMetric(this.label, this.description);
+  final String label;
+  final String description;
+
+  bool get isNetwork => this == network || this == received || this == sent;
+
+  double? value(ProcessResourceLoad p) => switch (this) {
+    cpu => p.cpuPercent,
+    memory => p.memoryBytes,
+    diskRead => p.readBytesPerSecond,
+    diskWrite => p.writeBytesPerSecond,
+    network => p.networkBytesPerSecond,
+    received => p.receiveBytesPerSecond,
+    sent => p.sendBytesPerSecond,
+    gpu => p.gpuPercent,
+    diskActive => null,
+  };
+
+  double? interfaceTotal(ProcessHistoryFrame f) => switch (this) {
+    network => switch ((f.receiveBytesPerSecond, f.sendBytesPerSecond)) {
+      (final double rx, final double tx) => rx + tx,
+      _ => null,
+    },
+    received => f.receiveBytesPerSecond,
+    sent => f.sendBytesPerSecond,
+    _ => null,
+  };
+
+  // GPU readings are peaks of individual engines and cannot be added.
+  double combine(double a, double b) => this == gpu ? math.max(a, b) : a + b;
+}
+
+enum HistoryScope {
+  processes('Processes'),
+  applications('Applications'),
+  system('System');
+
+  const HistoryScope(this.label);
+  final String label;
+}
+
+Map<String, double?> _systemReadings(ProcessHistoryFrame f, HistoryMetric r) =>
+    switch (r) {
+      HistoryMetric.cpu => {
+        'Overall CPU': f.cpuPercent,
+        'Busiest core': f.busiestCorePercent,
+      },
+      HistoryMetric.memory => {'Physical memory': f.memoryPercent},
+      HistoryMetric.gpu => {for (final g in f.gpus) g.name: g.busyPercent},
+      HistoryMetric.diskActive => {
+        for (final d in f.disks) d.name: d.busyPercent,
+      },
+      HistoryMetric.diskRead => {
+        for (final d in f.disks) d.name: d.readBytesPerSecond,
+      },
+      HistoryMetric.diskWrite => {
+        for (final d in f.disks) d.name: d.writeBytesPerSecond,
+      },
+      HistoryMetric.network || HistoryMetric.received || HistoryMetric.sent => {
+        if (r != HistoryMetric.sent) 'Received': f.receiveBytesPerSecond,
+        if (r != HistoryMetric.received) 'Sent': f.sendBytesPerSecond,
+      },
+    };
+
+typedef HistorySeriesKey = ({
+  String app,
+  int pid,
+  int started,
+  String? instance,
+});
+
+HistorySeriesKey _systemSeries(String name) =>
+    (app: name, pid: -2, started: 0, instance: null);
+
+HistorySeriesKey _identity(ProcessResourceLoad p, bool groupApps) => groupApps
+    ? (app: p.appId, pid: -1, started: 0, instance: null)
+    : (app: p.appId, pid: p.pid, started: p.startedAt, instance: p.instanceId);
+
+typedef HistoryCandidate = ({HistorySeriesKey key, String name, double? value});
+
+/// A common time axis for every graph and the clock above them.
+extension HistoryTimeAxis on List<ProcessHistoryFrame> {
+  int timeMs(int index) => this[index].time.millisecondsSinceEpoch;
+  int get spanMs => isEmpty ? 0 : timeMs(length - 1) - timeMs(0);
+
+  int nearestSample(int target) {
+    var lo = 0;
+    var hi = length - 1;
+    while (lo < hi) {
+      final mid = (lo + hi) ~/ 2;
+      if (timeMs(mid) < target) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    if (lo == 0 || target - timeMs(lo - 1) > timeMs(lo) - target) return lo;
+    return lo - 1;
+  }
+
+  int? sampleAt(int target, [double toleranceMs = 0]) {
+    if (isEmpty) return null;
+    final i = nearestSample(target);
+    if ((target - timeMs(i)).abs() <= toleranceMs) return i;
+    final next = target < timeMs(i) ? i : i + 1;
+    return next > 0 && next < length && !this[next].gapBefore ? i : null;
+  }
+}
+
+class _Score {
+  _Score(this.name);
+  final String name;
+  int present = 0;
+  int measured = 0;
+  double sum = 0;
+  double area = 0;
+  int intervals = 0;
+
+  void addInterval(double left, double right, double seconds, int direction) {
+    intervals += direction;
+    area = intervals == 0
+        ? 0
+        : area + direction * (left + right) * .5 * seconds;
+  }
+
+  /// Descending usage over measured time. Isolated observations can still be
+  /// ranked when neither series has a positive measured area.
+  int compareUsage(_Score other) {
+    final byArea = other.area.compareTo(area);
+    if (byArea != 0) return byArea;
+    if (area == 0) {
+      final byReading = other.sum.compareTo(sum);
+      if (byReading != 0) return byReading;
+    }
+    return (other.measured > 0 ? 1 : 0).compareTo(measured > 0 ? 1 : 0);
+  }
+}
+
+/// Grouped readings, rankings and labels for one metric in a time window.
+class HistoryChartData {
+  HistoryChartData.processes(
+    this.frames,
+    this.metric, {
+    required this.groupApps,
+    HistorySeriesKey? pin,
+    HistoryChartData? previous,
+  }) : system = false {
+    final prior =
+        previous != null &&
+            !previous.system &&
+            previous.metric == metric &&
+            previous.groupApps == groupApps
+        ? previous
+        : null;
+    // On a live update, revisit only the samples entering or leaving the
+    // window. A 15-minute window can contain hundreds of thousands of rows.
+    _scores = prior?._scores ?? {};
+    for (final f in frames) {
+      if (!(prior?._rowsByFrame.containsKey(f) ?? false)) _score(f, 1);
+    }
+    final current = frames.toSet();
+    for (var i = 1; i < frames.length; i++) {
+      if (!frames[i].gapBefore && frames[i].time.isAfter(frames[i - 1].time)) {
+        _predecessors[frames[i]] = frames[i - 1];
+      }
+    }
+    if (prior != null) {
+      _scoreIntervals(prior._predecessors, _predecessors, -1);
+      for (final f in prior.frames) {
+        if (!current.contains(f)) _score(f, -1);
+      }
+    }
+    _scoreIntervals(_predecessors, prior?._predecessors ?? const {}, 1);
+    for (final e in _scores.entries) {
+      names[e.key] = e.value.name;
+    }
+    final ranked = _scores.keys.where((p) => _scores[p]!.measured > 0).toList()
+      ..sort(_compareUsage);
+    hasSeriesData = ranked.isNotEmpty;
+    final visible = ranked.take(6).toList();
+    if (pin != null && names.containsKey(pin) && !visible.contains(pin)) {
+      if (visible.length == 6) visible.removeLast();
+      visible.add(pin);
+    }
+    // A band keeps its vertical order when processes change rank.
+    visible.sort(_compareProcesses);
+    bands.addAll(visible);
+    final indices = {for (final (i, p) in visible.indexed) p: i};
+    if (ranked.any((k) => !indices.containsKey(k))) bands.add(null);
+
+    final reuseRows = prior != null && listEquals(prior.bands, bands);
+    var peak = 0.0;
+    for (final f in frames) {
+      final values =
+          (reuseRows ? prior._rowsByFrame[f] : null) ?? _reduce(f, indices);
+      _rowsByFrame[f] = values;
+      final total = metric.interfaceTotal(f);
+      totals.add(total);
+      rows.add(values);
+      final combined = values.whereType<double>().fold<double>(
+        0,
+        metric.combine,
+      );
+      peak = math.max(peak, math.max(combined, total ?? 0));
+    }
+    legendOrder = _rankBands();
+    ceiling = _scale(peak);
+  }
+
+  HistoryChartData.system(this.frames, this.metric)
+    : groupApps = false,
+      system = true {
+    final readings = [
+      for (final frame in frames) _systemReadings(frame, metric),
+    ];
+    final labels = {for (final row in readings) ...row.keys}.toList()..sort();
+    for (final label in labels) {
+      final id = _systemSeries(label);
+      bands.add(id);
+      names[id] = label;
+    }
+    var peak = 0.0;
+    var measured = false;
+    for (final row in readings) {
+      final values = [for (final label in labels) row[label]];
+      for (final v in values.whereType<double>()) {
+        measured = true;
+        peak = math.max(peak, v);
+      }
+      rows.add(values);
+      totals.add(null);
+    }
+    hasSeriesData = measured;
+    ceiling = _scale(peak);
+    legendOrder = _rankBands();
+  }
+
+  HistoryChartData.cores(this.frames)
+    : metric = HistoryMetric.cpu,
+      groupApps = false,
+      system = true {
+    final count = frames.fold<int>(
+      0,
+      (n, frame) => math.max(n, frame.corePercents.length),
+    );
+    for (var i = 0; i < count; i++) {
+      final label = 'CPU $i';
+      final key = _systemSeries(label);
+      bands.add(key);
+      names[key] = label;
+    }
+    for (final frame in frames) {
+      final values = frame.corePercents;
+      rows.add(
+        values.length == count
+            ? values
+            : [...values, ...List<double?>.filled(count - values.length, null)],
+      );
+    }
+    hasSeriesData = rows.any((row) => row.nonNulls.isNotEmpty);
+    ceiling = 100;
+    legendOrder = _rankBands();
+  }
+
+  double _scale(double peak) {
+    final base = _percent ? 100.0 : 1.0;
+    if (peak <= base) {
+      return base;
+    } else {
+      final power = math
+          .pow(10, (math.log(peak) / math.ln10).floor())
+          .toDouble();
+      return [
+            1,
+            2,
+            5,
+            10,
+          ].firstWhere((n) => n * power >= peak, orElse: () => 10) *
+          power;
+    }
+  }
+
+  late final Map<HistorySeriesKey, _Score> _scores;
+  final _predecessors = <ProcessHistoryFrame, ProcessHistoryFrame>{};
+  late final List<int> legendOrder;
+  final _rowsByFrame = <ProcessHistoryFrame, List<double?>>{};
+
+  void _score(ProcessHistoryFrame f, int direction) {
+    final peaks = <HistorySeriesKey, double>{};
+    for (final p in f.processes) {
+      final key = _identity(p, groupApps);
+      final score = _scores[key] ??= _Score(
+        p.name.isEmpty ? 'Process ${p.pid}' : p.name,
+      );
+      score.present += direction;
+      final v = metric.value(p);
+      if (v != null) {
+        score.measured += direction;
+        if (groupApps && metric == HistoryMetric.gpu) {
+          peaks[key] = math.max(peaks[key] ?? 0, v);
+        } else {
+          score.sum += direction * v;
+        }
+      }
+      if (score.present == 0) _scores.remove(key);
+    }
+    for (final e in peaks.entries) {
+      _scores[e.key]?.sum += direction * e.value;
+    }
+  }
+
+  Map<HistorySeriesKey, double> _measuredValues(ProcessHistoryFrame frame) {
+    final values = <HistorySeriesKey, double>{};
+    for (final process in frame.processes) {
+      final value = metric.value(process);
+      if (value == null) continue;
+      final key = _identity(process, groupApps);
+      values[key] = metric.combine(values[key] ?? 0, value);
+    }
+    return values;
+  }
+
+  void _scoreIntervals(
+    Map<ProcessHistoryFrame, ProcessHistoryFrame> intervals,
+    Map<ProcessHistoryFrame, ProcessHistoryFrame> retained,
+    int direction,
+  ) {
+    ProcessHistoryFrame? previousRight;
+    Map<HistorySeriesKey, double>? previousValues;
+    for (final entry in intervals.entries) {
+      final left = entry.value, right = entry.key;
+      if (identical(retained[right], left)) continue;
+      final leftValues = identical(left, previousRight)
+          ? previousValues!
+          : _measuredValues(left);
+      final rightValues = _measuredValues(right);
+      final seconds = right.time.difference(left.time).inMicroseconds / 1e6;
+      for (final e in rightValues.entries) {
+        final before = leftValues[e.key];
+        if (before != null) {
+          _scores[e.key]!.addInterval(before, e.value, seconds, direction);
+        }
+      }
+      previousRight = right;
+      previousValues = rightValues;
+    }
+  }
+
+  List<int> _rankBands() {
+    // Rank the displayed aggregates themselves. In particular, Other can be
+    // the largest band and its GPU value is the busiest remaining process.
+    final scores = List.generate(bands.length, (_) => _Score(''));
+    for (var i = 0; i < rows.length; i++) {
+      final seconds = i == 0 || frames[i].gapBefore
+          ? 0.0
+          : frames[i].time.difference(frames[i - 1].time).inMicroseconds / 1e6;
+      for (var b = 0; b < scores.length; b++) {
+        final value = rows[i][b];
+        if (value == null) continue;
+        final score = scores[b];
+        score.measured++;
+        score.sum += value;
+        if (seconds > 0) {
+          final left = rows[i - 1][b];
+          if (left != null) score.addInterval(left, value, seconds, 1);
+        }
+      }
+    }
+    return List.generate(bands.length, (b) => b)..sort((a, b) {
+      final byUsage = scores[a].compareUsage(scores[b]);
+      return byUsage == 0 ? a.compareTo(b) : byUsage;
+    });
+  }
+
+  List<double?> _reduce(
+    ProcessHistoryFrame f,
+    Map<HistorySeriesKey, int> indices,
+  ) {
+    final values = List<double?>.filled(bands.length, null);
+    for (final p in f.processes) {
+      final v = metric.value(p);
+      if (v == null) continue;
+      final i = indices[_identity(p, groupApps)] ?? (bands.length - 1);
+      // Any measured process outside the leading bands belongs to Other.
+      values[i] = metric.combine(values[i] ?? 0, v);
+    }
+    return values;
+  }
+
+  final List<ProcessHistoryFrame> frames;
+  final HistoryMetric metric;
+  final bool groupApps;
+  final bool system;
+  bool get showInterfaceTotal => !system && metric.isNetwork;
+  late final bool hasInterfaceData =
+      showInterfaceTotal && totals.any((v) => v != null);
+  final names = <HistorySeriesKey, String>{};
+  final bands =
+      <HistorySeriesKey?>[]; // null represents the remaining processes.
+  final rows = <List<double?>>[];
+  final totals = <double?>[];
+  late final bool hasSeriesData;
+  late final double ceiling;
+
+  int _compareUsage(HistorySeriesKey a, HistorySeriesKey b) {
+    final byUsage = _scores[a]!.compareUsage(_scores[b]!);
+    return byUsage == 0 ? _compareProcesses(a, b) : byUsage;
+  }
+
+  int _compareProcesses(HistorySeriesKey a, HistorySeriesKey b) {
+    final byName = names[a]!.compareTo(names[b]!);
+    if (byName != 0) return byName;
+    final byPid = a.pid.compareTo(b.pid);
+    if (byPid != 0) return byPid;
+    final byStart = a.started.compareTo(b.started);
+    if (byStart != 0) return byStart;
+    final byApp = a.app.compareTo(b.app);
+    return byApp != 0 ? byApp : (a.instance ?? '').compareTo(b.instance ?? '');
+  }
+
+  String label(int band) {
+    final p = bands[band];
+    if (p == null) {
+      final rest = groupApps ? 'Other applications' : 'Other processes';
+      return metric == HistoryMetric.gpu ? '$rest (peak)' : rest;
+    }
+    return seriesName(p);
+  }
+
+  String seriesName(HistorySeriesKey p) {
+    return groupApps || system ? names[p]! : '${names[p]} · ${p.pid}';
+  }
+
+  /// Capture the order and readings together. A live update can reuse the
+  /// score objects while the picker is still open.
+  List<HistoryCandidate> candidates(int? index, {bool otherOnly = false}) {
+    final values = index == null
+        ? <HistorySeriesKey, double>{}
+        : _measuredValues(frames[index]);
+    final keys = otherOnly
+        ? values.keys.where((key) => !bands.contains(key)).toList()
+        : names.keys.toList();
+    if (otherOnly) {
+      keys.sort((a, b) {
+        final byValue = values[b]!.compareTo(values[a]!);
+        return byValue == 0 ? _compareProcesses(a, b) : byValue;
+      });
+    } else {
+      keys.sort(_compareUsage);
+    }
+    return [
+      for (final key in keys) (key: key, name: names[key]!, value: values[key]),
+    ];
+  }
+
+  /// A legend can include a process that has exited. Use its last recorded
+  /// instance and never substitute a different process with the same PID.
+  List<ProcessResourceLoad> processesFor(HistorySeriesKey key, int? index) {
+    List<ProcessResourceLoad> members(ProcessHistoryFrame frame) =>
+        frame.processes.where((p) => _identity(p, groupApps) == key).toList();
+    var matches = index == null
+        ? <ProcessResourceLoad>[]
+        : members(frames[index]);
+    if (matches.isEmpty) {
+      for (final frame in frames.reversed) {
+        matches = members(frame);
+        if (matches.isNotEmpty) break;
+      }
+    }
+    matches.sort(
+      (a, b) => (metric.value(b) ?? -1).compareTo(metric.value(a) ?? -1),
+    );
+    return matches;
+  }
+
+  bool get overlay => system || metric == HistoryMetric.gpu;
+  double cursorPosition(int target) =>
+      frames.spanMs == 0 ? .5 : (target - frames.timeMs(0)) / frames.spanMs;
+
+  bool get _percent => switch (metric) {
+    HistoryMetric.cpu || HistoryMetric.gpu || HistoryMetric.diskActive => true,
+    HistoryMetric.memory => system,
+    _ => false,
+  };
+
+  String _formatPercent(double v) =>
+      '${v.toStringAsFixed(v % 1 == 0 ? 0 : 1)}%';
+
+  String format(double? v) {
+    if (v == null) return '—';
+    if (_percent) return _formatPercent(v);
+    return '${formatBytes(v.round())}${metric == HistoryMetric.memory ? '' : '/s'}';
+  }
+
+  String summary(int? index) {
+    if (index == null) return '—';
+    final frame = frames[index];
+    final values = rows[index].nonNulls;
+    double? sum() => values.isEmpty ? null : values.reduce((a, b) => a + b);
+    double? peak(Iterable<double> readings) =>
+        readings.isEmpty ? null : readings.reduce(math.max);
+    return switch (metric) {
+      HistoryMetric.cpu => format(frame.cpuPercent ?? (system ? null : sum())),
+      HistoryMetric.memory =>
+        frame.memoryPercent == null
+            ? format(sum())
+            : _formatPercent(frame.memoryPercent!),
+      HistoryMetric.gpu => format(
+        peak(frame.gpus.map((g) => g.busyPercent).nonNulls) ?? peak(values),
+      ),
+      HistoryMetric.diskActive => format(peak(values)),
+      HistoryMetric.diskRead || HistoryMetric.diskWrite => format(sum()),
+      HistoryMetric.network ||
+      HistoryMetric.received ||
+      HistoryMetric.sent => format(metric.interfaceTotal(frame) ?? sum()),
+    };
+  }
+}

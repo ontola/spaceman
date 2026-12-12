@@ -1,18 +1,17 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:spaceman/process_history.dart';
 import 'package:spaceman/src/rust/core/performance.dart';
 import 'package:spaceman/widgets/process_history_chart.dart';
+
+import 'process_history_chart_test.dart'
+    show expectLegendReading, plot, showChart;
 
 void main() {
   testWidgets(
     'system history uses recorded device readings, units and period rankings',
     (tester) async {
-      tester.view.physicalSize = const Size(1140, 800);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
       final start = DateTime(2026, 12, 11, 12);
       final frames = [
         for (final (second, fast, slow) in [
@@ -42,37 +41,20 @@ void main() {
             sendBytesPerSecond: slow * 1000,
           ),
       ];
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: ProcessHistoryChart(
-                frames: frames,
-                initialSystemMetric: HistoryMetric.cpu,
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      Future<void> select(String key, String label) async {
-        await tester.tap(find.byKey(ValueKey(key)));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(label).last);
-        await tester.pumpAndSettle();
-      }
+      Future<void> system(HistoryMetric metric) =>
+          showChart(tester, frames, metric: metric, scope: HistoryScope.system);
 
-      expect(find.text('System history'), findsOneWidget);
+      await system(HistoryMetric.cpu);
+      expect(find.text('CPU'), findsOneWidget);
       expect(find.text('Busiest core'), findsOneWidget);
-      expect(find.text('10%'), findsOneWidget);
-      await select('history-resource', 'GPU');
+      expectLegendReading('Overall CPU', '10%');
+      await system(HistoryMetric.gpu);
       expect(
         tester.getTopLeft(find.text('Z GPU')).dy,
         lessThan(tester.getTopLeft(find.text('A GPU')).dy),
       );
-      expect(find.text('20%'), findsOneWidget);
-      expect(find.text('35%'), findsOneWidget);
-      final plot = find.byKey(const ValueKey('process-history-plot'));
+      expectLegendReading('Z GPU', '20%');
+      expectLegendReading('A GPU', '35%');
       expect(
         tester.getTopLeft(find.text('Z GPU')).dx,
         greaterThan(tester.getRect(plot).right),
@@ -84,21 +66,21 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await mouse.removePointer();
       await tester.pump();
-      expect(find.text('80%'), findsOneWidget);
-      expect(find.text('10%'), findsOneWidget);
+      expectLegendReading('Z GPU', '80%');
+      expectLegendReading('A GPU', '10%');
       await tester.tap(find.text('Live'));
       await tester.pumpAndSettle();
-      await select('history-resource', 'Memory');
+      await system(HistoryMetric.memory);
       expect(find.text('Physical memory'), findsOneWidget);
-      expect(find.text('72%'), findsOneWidget);
-      await select('history-resource', 'Disk active time');
+      expectLegendReading('Physical memory', '72%');
+      await system(HistoryMetric.diskActive);
       expect(find.text('NVMe'), findsOneWidget);
-      expect(find.text('35%'), findsOneWidget);
-      await select('history-resource', 'Disk read');
-      expect(find.text('20.0 KB/s'), findsOneWidget);
-      await select('history-resource', 'Disk write');
-      expect(find.text('35.0 KB/s'), findsOneWidget);
-      await select('history-resource', 'Network');
+      expectLegendReading('NVMe', '35%');
+      await system(HistoryMetric.diskRead);
+      expectLegendReading('NVMe', '20.0 KB/s');
+      await system(HistoryMetric.diskWrite);
+      expectLegendReading('NVMe', '35.0 KB/s');
+      await system(HistoryMetric.network);
       expect(find.text('Received'), findsOneWidget);
       expect(find.text('Sent'), findsOneWidget);
       expect(find.text('Interface total'), findsNothing);
@@ -106,11 +88,16 @@ void main() {
         tester.getTopLeft(find.text('Received')).dy,
         lessThan(tester.getTopLeft(find.text('Sent')).dy),
       );
-      await select('history-resource', 'Network sent');
+      await system(HistoryMetric.sent);
       expect(find.text('Received'), findsNothing);
-      expect(find.text('35.0 KB/s'), findsOneWidget);
-      await select('history-grouping', 'Applications');
-      expect(find.text('Application history'), findsOneWidget);
+      expectLegendReading('Sent', '35.0 KB/s');
+      await showChart(
+        tester,
+        frames,
+        metric: HistoryMetric.sent,
+        scope: HistoryScope.applications,
+      );
+      expect(find.byTooltip('Find an application'), findsOneWidget);
       expect(find.text('Interface total'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -119,23 +106,17 @@ void main() {
   testWidgets(
     'older frames keep missing system counters distinct from idle readings',
     (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ProcessHistoryChart(
-              initialSystemMetric: HistoryMetric.memory,
-              frames: [
-                ProcessHistoryFrame(time: DateTime(2026), processes: const []),
-              ],
-            ),
-          ),
-        ),
+      await showChart(
+        tester,
+        [ProcessHistoryFrame(time: DateTime(2026), processes: const [])],
+        metric: HistoryMetric.memory,
+        scope: HistoryScope.system,
       );
       expect(
         find.text('No memory measurements for this period.'),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('process-history-plot')), findsNothing);
+      expect(plot, findsNothing);
     },
   );
 }

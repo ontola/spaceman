@@ -39,6 +39,8 @@ ProcessHistoryFrame frame(
 Future<void> showChart(
   WidgetTester tester,
   List<ProcessHistoryFrame> frames, {
+  HistoryMetric metric = HistoryMetric.cpu,
+  HistoryScope scope = HistoryScope.processes,
   double width = 1150,
 }) async {
   tester.view.devicePixelRatio = 1;
@@ -47,7 +49,14 @@ Future<void> showChart(
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: SingleChildScrollView(child: ProcessHistoryChart(frames: frames)),
+        body: SingleChildScrollView(
+          child: ProcessHistoryChart.panel(
+            key: ValueKey(metric),
+            frames: frames,
+            metric: metric,
+            scope: scope,
+          ),
+        ),
       ),
     ),
   );
@@ -66,10 +75,18 @@ Future<void> _holdFirstReading(WidgetTester tester) async {
   await tester.pump();
 }
 
-Future<void> chooseResource(WidgetTester tester, String label) async {
-  await tester.tap(find.byKey(const ValueKey('history-resource')));
+// The summary in the header can repeat a reading from the legend.
+void expectLegendReading(String label, String value) {
+  final row = find.widgetWithText(Row, label).first;
+  expect(find.descendant(of: row, matching: find.text(value)), findsOneWidget);
+}
+
+Future<void> pinProcess(WidgetTester tester, String name) async {
+  await tester.tap(find.byTooltip('Find a process'));
   await tester.pumpAndSettle();
-  await tester.tap(find.text(label).last);
+  await tester.enterText(find.byType(TextField), name);
+  await tester.pump();
+  await tester.tap(find.widgetWithText(ListTile, name));
   await tester.pumpAndSettle();
 }
 
@@ -130,7 +147,7 @@ void main() {
     for (final drag in [false, true]) {
       await mouse.moveTo(start);
       await tester.pump();
-      expect(find.text('11%'), findsOneWidget);
+      expectLegendReading('Editor · 3', '11%');
       await mouse.down(start);
       if (drag) {
         await mouse.moveTo(rect.center);
@@ -140,7 +157,7 @@ void main() {
       await mouse.moveTo(Offset.zero);
       await tester.pumpAndSettle();
       expect(find.text('Latest · 12:00:02'), findsOneWidget);
-      expect(find.text('22%'), findsOneWidget);
+      expectLegendReading('Editor · 3', '22%');
     }
     await mouse.removePointer();
   });
@@ -148,18 +165,22 @@ void main() {
   testWidgets(
     'network retains interface totals when process attribution is unavailable',
     (tester) async {
-      await showChart(tester, [
-        frame(0, [process('Browser', 8, cpu: 4, rx: 100)], rx: 300),
-        frame(2, [process('Browser', 8, cpu: 4)], rx: 400),
-      ], width: 360);
-      await chooseResource(tester, 'Network received');
+      await showChart(
+        tester,
+        [
+          frame(0, [process('Browser', 8, cpu: 4, rx: 100)], rx: 300),
+          frame(2, [process('Browser', 8, cpu: 4)], rx: 400),
+        ],
+        metric: HistoryMetric.received,
+        width: 360,
+      );
       expect(find.text('Interface total'), findsOneWidget);
-      expect(find.text('400 B/s'), findsOneWidget);
+      expectLegendReading('Interface total', '400 B/s');
       expect(find.text('Browser · 8'), findsOneWidget);
-      expect(find.text('—'), findsOneWidget);
+      expectLegendReading('Browser · 8', '—');
       await _holdFirstReading(tester);
-      expect(find.text('100 B/s'), findsOneWidget);
-      expect(find.text('300 B/s'), findsOneWidget);
+      expectLegendReading('Browser · 8', '100 B/s');
+      expectLegendReading('Interface total', '300 B/s');
       expect(tester.takeException(), isNull);
     },
   );
@@ -171,21 +192,18 @@ void main() {
         for (var i = 1; i <= 8; i++)
           process('Worker $i', i, cpu: i.toDouble(), gpu: i.toDouble()),
       ];
-      await showChart(tester, [frame(0, processes), frame(2, processes)]);
+      final frames = [frame(0, processes), frame(2, processes)];
+      await showChart(tester, frames);
       expect(find.text('Other processes'), findsOneWidget);
       expect(find.text('Worker 1 · 1'), findsNothing);
-      await tester.tap(find.byTooltip('Find a process'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Worker 1');
-      await tester.pump();
-      await tester.tap(find.widgetWithText(ListTile, 'Worker 1'));
-      await tester.pumpAndSettle();
+      await pinProcess(tester, 'Worker 1');
       expect(find.text('Worker 1 · 1'), findsNWidgets(2)); // Pin and legend.
       expect(find.text('1%'), findsOneWidget);
-      await chooseResource(tester, 'GPU');
+      await showChart(tester, frames, metric: HistoryMetric.gpu);
+      await pinProcess(tester, 'Worker 1');
       expect(find.text('Other processes (peak)'), findsOneWidget);
       // Workers 2 and 3 remain. Their busiest engines overlap in time.
-      expect(find.text('3%'), findsOneWidget);
+      expectLegendReading('Other processes (peak)', '3%');
     },
   );
   testWidgets(
@@ -208,17 +226,18 @@ void main() {
             processes: [sample(5, a), sample(6, b)],
           ),
       ];
-      await showChart(tester, frames);
-      await chooseResource(tester, 'Network');
+      await showChart(tester, frames, metric: HistoryMetric.network);
       expect(find.text('60 B/s'), findsOneWidget);
       expect(find.text('90 B/s'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('history-grouping')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Applications').last);
-      await tester.pumpAndSettle();
+      await showChart(
+        tester,
+        frames,
+        metric: HistoryMetric.network,
+        scope: HistoryScope.applications,
+      );
       expect(find.text('Browser'), findsOneWidget);
       expect(find.text('150 B/s'), findsOneWidget);
-      expect(find.text('220 B/s'), findsOneWidget);
+      expectLegendReading('Interface total', '220 B/s');
       await _holdFirstReading(tester);
       expect(find.text('120 B/s'), findsOneWidget);
     },

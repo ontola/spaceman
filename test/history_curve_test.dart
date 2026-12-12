@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:spaceman/widgets/process_history_chart.dart';
 
 import 'process_history_chart_test.dart' as fixture;
 
@@ -74,8 +75,7 @@ void main() {
       await fixture.showChart(tester, [
         fixture.frame(0, [fixture.process('A', 1, gpu: 10)]),
         fixture.frame(4, [fixture.process('A', 1, gpu: 90)]),
-      ]);
-      await fixture.chooseResource(tester, 'GPU');
+      ], metric: HistoryMetric.gpu);
       final rect = tester.getRect(fixture.plot);
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer();

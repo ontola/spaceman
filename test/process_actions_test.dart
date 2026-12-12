@@ -173,6 +173,80 @@ void main() {
   );
 
   testWidgets(
+    'the hover and click target stay aligned as the graph moves under a stationary mouse',
+    (tester) async {
+      final frames = [
+        for (final second in [0, 2])
+          _frame(second, [
+            _process(9021, cpu: 65),
+            _process(9022, id: 'two', cpu: 4),
+          ]),
+      ];
+      await _display(tester, frames, compact: false);
+      final rect = tester.getRect(plot);
+      final point = Offset(rect.right - 2, rect.center.dy);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      await mouse.moveTo(point);
+      await tester.pump();
+      expect(find.text('Editor.exe · 9021  65%'), findsOneWidget);
+
+      await _display(tester, [
+        ...frames,
+        _frame(4, [_process(9021, cpu: 4), _process(9022, id: 'two', cpu: 65)]),
+      ], compact: false);
+      expect(find.text('Editor.exe · 9022  65%'), findsOneWidget);
+      await mouse.down(point);
+      await mouse.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Editor.exe · PID 9022'), findsOneWidget);
+      await mouse.removePointer();
+    },
+  );
+
+  testWidgets(
+    'typing in an open process search preserves its readings and ranking across live updates',
+    (tester) async {
+      final frames = [
+        for (final second in [0, 2])
+          _frame(second, [
+            _process(9021, cpu: 20),
+            _process(9022, id: 'two', cpu: 15),
+          ]),
+      ];
+      await _display(tester, frames, compact: false);
+      await _tap(tester, find.byTooltip('Find a process'));
+
+      void expectSnapshot() {
+        expect(find.text('CPU · 00:00:02'), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.text('PID 9021')).dy,
+          lessThan(tester.getTopLeft(find.text('PID 9022')).dy),
+        );
+        for (final (pid, usage) in [(9021, '20%'), (9022, '15%')]) {
+          final row = find.ancestor(
+            of: find.text('PID $pid'),
+            matching: find.byType(ListTile),
+          );
+          expect(
+            find.descendant(of: row, matching: find.text(usage)),
+            findsOneWidget,
+          );
+        }
+      }
+
+      expectSnapshot();
+      await _display(tester, [
+        ...frames,
+        _frame(4, [_process(9021, cpu: 4), _process(9022, id: 'two', cpu: 65)]),
+      ], compact: false);
+      await tester.enterText(find.byType(TextField), 'Edit');
+      await tester.pumpAndSettle();
+      expectSnapshot();
+    },
+  );
+
+  testWidgets(
     'a right click on a band targets the displayed instance and requires confirmation',
     (tester) async {
       await _display(tester, [

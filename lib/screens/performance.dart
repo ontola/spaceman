@@ -99,11 +99,10 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
                         ListenableBuilder(
                           listenable: _cursor,
                           builder: (context, _) {
-                            final ms =
-                                _cursor.sampleTimestamp ?? _cursor.timestamp;
-                            final time = ms == null
-                                ? window.last.time.toLocal()
-                                : DateTime.fromMillisecondsSinceEpoch(ms);
+                            final time =
+                                (_cursor.readingTime(window) ??
+                                        window.last.time)
+                                    .toLocal();
                             String pad(int n) => n.toString().padLeft(2, '0');
                             final clock =
                                 '${pad(time.hour)}:${pad(time.minute)}:${pad(time.second)}';

@@ -1,9 +1,9 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:spaceman/widgets/process_history_chart.dart';
 
 import 'process_history_chart_test.dart'
-    show chooseResource, frame, plot, process, showChart;
+    show frame, pinProcess, plot, process, showChart;
 
 void expectLegendOrder(WidgetTester tester, List<String> labels) {
   final heights = [
@@ -97,19 +97,16 @@ void main() {
       for (var i = 1; i <= 10; i++)
         process('Job $i', i, cpu: i.toDouble(), gpu: i.toDouble()),
     ];
-    await showChart(tester, [frame(0, workers)]);
+    final frames = [frame(0, workers)];
+    await showChart(tester, frames);
     // The remaining 1+2+3+4 ties Job 10, which is listed first.
     expectLegendOrder(tester, ['Job 10 · 10', 'Other processes', 'Job 9 · 9']);
 
-    await tester.tap(find.byTooltip('Find a process'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Job 1');
-    await tester.pump();
-    await tester.tap(find.widgetWithText(ListTile, 'Job 1'));
-    await tester.pumpAndSettle();
+    await pinProcess(tester, 'Job 1');
     // Pinning Job 1 moves Job 5 into Other: 2+3+4+5.
     expectLegendOrder(tester, ['Other processes', 'Job 10 · 10', 'Job 9 · 9']);
-    await chooseResource(tester, 'GPU');
+    await showChart(tester, frames, metric: HistoryMetric.gpu);
+    await pinProcess(tester, 'Job 1');
     expectLegendOrder(tester, [
       'Job 10 · 10',
       'Job 6 · 6',
@@ -126,13 +123,15 @@ void main() {
       process('Editor', 2, cpu: 35, gpu: 35),
       process('Browser', 3, cpu: 50, gpu: 50),
     ];
-    await showChart(tester, [frame(0, apps), frame(2, apps)]);
-    await tester.tap(find.byKey(const ValueKey('history-grouping')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Applications').last);
-    await tester.pumpAndSettle();
+    final frames = [frame(0, apps), frame(2, apps)];
+    await showChart(tester, frames, scope: HistoryScope.applications);
     expectLegendOrder(tester, ['Editor', 'Browser']);
-    await chooseResource(tester, 'GPU');
+    await showChart(
+      tester,
+      frames,
+      metric: HistoryMetric.gpu,
+      scope: HistoryScope.applications,
+    );
     expectLegendOrder(tester, ['Browser', 'Editor']);
   });
 }

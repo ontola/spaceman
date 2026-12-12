@@ -122,15 +122,52 @@ void main() {
       );
       await tester.tap(cpuLive);
       await tester.pump();
-      expect(cursor.timestamp, isNull);
+      expect(cursor.readingTime(frames), isNull);
       expect(find.text('Latest · 12:00:12'), findsNWidgets(2));
       await mouse.moveTo(cpu.centerLeft + const Offset(1, 0));
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pump();
       await _panels(tester, cursor, frames.skip(1).toList());
-      expect(cursor.timestamp, isNull);
+      expect(cursor.readingTime(frames), isNull);
       expect(find.text('Latest · 12:00:12'), findsNWidgets(2));
+      await mouse.removePointer();
+      await tester.pumpWidget(const SizedBox.shrink());
+      cursor.dispose();
+    },
+  );
+
+  testWidgets(
+    'only a held time stays fixed while new readings arrive under the pointer',
+    (tester) async {
+      tester.view.physicalSize = const Size(1140, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final cursor = HistoryCursorController();
+      final frames = [
+        _frame(0, 12, 1000),
+        _frame(2, 45, 6000),
+        _frame(4, 56, 9000),
+        _frame(6, 32, 8000),
+      ];
+      await _panels(tester, cursor, frames.take(3).toList());
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      await mouse.moveTo(tester.getCenter(_plot(HistoryMetric.cpu)));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      final next = frames.skip(1).toList();
+      await _panels(tester, cursor, next);
+      expect(cursor.readingTime(next), frames[1].time);
+      _expectReading(HistoryMetric.cpu, '45%');
+      _expectReading(HistoryMetric.diskRead, '6.0 KB/s');
+
+      // Resume at the same screen position without another mouse movement.
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(cursor.readingTime(next), frames[2].time);
+      _expectReading(HistoryMetric.cpu, '56%');
+      _expectReading(HistoryMetric.diskRead, '9.0 KB/s');
       await mouse.removePointer();
       await tester.pumpWidget(const SizedBox.shrink());
       cursor.dispose();
