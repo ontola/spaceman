@@ -13,6 +13,7 @@ import 'package:spaceman/platform.dart';
 import 'package:spaceman/src/rust/api/spaceman.dart';
 import 'package:spaceman/widgets/item_actions.dart';
 import 'package:spaceman/widgets/not_scanned.dart';
+import 'package:spaceman/widgets/scan_header.dart';
 import 'package:spaceman/widgets/treemap.dart';
 
 import 'support/fake_core.dart';
@@ -124,7 +125,7 @@ void main() {
           .map((t) => t.data)
           .toList();
       expect(names, ['Movies', 'code', 'notes.txt']);
-      expect(find.text('12.0 MB in 5 files'), findsOneWidget);
+      expect(find.text('12.0 MB in 5 files'), findsNothing);
       expect(find.text('58.3%'), findsOneWidget);
     });
 
@@ -135,14 +136,12 @@ void main() {
       expect(find.text('film.mkv'), findsOneWidget);
       expect(model.currentId, core.idOf(at('Movies')));
 
-      // Each breadcrumb shows its folder's size under its name.
+      expect(find.widgetWithText(TextButton, 'Movies'), findsOneWidget);
       expect(find.widgetWithText(TextButton, '7.0 MB'), findsOneWidget);
-      expect(find.widgetWithText(TextButton, '12.0 MB'), findsOneWidget);
-
-      // The breadcrumb of the root shows its last path component.
-      await tester.tap(find.widgetWithText(TextButton, 'home'));
+      await tester.tap(find.byTooltip('Back to scan root'));
       await tester.pumpAndSettle();
       expect(model.currentId, 0);
+      expect(find.byTooltip('Back to scan root'), findsNothing);
 
       // The folder we came out of keeps the focus, so Enter opens it
       // again, and the arrows move on from there.
@@ -205,9 +204,12 @@ void main() {
 
     testWidgets('the treemap draws the folder', (tester) async {
       await start(tester, list: true);
+      expect(find.byTooltip('List'), findsNothing);
       await tester.tap(find.byTooltip('Treemap'));
       await tester.pumpAndSettle();
       expect(model.treemap, isTrue);
+      expect(find.byTooltip('Treemap'), findsNothing);
+      expect(find.byTooltip('List'), findsOneWidget);
       expect(find.byType(Treemap), findsOneWidget);
       expect(
         find.text('Click a folder to open it. Right-click for more.'),
@@ -218,6 +220,17 @@ void main() {
       await tester.tapAt(box.topLeft + const Offset(40, 40));
       await tester.pumpAndSettle();
       expect(model.currentId, core.idOf(at('Movies')));
+
+      // Switching back keeps the open folder and its navigation.
+      await tester.tap(find.byTooltip('List'));
+      await tester.pumpAndSettle();
+      expect(model.treemap, isFalse);
+      expect(find.byTooltip('List'), findsNothing);
+      expect(find.byTooltip('Treemap'), findsOneWidget);
+      expect(rowOf('film.mkv'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back to scan root'));
+      await tester.pumpAndSettle();
+      expect(model.currentId, 0);
     });
   });
 
@@ -381,16 +394,85 @@ void main() {
   });
 
   group('scan header', () {
+    testWidgets('drive, disk usage and controls share one row on desktop', (
+      tester,
+    ) async {
+      const disk = DiskSpace(total: 140000000, free: 40000000);
+      core.disk = disk;
+      core.unreadable = [at('locked')];
+      debugDrives = () => [
+        Drive(
+          path: core.root,
+          name: 'D:',
+          total: disk.total,
+          free: disk.free,
+          main: true,
+        ),
+      ];
+      addTearDown(() => debugDrives = () => const []);
+      await start(tester, width: 1024);
+
+      final drive = find.text('D:');
+      final percent = find.text('71%');
+      final folder = find.byTooltip('Choose folder');
+      final refresh = find.byTooltip('Rescan (right-click for a full rescan)');
+      final toggle = find.byTooltip('List');
+      expect(drive, findsOneWidget);
+      expect(find.byTooltip('Back to scan root'), findsNothing);
+      expect(
+        tester.getRect(drive).right,
+        lessThanOrEqualTo(tester.getRect(percent).left),
+      );
+      expect(
+        tester.getRect(percent).right,
+        lessThanOrEqualTo(tester.getRect(folder).left),
+      );
+      final y = tester.getCenter(drive).dy;
+      for (final item in [
+        percent,
+        folder,
+        find.text('40.0 MB free'),
+        find.text('1 unreadable'),
+        refresh,
+        toggle,
+      ]) {
+        expect(
+          tester.getCenter(item).dy,
+          closeTo(y, 4),
+          reason: item.toString(),
+        );
+      }
+
+      tester.view.physicalSize = const Size(390, 900);
+      await tester.pumpAndSettle();
+      for (final item in [drive, percent, folder, refresh, toggle]) {
+        expect(item.hitTestable(), findsOneWidget);
+      }
+      model.open(core.idOf(at('Movies')));
+      await tester.pumpAndSettle();
+      expect(drive, findsOneWidget);
+      expect(find.byTooltip('Back to scan root'), findsOneWidget);
+      model.showTab(1);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('List'), findsNothing);
+      expect(find.byTooltip('Treemap'), findsNothing);
+    });
+
     testWidgets('shows the scan, disk and what was not read', (tester) async {
       core.unreadable = [at('locked')];
       await start(tester);
       expect(find.text(core.root), findsOneWidget);
-      expect(find.text('5 files · 1.5 s'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ScanHeader),
+          matching: find.textContaining('files'),
+        ),
+        findsNothing,
+      );
       expect(find.text('40.0 MB free'), findsOneWidget);
-      // 100 MB in use on disk, 10 MB scanned: not big enough to mention, so
-      // the unreadable folder is what shows.
-      expect(find.text(' · 1 unreadable '), findsOneWidget);
-      await tester.tap(find.text(' · 1 unreadable '));
+      // The 48 MB gap is small enough to show just the unreadable folder.
+      expect(find.text('1 unreadable'), findsOneWidget);
+      await tester.tap(find.text('1 unreadable'));
       await tester.pumpAndSettle();
       expect(find.text('Folders that could not be read:'), findsOneWidget);
       expect(find.text(at('locked')), findsOneWidget);
@@ -540,10 +622,9 @@ void main() {
       ];
       addTearDown(() => debugDrives = () => const []);
       await start(tester);
-      // The main drive is scanned by default, and named in the header and
-      // the first breadcrumb.
+      // The main drive appears once, in the drive selector.
       expect(model.root, core.root);
-      expect(find.text('Macintosh HD'), findsNWidgets(2));
+      expect(find.text('Macintosh HD'), findsOneWidget);
       await tester.tap(find.byIcon(Icons.arrow_drop_down));
       await tester.pumpAndSettle();
       expect(find.text('32 B free of 64 B'), findsOneWidget);
@@ -569,13 +650,13 @@ void main() {
       expect(find.text('Starting scan...'), findsOneWidget);
       core.scan!.add(scanUpdate(files: 1200, bytes: 3000000));
       await tester.pump();
-      expect(find.text('Scanning · 1.2K files · 3.0 MB'), findsOneWidget);
+      expect(find.text('Scanning · 3.0 MB'), findsOneWidget);
       await tester.tap(find.byTooltip('Stop scan'));
       await tester.pump();
       expect(find.text('Stopping...'), findsOneWidget);
       core.scan!.add(scanUpdate(files: 1200, done: true, partial: true));
       await tester.pumpAndSettle();
-      expect(find.text('Stopped after 1.2K files'), findsOneWidget);
+      expect(find.text('Scan stopped'), findsOneWidget);
     });
 
     testWidgets('shows scan errors', (tester) async {

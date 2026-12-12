@@ -27,139 +27,226 @@ class ScanHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final disk = model.diskSpace;
-    final p = model.progress;
+    final used = disk != null && disk.total > 0
+        ? (1 - disk.free / disk.total).clamp(0.0, 1.0)
+        : null;
+    final progress = model.progress;
+    final status =
+        model.lastError ??
+        (progress != null && progress.done && progress.partial
+            ? 'Scan stopped'
+            : null);
 
-    final String status;
-    if (model.stopping) {
-      status = 'Stopping...';
-    } else if (model.scanning) {
-      status = p == null
-          ? 'Starting scan...'
-          : 'Scanning · ${formatCompact(p.files)} files · ${formatBytes(p.bytes)}';
-    } else if (model.lastError != null) {
-      status = model.lastError!;
-    } else if (p != null && p.done && p.partial) {
-      status = 'Stopped after ${formatCompact(p.files)} files';
-    } else if (p != null && p.done) {
-      status =
-          '${formatCompact(p.files)} files · ${(p.elapsedMs / 1000).toStringAsFixed(1)} s';
-    } else if (model.scannedAt != null) {
-      status = 'Scanned ${formatAgo(model.scannedAt!)}';
-    } else {
-      status = '';
-    }
-
-    final muted = theme.textTheme.bodySmall?.copyWith(
-      color: model.lastError != null
-          ? theme.colorScheme.error
-          : theme.colorScheme.onSurfaceVariant,
-    );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              if (canPickFolder) ...[
-                IconButton(
-                  tooltip: 'Choose folder',
-                  onPressed: _pickFolder,
-                  icon: const Icon(Icons.folder_open_outlined),
-                ),
-                const SizedBox(width: 4),
-              ],
-              Expanded(
-                // On phones only once there is a second drive to pick, such
-                // as an SD card.
-                child: model.drives.length > (canPickFolder ? 0 : 1)
-                    ? Align(
-                        alignment: Alignment.centerLeft,
-                        child: _DriveMenu(
-                          model: model,
-                          onPickFolder: canPickFolder ? _pickFolder : null,
-                        ),
-                      )
-                    : Text(
-                        model.root,
-                        style: theme.textTheme.titleMedium,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-              ),
-              if (showHelp) const HelpButton(),
-              if (model.scanning)
-                IconButton(
-                  tooltip: 'Stop scan',
-                  onPressed: model.cancelScan,
-                  icon: const Icon(Icons.stop_circle_outlined),
+    final showMenu = model.drives.length > (canPickFolder ? 0 : 1);
+    final drive = _DriveLabel(model: model, used: used, dropdown: showMenu);
+    final selector = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: showMenu
+              ? _DriveMenu(
+                  model: model,
+                  onPickFolder: canPickFolder ? _pickFolder : null,
+                  child: drive,
                 )
-              else
-                MenuAnchor(
-                  menuChildren: [
-                    MenuItemButton(
-                      onPressed: () => model.scan(full: true),
-                      leadingIcon: const Icon(Icons.refresh),
-                      child: const Text('Full rescan (ignore cache)'),
+              : drive,
+        ),
+        if (canPickFolder)
+          IconButton(
+            tooltip: 'Choose folder',
+            onPressed: _pickFolder,
+            icon: const Icon(Icons.folder_open_outlined, size: 21),
+          ),
+      ],
+    );
+
+    final meter = _Usage(model: model, disk: disk, used: used);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+          final inline = box.maxWidth >= 580 * scale.clamp(1.0, 2.0);
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  if (inline) ...[
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: box.maxWidth * .36),
+                      child: selector,
                     ),
-                  ],
-                  builder: (context, controller, _) => GestureDetector(
-                    onSecondaryTap: controller.open,
-                    onLongPress: controller.open,
-                    child: IconButton(
-                      tooltip: 'Rescan (right-click for a full rescan)',
-                      onPressed: model.scan,
-                      icon: const Icon(Icons.refresh),
+                    const SizedBox(width: 14),
+                    Expanded(child: meter),
+                    const SizedBox(
+                      width: 24,
+                      height: 20,
+                      child: VerticalDivider(thickness: 1),
                     ),
+                  ] else
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: selector,
+                      ),
+                    ),
+                  if (model.tab == 0 && model.rootNode != null)
+                    IconButton(
+                      tooltip: model.treemap ? 'List' : 'Treemap',
+                      onPressed: () => model.setTreemap(!model.treemap),
+                      icon: Icon(
+                        model.treemap
+                            ? Icons.view_list_outlined
+                            : Icons.dashboard_outlined,
+                        size: 21,
+                      ),
+                    ),
+                  if (showHelp) const HelpButton(),
+                  if (model.scanning)
+                    IconButton(
+                      tooltip: 'Stop scan',
+                      onPressed: model.cancelScan,
+                      icon: const Icon(Icons.stop_circle_outlined, size: 21),
+                    )
+                  else
+                    MenuAnchor(
+                      menuChildren: [
+                        MenuItemButton(
+                          onPressed: () => model.scan(full: true),
+                          leadingIcon: const Icon(Icons.refresh),
+                          child: const Text('Full rescan (ignore cache)'),
+                        ),
+                      ],
+                      builder: (context, controller, _) => GestureDetector(
+                        onSecondaryTap: controller.open,
+                        onLongPress: controller.open,
+                        child: IconButton(
+                          tooltip: 'Rescan (right-click for a full rescan)',
+                          onPressed: model.scan,
+                          icon: const Icon(Icons.refresh, size: 21),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              if (!inline)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: meter,
+                ),
+              if (status != null || model.access == DiskAccess.limited)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
+                  ),
+                  child: Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    children: [
+                      if (status != null)
+                        Text(
+                          status,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: model.lastError == null
+                                ? theme.colorScheme.onSurfaceVariant
+                                : theme.colorScheme.error,
+                          ),
+                        ),
+                      if (model.access == DiskAccess.limited)
+                        _Chip(
+                          icon: Icons.shield_outlined,
+                          label: 'Full Disk Access',
+                          tooltip:
+                              'Desktop, Documents and other protected folders are '
+                              'skipped. Click to grant access.',
+                          onTap: model.showAccessIntro,
+                        ),
+                    ],
                   ),
                 ),
             ],
-          ),
-          // One quiet line: how the scan went, what it missed, and access.
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    status,
-                    style: muted,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (!model.scanning) _NotScanned(model: model, style: muted),
-                if (model.access == DiskAccess.limited) ...[
-                  const SizedBox(width: 8),
-                  _Chip(
-                    icon: Icons.shield_outlined,
-                    label: 'Full Disk Access',
-                    tooltip:
-                        'Desktop, Documents and other protected folders are '
-                        'skipped. Click to grant access.',
-                    onTap: model.showAccessIntro,
-                  ),
-                ],
-              ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _DriveLabel extends StatelessWidget {
+  const _DriveLabel({
+    required this.model,
+    required this.used,
+    required this.dropdown,
+  });
+
+  final AppModel model;
+  final double? used;
+  final bool dropdown;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final drive = model.rootDrive;
+    final fraction = used;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (drive != null && MediaQuery.sizeOf(context).width >= 380) ...[
+            Icon(_driveIcon(drive), size: 19, color: theme.colorScheme.primary),
+            const SizedBox(width: 8),
+          ],
+          Flexible(
+            child: Tooltip(
+              message: model.root,
+              child: Text(
+                drive?.name ?? model.root,
+                style: theme.textTheme.titleMedium,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: model.scanning
-                ? const LinearProgressIndicator()
-                : disk != null && disk.total > 0
-                ? _DiskBar(total: disk.total, free: disk.free)
-                : const SizedBox.shrink(),
-          ),
+          if (fraction != null) ...[
+            const SizedBox(width: 8),
+            Text(
+              '${(fraction * 100).round()}%',
+              semanticsLabel: '${(fraction * 100).round()}% of disk used',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: fraction > .9
+                    ? theme.colorScheme.error
+                    : theme.colorScheme.primary,
+              ),
+            ),
+          ],
+          if (dropdown) const Icon(Icons.arrow_drop_down, size: 20),
         ],
       ),
     );
   }
 }
 
+IconData _driveIcon(Drive d) => switch ((d.main, AppModel.onAndroid)) {
+  (true, true) => Icons.smartphone_outlined,
+  (true, false) => Icons.computer_outlined,
+  (false, true) => Icons.sd_card_outlined,
+  (false, false) => Icons.storage_outlined,
+};
+
 /// What is scanned, as a dropdown: the drive's name or the folder's path,
 /// with the other drives and a folder picker in the menu.
 class _DriveMenu extends StatelessWidget {
-  const _DriveMenu({required this.model, this.onPickFolder});
+  const _DriveMenu({
+    required this.model,
+    required this.child,
+    this.onPickFolder,
+  });
+
+  final Widget child;
 
   final AppModel model;
 
@@ -169,7 +256,6 @@ class _DriveMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final drive = model.rootDrive;
     return MenuAnchor(
       alignmentOffset: const Offset(0, 4),
       menuChildren: [
@@ -216,41 +302,10 @@ class _DriveMenu extends StatelessWidget {
             controller.open();
           }
         },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                drive == null ? Icons.folder_outlined : _driveIcon(drive),
-                size: 20,
-                color: theme.colorScheme.primary,
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Tooltip(
-                  message: model.root,
-                  child: Text(
-                    drive?.name ?? model.root,
-                    style: theme.textTheme.titleMedium,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
-              const Icon(Icons.arrow_drop_down),
-            ],
-          ),
-        ),
+        child: child,
       ),
     );
   }
-
-  static IconData _driveIcon(Drive d) => switch ((d.main, AppModel.onAndroid)) {
-    (true, true) => Icons.smartphone_outlined,
-    (true, false) => Icons.computer_outlined,
-    (false, true) => Icons.sd_card_outlined,
-    (false, false) => Icons.storage_outlined,
-  };
 }
 
 /// A small tappable label with an icon, for the status line.
@@ -296,74 +351,127 @@ class _Chip extends StatelessWidget {
   }
 }
 
-/// What the scan could not count: unreadable folders, and disk space in
-/// use that is not in the scanned folder at all.
-class _NotScanned extends StatelessWidget {
-  const _NotScanned({required this.model, required this.style});
+/// Keep the meter and its labels together when they move below the controls.
+class _Usage extends StatelessWidget {
+  const _Usage({required this.model, required this.disk, required this.used});
 
   final AppModel model;
-  final TextStyle? style;
+  final core.DiskSpace? disk;
+  final double? used;
 
-  @override
-  Widget build(BuildContext context) {
-    if (model.rootNode == null) return const SizedBox.shrink();
-    final unreadable = core.unreadableFolders();
+  String? _notScanned() {
+    if (model.scanning || model.rootNode == null) return null;
     final outside = model.unscanned;
-    final showOutside = outside >= AppModel.unscannedThreshold;
-    if (unreadable.isEmpty && !showOutside) return const SizedBox.shrink();
-
-    final label = showOutside
-        ? '${formatBytes(outside)} not scanned'
-        : '${unreadable.length >= 200 ? '200+' : unreadable.length} '
-              'unreadable';
-    return InkWell(
-      borderRadius: BorderRadius.circular(4),
-      onTap: () => showNotScanned(context, model),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(' · $label ', style: style),
-            Icon(Icons.info_outline, size: 13, color: style?.color),
-          ],
-        ),
-      ),
-    );
+    if (outside >= AppModel.unscannedThreshold) {
+      return '${formatBytes(outside)} not scanned';
+    }
+    final unreadable = core.unreadableFolders().length;
+    if (unreadable == 0) return null;
+    return '${unreadable >= 200 ? '200+' : unreadable} unreadable';
   }
-}
-
-class _DiskBar extends StatelessWidget {
-  const _DiskBar({required this.total, required this.free});
-
-  final int total;
-  final int free;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final used = (total - free) / total;
-    return Row(
-      children: [
-        Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: used,
-              minHeight: 8,
-              color: used > 0.9 ? theme.colorScheme.error : null,
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Tooltip(
-          message: '${formatBytes(total - free)} used of ${formatBytes(total)}',
-          child: Text(
-            '${formatBytes(free)} free',
-            style: theme.textTheme.bodySmall,
-          ),
-        ),
-      ],
+    final colors = theme.colorScheme;
+    final space = disk;
+    final p = model.progress;
+    final missing = _notScanned();
+    final scanning = model.scanning;
+    final label = !scanning
+        ? (used == null ? null : '${formatBytes(space!.free)} free')
+        : model.stopping
+        ? 'Stopping...'
+        : p == null
+        ? 'Starting scan...'
+        : 'Scanning · ${formatBytes(p.bytes)}';
+    if (label == null && missing == null) return const SizedBox.shrink();
+    final summary = [
+      if (space != null && used != null)
+        '${formatBytes(space.total - space.free)} used of ${formatBytes(space.total)}',
+      if (!scanning && model.rootNode != null)
+        '${formatBytes(model.rootNode!.size)} scanned'
+            '${p != null && p.done ? ' in ${(p.elapsedMs / 1000).toStringAsFixed(1)} s' : ''}',
+      if (!scanning && model.scannedAt != null)
+        'Last scan ${formatAgo(model.scannedAt!)}',
+    ].join('\n');
+    return LayoutBuilder(
+      builder: (context, box) {
+        final compact =
+            box.maxWidth < MediaQuery.textScalerOf(context).scale(390);
+        return Row(
+          children: [
+            if (label != null)
+              Expanded(
+                child: Tooltip(
+                  message: summary,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: LinearProgressIndicator(
+                          value: scanning ? null : used,
+                          minHeight: 6,
+                          borderRadius: BorderRadius.circular(4),
+                          color: !scanning && used! > .9
+                              ? colors.error
+                              : colors.primary,
+                          semanticsLabel: scanning
+                              ? 'Scanning'
+                              : 'Disk space used',
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: box.maxWidth * .65,
+                        ),
+                        child: Text(
+                          label,
+                          style: theme.textTheme.bodySmall,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              const Spacer(),
+            if (missing != null) ...[
+              const SizedBox(width: 8),
+              Tooltip(
+                message: compact ? missing : 'What wasn’t scanned?',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => showNotScanned(context, model),
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.info_outline,
+                          size: 16,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        if (!compact) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            missing,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }

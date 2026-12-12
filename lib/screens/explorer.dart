@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 
 import '../app_model.dart';
 import '../format.dart';
-import '../paths.dart';
 import '../src/rust/api/spaceman.dart';
 import '../widgets/item_actions.dart';
 import '../widgets/not_scanned.dart';
@@ -417,40 +416,10 @@ class _ExplorerScreenState extends State<ExplorerScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: _Breadcrumbs(
-                        model: model,
-                        crumbs: crumbs,
-                        onOpen: _go,
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(right: 16),
-                      child: SegmentedButton<bool>(
-                        showSelectedIcon: false,
-                        style: const ButtonStyle(
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        segments: const [
-                          ButtonSegment(
-                            value: false,
-                            icon: Icon(Icons.view_list, size: 18),
-                            tooltip: 'List',
-                          ),
-                          ButtonSegment(
-                            value: true,
-                            icon: Icon(Icons.dashboard, size: 18),
-                            tooltip: 'Treemap',
-                          ),
-                        ],
-                        selected: {model.treemap},
-                        onSelectionChanged: (v) => model.setTreemap(v.single),
-                      ),
-                    ),
-                  ],
-                ),
+                if (crumbs.length > 1)
+                  _Breadcrumbs(crumbs: crumbs, onOpen: _go)
+                else
+                  const SizedBox(height: 8),
                 Expanded(
                   child: GestureDetector(
                     // Touch screens; the trackpad is handled above.
@@ -622,18 +591,9 @@ class _ExplorerScreenState extends State<ExplorerScreen>
     );
     final list = ListView.builder(
       key: PageStorageKey(id),
-      itemCount: rows.length + 1,
+      itemCount: rows.length,
       itemBuilder: (context, i) {
-        if (i == 0) {
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text(
-              '${formatBytes(current.size)} in ${formatCount(current.fileCount)} files',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          );
-        }
-        final row = rows[i - 1];
+        final row = rows[i];
         if (row is UnscannedPart) {
           return UnscannedRow(
             model: model,
@@ -737,13 +697,8 @@ class _ExplorerScreenState extends State<ExplorerScreen>
 }
 
 class _Breadcrumbs extends StatelessWidget {
-  const _Breadcrumbs({
-    required this.model,
-    required this.crumbs,
-    required this.onOpen,
-  });
+  const _Breadcrumbs({required this.crumbs, required this.onOpen});
 
-  final AppModel model;
   final List<NodeView> crumbs;
   final ValueChanged<int> onOpen;
 
@@ -760,19 +715,19 @@ class _Breadcrumbs extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: Row(
           children: [
-            for (final (i, c) in crumbs.indexed) ...[
-              if (i > 0) const Icon(Icons.chevron_right, size: 18),
+            IconButton(
+              tooltip: 'Back to scan root',
+              icon: const Icon(Icons.home_outlined, size: 20),
+              onPressed: () => onOpen(crumbs.first.id),
+            ),
+            for (final c in crumbs.skip(1)) ...[
+              const Icon(Icons.chevron_right, size: 16),
               TextButton(
                 onPressed: () => onOpen(c.id),
-                // The size of each folder on the way, small under its name.
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      i > 0
-                          ? c.name
-                          : model.rootDrive?.name ?? lastComponent(c.name),
-                    ),
+                    Text(c.name),
                     Text(
                       formatBytes(c.size),
                       style: theme.textTheme.labelSmall?.copyWith(
