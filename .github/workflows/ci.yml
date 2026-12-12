@@ -125,6 +125,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # Flutter's setup script extracts the SDK with unzip in Git Bash.
+      # Recent Windows runner images no longer include it.
+      - name: Ensure unzip is available for Flutter
+        shell: bash
+        run: |
+          if ! command -v unzip >/dev/null; then
+            choco install unzip -y --no-progress
+          fi
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
