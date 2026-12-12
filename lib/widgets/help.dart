@@ -35,6 +35,11 @@ class _HelpDialog extends StatelessWidget {
       child: Text(s, style: theme.textTheme.bodyMedium),
     );
     final keys = [
+      if (Platform.isWindows)
+        (
+          'Ctrl+Alt+M',
+          'Open Performance. Enable system-wide access in Settings to use it from other apps.',
+        ),
       ('↑ ↓ ← →', 'Move the focus (in the list, ← goes up, → opens)'),
       ('Enter', 'Open the folder'),
       (
@@ -78,8 +83,8 @@ class _HelpDialog extends StatelessWidget {
                 'to the compact graph. By core shows each logical CPU. '
                 'Hover to compare readings across graphs. Press Space to '
                 'hold the reading while scrolling. Press Space again to resume. '
-                'Scroll over an expanded graph to zoom around the pointer. '
-                'Use Ctrl and scroll on a compact graph. Live jumps to the latest sample.',
+                'Scroll to move through the list. Hold Ctrl and scroll over '
+                'any graph to zoom around the pointer. Live jumps to the latest sample.',
               ),
               para(
                 'Click a process name or its color in an expanded graph to '

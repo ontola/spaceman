@@ -228,6 +228,20 @@ mod tests {
             std::fs::canonicalize(sampled.executable_path.unwrap()).unwrap(),
             executable.canonicalize().unwrap()
         );
+        #[cfg(windows)]
+        {
+            // Hosted service runners can only spawn children in session zero.
+            // These processes must never be selectable in the desktop UI.
+            use ::windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+            let mut session = 0;
+            unsafe { ProcessIdToSessionId(pid, &mut session) }.unwrap();
+            if session == 0 {
+                assert!(sampled.instance_id.is_none());
+                child.kill().unwrap();
+                child.wait().unwrap();
+                return;
+            }
+        }
         let id = sampled.instance_id.unwrap();
         assert!(end_process(pid, "").is_err());
         assert!(end_process(pid, &sampled.started_at.to_string()).is_err());

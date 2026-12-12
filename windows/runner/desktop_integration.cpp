@@ -11,6 +11,8 @@ namespace {
 constexpr wchar_t kSettings[] = L"Software\\Ontola\\SpaceMan";
 constexpr wchar_t kWindowPlacement[] = L"WindowPlacement";
 constexpr wchar_t kTrayWindow[] = L"Ontola.SpaceMan.Tray";
+constexpr wchar_t kAppWindow[] = L"Ontola.SpaceMan.Window";
+constexpr int kMonitorShortcut = 1;
 constexpr wchar_t kRunKey[] =
     L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr UINT kTrayCallback = WM_APP + 1;
@@ -43,22 +45,27 @@ bool SetStartup(bool enabled, bool tray) {
 }
 }  // namespace
 
-// Starting from a shortcut should reopen the copy already monitoring in the
-// tray. In ordinary window mode, multiple windows are still allowed.
-bool DesktopIntegration::ActivateExisting(bool background) {
-  HWND existing = nullptr;
+// A direct Performance launch reuses any running monitor. Ordinary launches
+// still allow multiple windows unless one is running in the tray.
+bool DesktopIntegration::ActivateExisting(bool background, bool performance) {
+  struct Lookup {
+    const wchar_t* property;
+    HWND window;
+  } lookup{performance ? kAppWindow : kTrayWindow, nullptr};
   EnumWindows(
       [](HWND window, LPARAM data) -> BOOL {
-        if (!GetPropW(window, kTrayWindow)) return TRUE;
-        *reinterpret_cast<HWND*>(data) = window;
+        auto& match = *reinterpret_cast<Lookup*>(data);
+        if (!GetPropW(window, match.property)) return TRUE;
+        match.window = window;
         return FALSE;
       },
-      reinterpret_cast<LPARAM>(&existing));
+      reinterpret_cast<LPARAM>(&lookup));
+  const HWND existing = lookup.window;
   if (!existing || background) return existing != nullptr;
   DWORD pid = 0;
   GetWindowThreadProcessId(existing, &pid);
   if (pid) AllowSetForegroundWindow(pid);
-  return PostMessageW(existing, kShowWindow, 0, 0) != FALSE;
+  return PostMessageW(existing, kShowWindow, performance, 0) != FALSE;
 }
 
 DesktopIntegration::DesktopIntegration(HWND window, bool background)
@@ -67,6 +74,8 @@ DesktopIntegration::DesktopIntegration(HWND window, bool background)
 }
 
 DesktopIntegration::~DesktopIntegration() {
+  RemovePropW(window_, kAppWindow);
+  SetMonitorShortcut(false);
   if (channel_) channel_->SetMethodCallHandler(nullptr);
   RemoveTrayIcon();
 }
@@ -124,7 +133,13 @@ void DesktopIntegration::Connect(flutter::BinaryMessenger* messenger) {
       const auto* tray = std::get_if<bool>(args);
       const bool available = tray && *tray && AddTrayIcon();
       background_ = background_ && available;
+      SetPropW(window_, kAppWindow, window_);
       result->Success(EncodableValue(background_));
+      return;
+    }
+    if (call.method_name() == "setMonitorShortcut") {
+      const auto* enabled = std::get_if<bool>(args);
+      result->Success(EncodableValue(enabled && SetMonitorShortcut(*enabled)));
       return;
     }
     if (call.method_name() == "configure") {
@@ -162,6 +177,20 @@ void DesktopIntegration::OnFirstFrame() {
   if (!background_ || !icon_.hWnd) {
     ShowWindow(window_, maximized_ ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
   }
+}
+
+bool DesktopIntegration::SetMonitorShortcut(bool enabled) {
+  if (enabled == monitor_shortcut_) return true;
+  if (enabled) {
+    if (!RegisterHotKey(window_, kMonitorShortcut,
+                        MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'M')) {
+      return false;
+    }
+  } else if (!UnregisterHotKey(window_, kMonitorShortcut)) {
+    return false;
+  }
+  monitor_shortcut_ = enabled;
+  return true;
 }
 
 bool DesktopIntegration::AddTrayIcon() {
@@ -202,7 +231,9 @@ void DesktopIntegration::ShowMenu(POINT point) {
   if (!menu) return;
   enum { kOpen = 1, kPerformance, kExit };
   AppendMenuW(menu, MF_STRING, kOpen, L"&Open SpaceMan");
-  AppendMenuW(menu, MF_STRING, kPerformance, L"Open &Performance");
+  AppendMenuW(menu, MF_STRING, kPerformance,
+              monitor_shortcut_ ? L"Open &Performance\tCtrl+Alt+M"
+                                : L"Open &Performance");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, kExit, L"E&xit");
   SetMenuDefaultItem(menu, kPerformance, FALSE);
@@ -228,8 +259,12 @@ bool DesktopIntegration::HandleMessage(UINT message, WPARAM wparam, LPARAM lpara
     return true;
   }
   switch (message) {
+    case WM_HOTKEY:
+      if (!monitor_shortcut_ || wparam != kMonitorShortcut) return false;
+      Open(true);
+      return true;
     case kShowWindow:
-      Open(false);
+      Open(wparam != 0);
       return true;
     case kTrayCallback:
       if (!icon_.hWnd) return false;

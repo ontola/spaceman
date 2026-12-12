@@ -136,7 +136,7 @@ class ProcessHistoryChart extends StatefulWidget {
   final void Function(HistorySeriesKey, String)? onFollow;
   final ProcessHistoryFrame? latest;
   final bool historical;
-  final VoidCallback? Function(double x, bool zoomIn)? onZoom;
+  final void Function(double x, bool zoomIn)? onZoom;
   final HistoryCursorController? cursorController;
   final HistoryPalette? palette;
   final List<ProcessHistoryFrame> frames;
@@ -904,20 +904,18 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                               final zoom = widget.onZoom;
                               if (zoom == null ||
                                   event is! PointerScrollEvent ||
-                                  event.scrollDelta.dy == 0) {
-                                return;
-                              }
-                              if (widget.compact &&
+                                  event.scrollDelta.dy == 0 ||
                                   !HardwareKeyboard.instance.isControlPressed) {
                                 return;
                               }
                               final x = (event.localPosition.dx / size.width)
                                   .clamp(0.0, 1.0);
-                              final action = zoom(x, event.scrollDelta.dy < 0);
-                              if (action == null) return;
+                              // Keep Ctrl+scroll on the graph even at a zoom limit.
                               GestureBinding.instance.pointerSignalResolver
                                   .register(event, (_) {
-                                    if (mounted) action();
+                                    if (mounted) {
+                                      zoom(x, event.scrollDelta.dy < 0);
+                                    }
                                   });
                             },
                             child: MouseRegion(

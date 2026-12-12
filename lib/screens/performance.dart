@@ -66,13 +66,13 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
 
   // Keep the time under the pointer stationary, except where the edges
   // would extend beyond the recorded interval.
-  VoidCallback? _zoom(List<ProcessHistoryFrame> window, double x, bool zoomIn) {
+  void _zoom(List<ProcessHistoryFrame> window, double x, bool zoomIn) {
     final step = historyRanges.indexOf(_minutes) + (zoomIn ? -1 : 1);
-    if (step < 0 || step >= historyRanges.length) return null;
+    if (step < 0 || step >= historyRanges.length) return;
     final minutes = historyRanges[step];
-    if (minutes > _view.retentionMinutes) return null;
+    if (minutes > _view.retentionMinutes) return;
     final all = widget.recorder.frames;
-    if (all.isEmpty || window.isEmpty) return null;
+    if (all.isEmpty || window.isEmpty) return;
     final left = window.first.time.millisecondsSinceEpoch;
     final span = window.last.time.millisecondsSinceEpoch - left;
     final duration = Duration(minutes: minutes).inMilliseconds;
@@ -88,9 +88,9 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
             return ms >= end - duration && ms <= end;
           })
           .take(2);
-      if (usable.length < 2) return null;
+      if (usable.length < 2) return;
     }
-    return () => _range(
+    _range(
       minutes,
       end: end == latest ? null : DateTime.fromMillisecondsSinceEpoch(end),
     );

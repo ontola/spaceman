@@ -22,6 +22,19 @@ class DesktopIntegration {
     }
   }
 
+  // Changing the shortcut must never modify the Windows startup entry.
+  Future<bool> setMonitorShortcut(bool enabled) async {
+    if (defaultTargetPlatform != TargetPlatform.windows) return false;
+    try {
+      return await _channel.invokeMethod<bool>('setMonitorShortcut', enabled) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Only a user action should change the startup registration.
   Future<void> configure({
     required bool tray,

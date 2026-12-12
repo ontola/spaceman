@@ -54,7 +54,9 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   SpaceMan is running. It opens with compact graphs for each resource.
   Click a compact graph or its heading to expand it. Click its heading to return
   to the compact graph. Choose **Processes**, **Applications** or **System**
-  and a shared range of 1, 5 or 15 minutes.
+  and a shared time range from 1 minute to 24 hours.
+  Scroll to move through the list. Hold **Ctrl** and scroll over any graph
+  to zoom around the time under the pointer.
   **By core** switches CPU to a heatmap with one row per logical CPU, numbered
   from zero. The colors show system-wide utilization from 0% to 100%. Hover a
   row to see its reading. Blank areas indicate missing samples.
@@ -102,6 +104,12 @@ On Windows, **Keep running in the system tray** keeps monitoring when you
 minimize or close the window. Click the tray icon for Performance or
 right-click for **Exit**. Enable **Start with Windows** as well to start
 in the tray and defer disk scanning until you open a disk view.
+
+Press **Ctrl+Alt+M** in SpaceMan on Windows to open Performance. Enable
+**Use Ctrl+Alt+M system-wide** in Settings to bring it to the front from
+another app, even from the tray. After exiting, open **SpaceMan Performance**
+from the Start menu or run `SpaceMan.exe --performance` to go straight to
+the monitor without starting a disk scan.
 
 Use **Check for updates** to check stable releases. **Check automatically**
 is optional and contacts GitHub daily without sending filenames or process

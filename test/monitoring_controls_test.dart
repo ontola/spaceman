@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spaceman/app_preferences.dart';
@@ -75,7 +76,53 @@ Future<AppPreferences> _display(
   return prefs;
 }
 
+Future<void> _wheel(
+  WidgetTester tester,
+  Offset point,
+  double dy, {
+  bool ctrl = false,
+}) async {
+  if (ctrl) await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+  await tester.sendEventToBinding(
+    PointerScrollEvent(position: point, scrollDelta: Offset(0, dy)),
+  );
+  if (ctrl) await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  for (final expanded in [false, true]) {
+    testWidgets(
+      'scroll moves the list and Ctrl+scroll zooms (expanded: $expanded)',
+      (tester) async {
+        final prefs = await _display(tester, expanded: expanded);
+        tester.view.physicalSize = const Size(1250, 480);
+        await tester.pumpAndSettle();
+        final plot = _in(
+          'cpu',
+          find.byKey(const ValueKey('process-history-plot')),
+        );
+        final position = Scrollable.of(tester.element(plot)).position;
+
+        await _wheel(tester, tester.getCenter(plot), 16);
+        expect(position.pixels, greaterThan(0));
+        expect(prefs.minutes, 5);
+        final offset = position.pixels;
+        await _wheel(tester, tester.getCenter(plot), -120, ctrl: true);
+        expect(prefs.minutes, 1);
+        expect(position.pixels, offset);
+
+        // A further wheel tick at the zoom limit must not move the list.
+        await _wheel(tester, tester.getCenter(plot), -120, ctrl: true);
+        expect(prefs.minutes, 1);
+        expect(position.pixels, offset);
+        await _wheel(tester, tester.getCenter(plot), -120);
+        expect(position.pixels, 0);
+        expect(prefs.minutes, 1);
+      },
+    );
+  }
+
   testWidgets('a sparse interval cannot zoom to an empty graph', (
     tester,
   ) async {
@@ -87,13 +134,12 @@ void main() {
     );
     final plot = _in('cpu', find.byKey(const ValueKey('process-history-plot')));
     final rect = tester.getRect(plot);
-    await tester.sendEventToBinding(
-      PointerScrollEvent(
-        position: Offset(rect.left + rect.width * .25, rect.center.dy),
-        scrollDelta: const Offset(0, -120),
-      ),
+    await _wheel(
+      tester,
+      Offset(rect.left + rect.width * .25, rect.center.dy),
+      -120,
+      ctrl: true,
     );
-    await tester.pumpAndSettle();
     expect(prefs.minutes, 15);
     expect(plot, findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -158,7 +204,7 @@ void main() {
   });
 
   testWidgets(
-    'wheel zoom keeps its time anchor across panels and returns to live',
+    'Ctrl+scroll keeps its time anchor across panels and returns to live',
     (tester) async {
       final prefs = await _display(tester, expanded: true);
       final plot = _in(
@@ -171,10 +217,7 @@ void main() {
       await mouse.moveTo(point);
       await tester.pump();
       expect(find.text('10:02:30'), findsWidgets);
-      await tester.sendEventToBinding(
-        PointerScrollEvent(position: point, scrollDelta: const Offset(0, -120)),
-      );
-      await tester.pumpAndSettle();
+      await _wheel(tester, point, -120, ctrl: true);
       expect(prefs.minutes, 1);
       expect(find.text('10:02:00'), findsOneWidget);
       expect(find.text('10:03:00'), findsOneWidget);

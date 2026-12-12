@@ -11,7 +11,7 @@
 // Owns the tray icon for precisely the lifetime of the Flutter window.
 class DesktopIntegration {
  public:
-  static bool ActivateExisting(bool background);
+  static bool ActivateExisting(bool background, bool performance);
 
   DesktopIntegration(HWND window, bool background);
   ~DesktopIntegration();
@@ -23,6 +23,7 @@ class DesktopIntegration {
  private:
   void RestoreBounds();
   void SaveBounds();
+  bool SetMonitorShortcut(bool enabled);
   bool AddTrayIcon();
   void RemoveTrayIcon();
   void Open(bool performance);
@@ -31,6 +32,7 @@ class DesktopIntegration {
   HWND window_;
   bool background_;
   bool exiting_ = false;
+  bool monitor_shortcut_ = false;
   RECT bounds_{};
   bool maximized_ = false;
   NOTIFYICONDATAW icon_{};

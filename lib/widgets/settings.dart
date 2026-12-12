@@ -43,18 +43,29 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   bool _savingDesktop = false;
   String? _error;
 
-  Future<void> _desktop({bool? tray, bool? startup}) async {
+  Future<void> _desktop({bool? tray, bool? startup, bool? shortcut}) async {
     setState(() {
       _error = null;
       _savingDesktop = true;
     });
     try {
-      await model.desktop.configure(
-        tray: tray ?? prefs.tray,
-        startWithWindows: startup ?? prefs.startWithWindows,
-      );
-      prefs.tray = tray ?? prefs.tray;
-      prefs.startWithWindows = startup ?? prefs.startWithWindows;
+      if (shortcut != null) {
+        if (!await model.desktop.setMonitorShortcut(shortcut)) {
+          _error = shortcut
+              ? 'Ctrl+Alt+M is unavailable. Another app may be using it.'
+              : 'Windows could not release Ctrl+Alt+M. Please try again.';
+          return;
+        }
+        model.monitorShortcutActive = shortcut;
+        prefs.globalMonitorShortcut = shortcut;
+      } else {
+        await model.desktop.configure(
+          tray: tray ?? prefs.tray,
+          startWithWindows: startup ?? prefs.startWithWindows,
+        );
+        prefs.tray = tray ?? prefs.tray;
+        prefs.startWithWindows = startup ?? prefs.startWithWindows;
+      }
       await prefs.save();
     } on Exception {
       _error = 'Windows could not apply the change. Please try again.';
@@ -177,8 +188,22 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                             : (value) => _desktop(tray: value),
                         'Minimize or close to keep recording. Choose Exit in the tray to quit.',
                       ),
+                      toggle(
+                        'Use Ctrl+Alt+M system-wide',
+                        prefs.globalMonitorShortcut,
+                        _savingDesktop
+                            ? null
+                            : (value) => _desktop(shortcut: value),
+                        'Open Performance from any app while SpaceMan is running.',
+                      ),
                       if (_error case final message?)
-                        Text(message, style: TextStyle(color: colors.error)),
+                        Text(message, style: TextStyle(color: colors.error))
+                      else if (prefs.globalMonitorShortcut &&
+                          !model.monitorShortcutActive)
+                        Text(
+                          'Ctrl+Alt+M is unavailable. Switch it off and on to retry.',
+                          style: TextStyle(color: colors.error),
+                        ),
                     ],
                     const Divider(),
                     heading('Monitoring'),

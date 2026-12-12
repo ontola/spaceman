@@ -20,10 +20,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   auto command_line_arguments = GetCommandLineArguments();
-  const bool background =
-      std::find(command_line_arguments.begin(), command_line_arguments.end(),
-                "--background") != command_line_arguments.end();
-  if (DesktopIntegration::ActivateExisting(background)) {
+  const auto has_argument = [&](const char* name) {
+    return std::find(command_line_arguments.begin(), command_line_arguments.end(),
+                     name) != command_line_arguments.end();
+  };
+  const bool performance = has_argument("--performance");
+  const bool background = !performance && has_argument("--background");
+  if (DesktopIntegration::ActivateExisting(background, performance)) {
     ::CoUninitialize();
     return EXIT_SUCCESS;
   }

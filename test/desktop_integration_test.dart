@@ -40,6 +40,26 @@ void main() {
     variant: windows,
   );
 
+  testWidgets(
+    'changing the global shortcut calls only its own Windows method',
+    (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return calls.length != 1;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final desktop = DesktopIntegration();
+      expect(await desktop.setMonitorShortcut(true), isFalse);
+      expect(await desktop.setMonitorShortcut(true), isTrue);
+      expect(await desktop.setMonitorShortcut(false), isTrue);
+      expect(calls.map((c) => c.method), everyElement('setMonitorShortcut'));
+      expect(calls.map((c) => c.arguments), [true, true, false]);
+    },
+    variant: windows,
+  );
+
   testWidgets('a missing shell integration never launches invisibly', (
     tester,
   ) async {
@@ -49,7 +69,9 @@ void main() {
       (_) async => throw MissingPluginException(),
     );
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final background = await DesktopIntegration().initialize(
+    final desktop = DesktopIntegration();
+    expect(await desktop.setMonitorShortcut(true), isFalse);
+    final background = await desktop.initialize(
       tray: true,
       onOpenPerformance: () => fail('Unexpected activation'),
     );

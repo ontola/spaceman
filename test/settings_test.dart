@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -18,6 +19,14 @@ class _Desktop implements DesktopIntegration {
   VoidCallback? openPerformance;
   bool tray = false;
   bool startup = false;
+  bool shortcutAvailable = true;
+  final shortcutChanges = <bool>[];
+
+  @override
+  Future<bool> setMonitorShortcut(bool enabled) async {
+    shortcutChanges.add(enabled);
+    return !enabled || shortcutAvailable;
+  }
 
   @override
   Future<bool> initialize({
@@ -60,6 +69,7 @@ void main() {
       ..byCore = true
       ..scope = HistoryScope.applications
       ..tray = true
+      ..globalMonitorShortcut = true
       ..retentionMinutes = 360
       ..minutes = 60;
     prefs.expanded.addAll([HistoryMetric.cpu, HistoryMetric.gpu]);
@@ -85,6 +95,7 @@ void main() {
     expect(reset.minutes, 5);
     expect(reset.expanded, isEmpty);
     expect(reset.tray, isTrue);
+    expect(reset.globalMonitorShortcut, isTrue);
     expect(reset.retentionMinutes, 360);
   });
 
@@ -128,6 +139,7 @@ void main() {
         addTearDown(model.dispose);
         await model.prepare();
         expect(await model.startDesktop(), background);
+        expect(desktop.shortcutChanges, isEmpty);
         await model.init();
         expect(model.tab, AppModel.performanceTab);
         expect(core.lastScan, isNull);
@@ -147,6 +159,54 @@ void main() {
       },
     );
   }
+
+  test(
+    'a busy global shortcut does not block a direct Performance launch',
+    () async {
+      final desktop = _Desktop()..shortcutAvailable = false;
+      final model = AppModel(desktop: desktop);
+      addTearDown(model.dispose);
+      await model.prepare();
+      model.preferences.globalMonitorShortcut = true;
+      expect(await model.startDesktop(openPerformance: true), isFalse);
+      await model.init();
+      expect(desktop.shortcutChanges, [true]);
+      expect(model.tab, AppModel.performanceTab);
+      expect(core.lastScan, isNull);
+    },
+  );
+
+  testWidgets(
+    'Ctrl+Alt+M opens Performance locally without system-wide registration',
+    (tester) async {
+      final model = AppModel()
+        ..root = core.root
+        ..rootNode = core.node(core.root)
+        ..treemap = false;
+      addTearDown(model.dispose);
+      await tester.pumpWidget(SpaceManApp(model: model));
+      await tester.pumpAndSettle();
+      expect(model.preferences.globalMonitorShortcut, isFalse);
+      Future<void> shortcut() async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+      }
+
+      await shortcut();
+      expect(model.tab, AppModel.performanceTab);
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('Settings'), findsOneWidget);
+      await shortcut();
+      expect(find.text('Settings'), findsNothing);
+      expect(model.tab, AppModel.performanceTab);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
 
   for (final width in [390.0, 1200.0]) {
     testWidgets(
@@ -189,6 +249,21 @@ void main() {
         await tap(find.text('Remember my view'));
         expect(model.preferences.rememberView, isFalse);
         if (Platform.isWindows) {
+          final shortcut = find.text('Use Ctrl+Alt+M system-wide');
+          final unavailable = find.textContaining('Ctrl+Alt+M is unavailable');
+          desktop.shortcutAvailable = false;
+          await tap(shortcut);
+          expect(unavailable, findsOneWidget);
+          expect(model.preferences.globalMonitorShortcut, isFalse);
+          desktop.shortcutAvailable = true;
+          await tap(shortcut);
+          expect(unavailable, findsNothing);
+          expect(model.preferences.globalMonitorShortcut, isTrue);
+          await tap(shortcut);
+          expect(desktop.shortcutChanges, [true, true, false]);
+          expect(model.preferences.globalMonitorShortcut, isFalse);
+          expect(desktop.tray, isFalse);
+          expect(desktop.startup, isFalse);
           await tap(find.text('Keep running in the system tray'));
           expect(desktop.tray, isTrue);
           expect(desktop.startup, isFalse);

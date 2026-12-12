@@ -14,6 +14,7 @@ String historyDuration(int minutes) =>
 class AppPreferences {
   bool tray = false;
   bool startWithWindows = false;
+  bool globalMonitorShortcut = false;
   bool autoUpdates = false;
   bool rememberView = true;
   int retentionMinutes = 1440;
@@ -35,6 +36,7 @@ class AppPreferences {
       if (json is! Map<String, dynamic>) return;
       tray = json['tray'] == true;
       startWithWindows = json['startWithWindows'] == true;
+      globalMonitorShortcut = json['globalMonitorShortcut'] == true;
       autoUpdates = json['autoUpdates'] == true;
       lastCheck = DateTime.tryParse(json['lastCheck'].toString());
       rememberView = json['rememberView'] != false;
@@ -77,6 +79,7 @@ class AppPreferences {
     final contents = jsonEncode({
       'tray': tray,
       'startWithWindows': startWithWindows,
+      'globalMonitorShortcut': globalMonitorShortcut,
       'autoUpdates': autoUpdates,
       'lastCheck': lastCheck?.toUtc().toIso8601String(),
       'retentionMinutes': retentionMinutes,

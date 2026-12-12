@@ -45,6 +45,7 @@ Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs c
 
 [Icons]
 Name: "{autoprograms}\SpaceMan"; Filename: "{app}\SpaceMan.exe"
+Name: "{autoprograms}\SpaceMan Performance"; Filename: "{app}\SpaceMan.exe"; Parameters: "--performance"
 Name: "{autodesktop}\SpaceMan"; Filename: "{app}\SpaceMan.exe"; Tasks: desktopicon
 
 [Run]
