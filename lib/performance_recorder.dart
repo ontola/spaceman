@@ -6,7 +6,6 @@ import 'package:flutter/widgets.dart';
 
 import 'process_history.dart';
 import 'src/rust/api/performance.dart';
-import 'src/rust/core/performance.dart';
 
 class PerformanceRecorder extends ChangeNotifier with WidgetsBindingObserver {
   PerformanceRecorder({
@@ -23,7 +22,6 @@ class PerformanceRecorder extends ChangeNotifier with WidgetsBindingObserver {
   final DateTime Function() now;
 
   final frames = <ProcessHistoryFrame>[];
-  final recent = <PerformanceSnapshot>[];
   bool failed = false;
   bool _started = false;
   bool _active = false;
@@ -35,6 +33,9 @@ class PerformanceRecorder extends ChangeNotifier with WidgetsBindingObserver {
   PerformanceMonitor? _idle;
   ProcessHistoryArchive? _archive;
   Future<void>? _restoring;
+
+  // Restored history may be visible before the first live sample arrives.
+  bool get isLoading => _active && _gap && !failed;
 
   void start() {
     if (_started || _disposed) return;
@@ -92,7 +93,6 @@ class PerformanceRecorder extends ChangeNotifier with WidgetsBindingObserver {
     _active = true;
     _gap = true;
     failed = false;
-    recent.clear();
     _runPoll(++_session);
   }
 
@@ -146,7 +146,6 @@ class PerformanceRecorder extends ChangeNotifier with WidgetsBindingObserver {
                   time.difference(frames.last.time) >
                       const Duration(seconds: 10)));
       _trim(time);
-      if (interrupted) recent.clear();
       _gap = false;
       final frame = ProcessHistoryFrame(
         time: time,
@@ -162,8 +161,6 @@ class PerformanceRecorder extends ChangeNotifier with WidgetsBindingObserver {
         sendBytesPerSecond: sample.sendBytesPerSecond,
       );
       frames.add(frame);
-      recent.add(sample);
-      if (recent.length > 30) recent.removeAt(0);
       notifyListeners();
       try {
         await _archive?.append(frame);

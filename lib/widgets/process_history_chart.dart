@@ -9,6 +9,7 @@ import '../format.dart';
 import '../process_history.dart';
 import '../src/rust/core/performance.dart';
 import 'core_heatmap.dart';
+import 'process_actions.dart';
 
 enum _Resource {
   cpu('CPU', 'Share of total CPU capacity'),
@@ -112,13 +113,14 @@ Map<String, double?> _systemReadings(ProcessHistoryFrame f, _Resource r) =>
       _Resource.memory => const {},
     };
 
-typedef _SeriesKey = ({String app, int pid, int started});
+typedef _SeriesKey = ({String app, int pid, int started, String? instance});
 
-_SeriesKey _systemSeries(String name) => (app: name, pid: -2, started: 0);
+_SeriesKey _systemSeries(String name) =>
+    (app: name, pid: -2, started: 0, instance: null);
 
 _SeriesKey _identity(ProcessResourceLoad p, bool groupApps) => groupApps
-    ? (app: p.appId, pid: -1, started: 0)
-    : (app: p.appId, pid: p.pid, started: p.startedAt);
+    ? (app: p.appId, pid: -1, started: 0, instance: null)
+    : (app: p.appId, pid: p.pid, started: p.startedAt, instance: p.instanceId);
 
 String _time(DateTime time) {
   final local = time.toLocal();
@@ -424,7 +426,9 @@ class _Chart {
     final byPid = a.pid.compareTo(b.pid);
     if (byPid != 0) return byPid;
     final byStart = a.started.compareTo(b.started);
-    return byStart != 0 ? byStart : a.app.compareTo(b.app);
+    if (byStart != 0) return byStart;
+    final byApp = a.app.compareTo(b.app);
+    return byApp != 0 ? byApp : (a.instance ?? '').compareTo(b.instance ?? '');
   }
 
   String label(int band) {
@@ -875,7 +879,38 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     _refresh();
   });
 
+  void _processMenu(_Chart chart, _SeriesKey key, int? index, Offset global) {
+    if (!mounted || chart.system || _chart.frames.isEmpty) return;
+    // Resolve only on click. An idle legend can include a process that has
+    // already exited. Never substitute a different instance with the same PID.
+    List<ProcessResourceLoad> members(ProcessHistoryFrame frame) => frame
+        .processes
+        .where((p) => _identity(p, chart.groupApps) == key)
+        .toList();
+    var processes = index == null
+        ? <ProcessResourceLoad>[]
+        : members(chart.frames[index]);
+    if (processes.isEmpty) {
+      for (final frame in chart.frames.reversed) {
+        processes = members(frame);
+        if (processes.isNotEmpty) break;
+      }
+    }
+    final resource = chart.resource;
+    processes.sort(
+      (a, b) => (resource.value(b) ?? -1).compareTo(resource.value(a) ?? -1),
+    );
+    showProcessMenu(
+      context,
+      global: global,
+      processes: processes,
+      latest: _chart.frames.last,
+      usage: (p) => resource.format(resource.value(p)),
+    );
+  }
+
   Future<void> _findProcess({int? otherAt}) async {
+    final chart = _chart;
     final index =
         otherAt ??
         (_cursor == null
@@ -895,6 +930,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       }
     }
     final picker = _ProcessPicker(
+      onMenu: (key, position) => _processMenu(chart, key, index, position),
       names: otherAt == null
           ? _chart.names
           : {for (final k in values.keys) k: _chart.names[k]!},
@@ -1463,7 +1499,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         ? (wide ? 220.0 : 180.0)
         : (wide ? 340.0 : 240.0);
     final textStyle = theme.textTheme.labelSmall;
-    void inspect(Offset p, Size size, {bool held = false}) {
+    void inspect(Offset p, Size size, {bool held = false, Offset? menuAt}) {
       final frac = (p.dx / size.width).clamp(0.0, 1.0);
       final t = _chart.ms(0) + (_chart.span * frac).round();
       final tolerance = _Chart.markerRadius * _chart.span / size.width;
@@ -1472,6 +1508,19 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
               (frac - .5).abs() * size.width > _Chart.markerRadius
           ? null
           : (p.dy / size.height).clamp(0.0, 1.0);
+      if (menuAt != null) {
+        final index = _chart.at(t, tolerance);
+        if (index == null || y == null) return;
+        final hit = _chart.bandAt(index, t, y, tolerance);
+        if (hit == null) return;
+        final key = _chart.bands[hit];
+        if (key == null) {
+          _findProcess(otherAt: index);
+        } else {
+          _processMenu(_chart, key, index, menuAt);
+        }
+        return;
+      }
       _inspect(t, y: y, toleranceMs: tolerance, held: held);
     }
 
@@ -1557,6 +1606,13 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                             },
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
+                              onSecondaryTapUp: _chart.system
+                                  ? null
+                                  : (details) => inspect(
+                                      details.localPosition,
+                                      size,
+                                      menuAt: details.globalPosition,
+                                    ),
                               onTapDown: widget.compact
                                   ? null
                                   : (details) {
@@ -1685,11 +1741,22 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       double? v, {
       bool active = false,
       bool line = false,
+      _SeriesKey? process,
       VoidCallback? onTap,
     }) {
       final style = theme.textTheme.bodySmall?.copyWith(
         fontWeight: active ? FontWeight.bold : null,
       );
+      final name = Tooltip(
+        message: process == null ? label : '$label · Click for actions',
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        ),
+      );
+      final chart = _chart;
       final content = Padding(
         padding: EdgeInsets.symmetric(vertical: compact ? 1 : 4),
         child: Row(
@@ -1697,15 +1764,33 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
             Container(width: 12, height: line ? 2 : 10, color: color),
             const SizedBox(width: 7),
             Expanded(
-              child: Tooltip(
-                message: label,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: style,
-                ),
-              ),
+              child: process == null
+                  ? name
+                  : Align(
+                      alignment: Alignment.centerLeft,
+                      child: Builder(
+                        key: ValueKey(process),
+                        builder: (context) {
+                          void open() => _processMenu(
+                            chart,
+                            process,
+                            index,
+                            _below(context),
+                          );
+                          return InkWell(
+                            onTap: open,
+                            onLongPress: open,
+                            onSecondaryTapUp: (details) => _processMenu(
+                              chart,
+                              process,
+                              index,
+                              details.globalPosition,
+                            ),
+                            child: name,
+                          );
+                        },
+                      ),
+                    ),
             ),
             const SizedBox(width: 5),
             Text(_resource.format(v), style: style),
@@ -1766,6 +1851,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
               _chart.label(b),
               index == null ? null : _chart.rows[index][b],
               active: b == band,
+              process: _chart.system ? null : _chart.bands[b],
               onTap: !compact && _chart.bands[b] == null && index != null
                   ? () => _findProcess(otherAt: index)
                   : null,
@@ -1854,8 +1940,14 @@ class _TimelinePainter extends CustomPainter {
       pin != old.pin;
 }
 
+Offset _below(BuildContext context) {
+  final box = context.findRenderObject()! as RenderBox;
+  return box.localToGlobal(Offset(0, box.size.height));
+}
+
 class _ProcessPicker extends StatefulWidget {
   const _ProcessPicker({
+    required this.onMenu,
     required this.names,
     required this.scores,
     required this.groupApps,
@@ -1864,6 +1956,7 @@ class _ProcessPicker extends StatefulWidget {
     required this.measured,
     required this.title,
   });
+  final void Function(_SeriesKey, Offset) onMenu;
   final Map<_SeriesKey, _Score>? scores;
   final Map<_SeriesKey, double> values;
   final _Resource resource;
@@ -1926,15 +2019,36 @@ class _ProcessPickerState extends State<_ProcessPicker> {
                       itemCount: matches.length,
                       itemBuilder: (_, i) {
                         final e = matches[i];
-                        return ListTile(
-                          title: Text(e.value),
-                          trailing: Text(
-                            widget.resource.format(widget.values[e.key]),
+                        return GestureDetector(
+                          onSecondaryTapUp: (details) =>
+                              widget.onMenu(e.key, details.globalPosition),
+                          child: ListTile(
+                            title: Text(
+                              e.value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  widget.resource.format(widget.values[e.key]),
+                                ),
+                                Builder(
+                                  builder: (context) => IconButton(
+                                    tooltip: 'Process actions',
+                                    icon: const Icon(Icons.more_vert),
+                                    onPressed: () =>
+                                        widget.onMenu(e.key, _below(context)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            subtitle: widget.groupApps
+                                ? null
+                                : Text('PID ${e.key.pid}'),
+                            onTap: () => Navigator.pop(context, e.key),
                           ),
-                          subtitle: widget.groupApps
-                              ? null
-                              : Text('PID ${e.key.pid}'),
-                          onTap: () => Navigator.pop(context, e.key),
                         );
                       },
                     ),

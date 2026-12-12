@@ -50,7 +50,7 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   ticked for you.
 - **Performance** records CPU, memory, GPU, disk and network activity while
   SpaceMan is running. It opens with compact graphs for each resource.
-  Click anywhere on a compact row to expand it. Click its heading to return
+  Click a compact graph or its heading to expand it. Click its heading to return
   to the compact graph. Choose **Processes**, **Applications** or **System**
   and a shared range of 1, 5 or 15 minutes.
   **By core** switches CPU to a heatmap with one row per logical CPU, numbered
@@ -62,9 +62,14 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   an expanded graph to hold a reading. Each legend ranks contributors
   over the selected period. Expand a graph to search for a contributor or
   open **Other processes** to see its contributors at the inspected time.
-  SpaceMan keeps recent samples in its local cache across restarts and shows
-  gaps when it was closed or the computer was asleep.
-- Performance highlights sustained high load. The **System** view shows the
+  Click a process name or right-click its color in a graph to show the file
+  in your file manager, copy its path or PID, or end the process. For an app
+  with several processes, choose one PID by its usage at the inspected time.
+  On Windows and Linux, **End process** asks for confirmation and checks
+  that the same process is still running. Unsaved work may be lost.
+  SpaceMan caches recent samples across restarts without executable paths.
+  Gaps show when SpaceMan was closed or the computer was asleep.
+  The **System** view shows the
   busiest logical CPU and per-device GPU and disk readings. The available
   counters depend on the OS, driver and permissions. Network interface totals
   remain visible when traffic cannot be attributed to individual processes.

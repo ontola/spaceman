@@ -1,0 +1,277 @@
+import 'dart:io' show pid;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:spaceman/process_history.dart';
+import 'package:spaceman/src/rust/core/performance.dart';
+import 'package:spaceman/src/rust/frb_generated.dart';
+import 'package:spaceman/widgets/process_history_chart.dart';
+
+class _MockApi extends Fake implements RustLibApi {
+  final ended = <(int, String)>[];
+  bool fail = false;
+
+  @override
+  Future<void> crateApiPerformanceEndProcess({
+    required int pid,
+    required String instanceId,
+  }) async {
+    ended.add((pid, instanceId));
+    if (fail) throw Exception('The process has exited.');
+  }
+}
+
+const _path = r'C:\Program Files\Editor\Editor.exe';
+ProcessResourceLoad _process(
+  int number, {
+  String? id = 'one',
+  String? path = _path,
+  double cpu = 32,
+}) => ProcessResourceLoad(
+  name: 'Editor.exe',
+  pid: number,
+  appId: 'editor',
+  startedAt: 10,
+  instanceId: id,
+  executablePath: path,
+  cpuPercent: cpu,
+);
+
+ProcessHistoryFrame _frame(
+  int second,
+  List<ProcessResourceLoad> processes, {
+  bool restored = false,
+}) => ProcessHistoryFrame(
+  time: DateTime(2026, 12, 12, 0, 0, second),
+  processes: processes,
+  restored: restored,
+);
+
+Future<void> _display(
+  WidgetTester tester,
+  List<ProcessHistoryFrame> frames, {
+  HistoryScope scope = HistoryScope.processes,
+  bool compact = true,
+  VoidCallback? onToggleSize,
+}) async {
+  tester.view.physicalSize = const Size(1120, 800);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: ProcessHistoryChart.panel(
+            frames: frames,
+            scope: scope,
+            metric: HistoryMetric.cpu,
+            compact: compact,
+            onToggleSize: onToggleSize,
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tap(
+  WidgetTester tester,
+  Finder finder, {
+  int buttons = kPrimaryMouseButton,
+}) async {
+  await tester.tap(finder, kind: PointerDeviceKind.mouse, buttons: buttons);
+  await tester.pumpAndSettle();
+}
+
+bool _enabled(WidgetTester tester, String label) => tester
+    .widget<PopupMenuItem>(
+      find.ancestor(
+        of: find.text(label),
+        matching: find.byWidgetPredicate((w) => w is PopupMenuItem),
+      ),
+    )
+    .enabled;
+
+void main() {
+  final api = _MockApi();
+  setUpAll(() => RustLib.initMock(api: api));
+  setUp(() {
+    api.ended.clear();
+    api.fail = false;
+  });
+  const end = 'End process…';
+  final plot = find.byKey(const ValueKey('process-history-plot'));
+
+  testWidgets(
+    'a compact process opens a menu and copies its exact path while the graph still expands',
+    (tester) async {
+      var expanded = false;
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = call.arguments['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await _display(tester, [
+        _frame(0, [_process(9021)]),
+      ], onToggleSize: () => expanded = true);
+      await _tap(tester, find.text('Editor.exe · 9021'));
+      expect(expanded, isFalse);
+      expect(find.text('Editor.exe · PID 9021'), findsOneWidget);
+      expect(find.text(_path), findsOneWidget);
+      expect(find.textContaining('Show in '), findsOneWidget);
+      await _tap(tester, find.text('Copy path'));
+      expect(copied, _path);
+      await _tap(tester, find.text('Editor.exe · 9021'));
+      await _tap(tester, find.text('Copy PID'));
+      expect(copied, '9021');
+      await _tap(tester, plot);
+      expect(expanded, isTrue);
+    },
+  );
+
+  testWidgets(
+    'a right click on a band targets the displayed instance and requires confirmation',
+    (tester) async {
+      await _display(tester, [
+        _frame(0, [_process(9021)]),
+        _frame(2, [_process(9021)]),
+      ], compact: false);
+      final rect = tester.getRect(plot);
+      await tester.tapAt(
+        rect.bottomCenter - const Offset(0, 12),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text(end));
+      expect(find.textContaining('Unsaved work'), findsOneWidget);
+      expect(api.ended, isEmpty);
+      await _tap(tester, find.text('Cancel'));
+      expect(api.ended, isEmpty);
+      await _tap(
+        tester,
+        find.text('Editor.exe · 9021'),
+        buttons: kSecondaryMouseButton,
+      );
+      await _tap(tester, find.text(end));
+      await _tap(tester, find.text('End process'));
+      expect(api.ended, [(9021, 'one')]);
+    },
+  );
+
+  testWidgets('new samples cannot retarget an open confirmation', (
+    tester,
+  ) async {
+    await _display(tester, [
+      _frame(0, [_process(9021)]),
+    ]);
+    await _tap(tester, find.text('Editor.exe · 9021'));
+    await _tap(tester, find.text(end));
+    await _display(tester, [
+      _frame(2, [_process(9021, id: 'two')]),
+    ]);
+    await _tap(tester, find.text('End process'));
+    // Native validation will reject this old ID if the process has exited.
+    expect(api.ended, [(9021, 'one')]);
+  });
+
+  testWidgets('archive-only, unknown and own processes cannot be ended', (
+    tester,
+  ) async {
+    for (final p in [
+      _process(9021, id: null, path: null),
+      _process(pid),
+      _process(9022, path: null),
+    ]) {
+      await _display(tester, [
+        _frame(0, [p], restored: p.pid == 9022),
+      ]);
+      await _tap(tester, find.text('Editor.exe · ${p.pid}').hitTestable());
+      expect(_enabled(tester, end), isFalse);
+      expect(_enabled(tester, 'Copy path'), p.executablePath != null);
+      expect(_enabled(tester, 'Copy PID'), isTrue);
+      await tester.tapAt(const Offset(2, 2));
+      await tester.pumpAndSettle();
+    }
+    expect(api.ended, isEmpty);
+  });
+
+  testWidgets(
+    'a recycled PID even in the same second cannot enable a historical target',
+    (tester) async {
+      await _display(tester, [
+        _frame(0, [
+          _process(9021, id: 'old', path: null, cpu: 88),
+        ], restored: true),
+        _frame(2, [_process(9021, id: 'new', cpu: 1)]),
+      ]);
+      final names = find.text('Editor.exe · 9021');
+      expect(names, findsNWidgets(2));
+      await _tap(tester, names.first);
+      expect(_enabled(tester, end), isFalse);
+      expect(_enabled(tester, 'Copy path'), isFalse);
+      expect(find.text('Historical sample only'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a held archive reading finds the file only for a matching live instance',
+    (tester) async {
+      await _display(tester, [
+        _frame(0, [_process(9021, path: null)], restored: true),
+        _frame(2, [_process(9021)]),
+      ], compact: false);
+      await tester.tapAt(tester.getRect(plot).centerLeft + const Offset(1, 0));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Editor.exe · 9021').hitTestable());
+      expect(find.text(_path), findsOneWidget);
+      expect(_enabled(tester, end), isTrue);
+    },
+  );
+
+  testWidgets(
+    'applications require selecting an individual process and report native failures',
+    (tester) async {
+      api.fail = true;
+      await _display(tester, [
+        _frame(0, [_process(9021, cpu: 2), _process(9022, id: 'two')]),
+      ], scope: HistoryScope.applications);
+      await _tap(tester, find.text('Editor.exe'));
+      expect(find.text(end), findsNothing);
+      expect(
+        tester.getTopLeft(find.text('PID 9022 · Editor.exe')).dy,
+        lessThan(tester.getTopLeft(find.text('PID 9021 · Editor.exe')).dy),
+      );
+      await _tap(tester, find.text('PID 9022 · Editor.exe'));
+      await _tap(tester, find.text(end));
+      await _tap(tester, find.text('End process'));
+      expect(api.ended, [(9022, 'two')]);
+      expect(find.textContaining('The process has exited.'), findsOneWidget);
+    },
+  );
+
+  testWidgets('the search list has actions for processes outside the top six', (
+    tester,
+  ) async {
+    await _display(tester, [
+      _frame(0, [
+        for (int i = 0; i < 9; i++)
+          _process(9021 + i, cpu: 10.0 - i, id: 'i$i'),
+      ]),
+    ], compact: false);
+    await _tap(tester, find.byTooltip('Find a process'));
+    await tester.enterText(find.byType(TextField), '9029');
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('Process actions'));
+    expect(find.text('Editor.exe · PID 9029'), findsOneWidget);
+  });
+}

@@ -21,6 +21,7 @@ class ProcessHistoryFrame {
     this.receiveBytesPerSecond,
     this.sendBytesPerSecond,
     this.gapBefore = false,
+    this.restored = false,
   });
 
   final DateTime time;
@@ -36,6 +37,9 @@ class ProcessHistoryFrame {
   final double? receiveBytesPerSecond;
   final double? sendBytesPerSecond;
   final bool gapBefore;
+
+  /// A cached snapshot cannot confirm that any of its processes are still live.
+  final bool restored;
 
   List<Object?> _encode() => [
     time.millisecondsSinceEpoch,
@@ -74,6 +78,8 @@ class ProcessHistoryFrame {
         p.receiveBytesPerSecond,
         p.sendBytesPerSecond,
         p.networkBytesPerSecond,
+        // Keep executable paths in memory only. appId is a hash.
+        if (p.instanceId != null) p.instanceId,
       ],
   ];
 
@@ -86,6 +92,7 @@ class ProcessHistoryFrame {
     return ProcessHistoryFrame(
       time: DateTime.fromMillisecondsSinceEpoch(row[0] as int),
       gapBefore: row[1] as bool,
+      restored: true,
       receiveBytesPerSecond: number(row[2]),
       sendBytesPerSecond: number(row[3]),
       cpuPercent: number(system?['cpu']),
@@ -123,6 +130,8 @@ class ProcessHistoryFrame {
             receiveBytesPerSecond: number(p[9]),
             sendBytesPerSecond: number(p[10]),
             networkBytesPerSecond: number(p[11]),
+            // Older samples have no instance ID. A PID can be reused.
+            instanceId: p.length > 12 ? p[12] as String? : null,
           ),
       ],
     );

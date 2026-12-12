@@ -12,6 +12,8 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod network;
+mod process_actions;
+pub(crate) use process_actions::end_process;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -36,16 +38,13 @@ pub struct DiskLoad {
     pub write_bytes_per_second: Option<f64>,
 }
 
-pub struct CpuProcessLoad {
-    pub pid: u32,
-    pub name: String,
-    /// Share of the whole machine, normalized across logical CPUs.
-    pub cpu_percent: f64,
-}
-
 pub struct ProcessResourceLoad {
     /// Executable or app bundle shared by this application's processes.
     pub app_id: String,
+    /// Full path of the executable, if available. Not the application grouping key.
+    pub executable_path: Option<String>,
+    /// Opaque creation identity for stopping exactly this process. Never infer it from a PID.
+    pub instance_id: Option<String>,
     pub name: String,
     pub pid: u32,
     pub started_at: i64,
@@ -64,7 +63,6 @@ pub struct ProcessResourceLoad {
 /// Each missing value denotes a counter still warming up or unavailable.
 pub struct PerformanceSnapshot {
     pub cpu_percent: Option<f64>,
-    pub top_cpu_processes: Vec<CpuProcessLoad>,
     pub processes: Vec<ProcessResourceLoad>,
     pub receive_bytes_per_second: Option<f64>,
     pub send_bytes_per_second: Option<f64>,
@@ -162,14 +160,12 @@ impl Sampler {
         };
         // PID order keeps the bridge payload and UI series deterministic.
         processes.sort_unstable_by_key(|p| p.pid);
-        let top_cpu_processes = top_cpu_processes(&processes);
         PerformanceSnapshot {
             cpu_percent,
             busiest_core_percent: core_percents
                 .as_ref()
                 .and_then(|cores| cores.iter().flatten().copied().reduce(f64::max)),
             core_percents,
-            top_cpu_processes,
             processes,
             receive_bytes_per_second: net.receive,
             send_bytes_per_second: net.send,
@@ -235,6 +231,12 @@ impl Sampler {
             let name = process.name().to_string_lossy().into_owned();
             loads.push(ProcessResourceLoad {
                 app_id: app_id(process.exe(), &name),
+                executable_path: process
+                    .exe()
+                    .filter(|p| p.is_absolute())
+                    .and_then(Path::to_str)
+                    .map(str::to_owned),
+                instance_id: process_actions::instance_id(pid, &current),
                 name,
                 pid,
                 started_at: current.started_at,
@@ -251,26 +253,6 @@ impl Sampler {
         }
         loads
     }
-}
-
-fn top_cpu_processes(processes: &[ProcessResourceLoad]) -> Vec<CpuProcessLoad> {
-    let mut active: Vec<_> = processes
-        .iter()
-        .filter_map(|p| {
-            let busy = p.cpu_percent?;
-            (busy > 0.0).then_some((p, busy))
-        })
-        .collect();
-    active.sort_unstable_by(|(a, x), (b, y)| y.total_cmp(x).then(a.pid.cmp(&b.pid)));
-    active
-        .into_iter()
-        .take(5)
-        .map(|(p, cpu_percent)| CpuProcessLoad {
-            pid: p.pid,
-            name: p.name.clone(),
-            cpu_percent,
-        })
-        .collect()
 }
 
 fn app_id(executable: Option<&Path>, name: &str) -> String {
@@ -297,6 +279,8 @@ fn app_id(executable: Option<&Path>, name: &str) -> String {
 struct ProcessCounters {
     // Native creation stamp where available, including subsecond precision.
     birth: u64,
+    #[cfg(windows)]
+    session_id: u32,
     started_at: i64,
     cpu_ms: Option<u64>,
     memory: Option<u64>,
@@ -375,6 +359,8 @@ mod tests {
     fn rates_require_consecutive_counters_from_the_same_process() {
         let counters = |birth| ProcessCounters {
             birth,
+            #[cfg(windows)]
+            session_id: 1,
             started_at: 0,
             cpu_ms: Some(11),
             memory: None,
@@ -408,7 +394,7 @@ mod tests {
         let first = sampler.sample();
         assert_eq!(first.core_percents, None);
         assert_eq!(first.cpu_percent, None);
-        assert!(first.top_cpu_processes.is_empty());
+        assert!(first.processes.iter().all(|p| p.cpu_percent.is_none()));
         assert_eq!(first.busiest_core_percent, None);
         assert!(first
             .memory_percent

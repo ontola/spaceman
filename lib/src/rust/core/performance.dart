@@ -7,32 +7,6 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-class CpuProcessLoad {
-  final int pid;
-  final String name;
-
-  /// Share of the whole machine, normalized across logical CPUs.
-  final double cpuPercent;
-
-  const CpuProcessLoad({
-    required this.pid,
-    required this.name,
-    required this.cpuPercent,
-  });
-
-  @override
-  int get hashCode => pid.hashCode ^ name.hashCode ^ cpuPercent.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is CpuProcessLoad &&
-          runtimeType == other.runtimeType &&
-          pid == other.pid &&
-          name == other.name &&
-          cpuPercent == other.cpuPercent;
-}
-
 class DiskLoad {
   final String name;
   final double? busyPercent;
@@ -85,7 +59,6 @@ class GpuLoad {
 /// Each missing value denotes a counter still warming up or unavailable.
 class PerformanceSnapshot {
   final double? cpuPercent;
-  final List<CpuProcessLoad> topCpuProcesses;
   final List<ProcessResourceLoad> processes;
   final double? receiveBytesPerSecond;
   final double? sendBytesPerSecond;
@@ -101,7 +74,6 @@ class PerformanceSnapshot {
 
   const PerformanceSnapshot({
     this.cpuPercent,
-    required this.topCpuProcesses,
     required this.processes,
     this.receiveBytesPerSecond,
     this.sendBytesPerSecond,
@@ -115,7 +87,6 @@ class PerformanceSnapshot {
   @override
   int get hashCode =>
       cpuPercent.hashCode ^
-      topCpuProcesses.hashCode ^
       processes.hashCode ^
       receiveBytesPerSecond.hashCode ^
       sendBytesPerSecond.hashCode ^
@@ -131,7 +102,6 @@ class PerformanceSnapshot {
       other is PerformanceSnapshot &&
           runtimeType == other.runtimeType &&
           cpuPercent == other.cpuPercent &&
-          topCpuProcesses == other.topCpuProcesses &&
           processes == other.processes &&
           receiveBytesPerSecond == other.receiveBytesPerSecond &&
           sendBytesPerSecond == other.sendBytesPerSecond &&
@@ -145,6 +115,12 @@ class PerformanceSnapshot {
 class ProcessResourceLoad {
   /// Executable or app bundle shared by this application's processes.
   final String appId;
+
+  /// Full path of the executable, if available. Not the application grouping key.
+  final String? executablePath;
+
+  /// Opaque creation identity for stopping exactly this process. Never infer it from a PID.
+  final String? instanceId;
   final String name;
   final int pid;
   final PlatformInt64 startedAt;
@@ -163,6 +139,8 @@ class ProcessResourceLoad {
 
   const ProcessResourceLoad({
     required this.appId,
+    this.executablePath,
+    this.instanceId,
     required this.name,
     required this.pid,
     required this.startedAt,
@@ -179,6 +157,8 @@ class ProcessResourceLoad {
   @override
   int get hashCode =>
       appId.hashCode ^
+      executablePath.hashCode ^
+      instanceId.hashCode ^
       name.hashCode ^
       pid.hashCode ^
       startedAt.hashCode ^
@@ -197,6 +177,8 @@ class ProcessResourceLoad {
       other is ProcessResourceLoad &&
           runtimeType == other.runtimeType &&
           appId == other.appId &&
+          executablePath == other.executablePath &&
+          instanceId == other.instanceId &&
           name == other.name &&
           pid == other.pid &&
           startedAt == other.startedAt &&

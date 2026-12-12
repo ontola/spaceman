@@ -16,3 +16,8 @@ impl PerformanceMonitor {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).sample()
     }
 }
+
+/// Stop only the selected process instance, even if its PID has been reused.
+pub fn end_process(pid: u32, instance_id: String) -> anyhow::Result<()> {
+    crate::core::performance::end_process(pid, &instance_id)
+}

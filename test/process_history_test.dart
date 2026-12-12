@@ -58,6 +58,7 @@ void main() {
       await unrelated.writeAsString('keep');
       await archive.append(old);
       await archive.append(recent);
+      expect(recent.restored, isFalse);
       final file = directory.listSync().whereType<File>().singleWhere(
         (f) => f.path.endsWith('.bin'),
       );
@@ -67,6 +68,7 @@ void main() {
       expect(restored, hasLength(1));
       expect(restored.single.processes.single, process);
       expect(restored.single.time, now);
+      expect(restored.single.restored, isTrue);
       expect(restored.single.cpuPercent, 0);
       expect(restored.single.busiestCorePercent, 41.5);
       expect(restored.single.corePercents, recent.corePercents);
@@ -79,6 +81,46 @@ void main() {
       expect(await unrelated.exists(), isTrue);
     },
   );
+
+  test('archives instance IDs without writing executable paths', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'spaceman_history_privacy_test',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final now = DateTime(2026, 12, 11, 12);
+    const processes = [
+      ProcessResourceLoad(
+        appId: 'exe-abc',
+        name: 'Editor',
+        pid: 40,
+        startedAt: 123,
+        instanceId: '134050499999999997',
+        executablePath: '/private-folder/Editor',
+      ),
+      ProcessResourceLoad(
+        appId: 'exe-abc',
+        name: 'Editor',
+        pid: 41,
+        startedAt: 123,
+        executablePath: '/private-folder/Editor',
+      ),
+    ];
+    await ProcessHistoryArchive(directory)
+        .append(ProcessHistoryFrame(time: now, processes: processes));
+
+    final file = directory.listSync().whereType<File>().single;
+    final packet = await file.readAsBytes();
+    final json = utf8.decode(gzip.decode(Uint8List.sublistView(packet, 4)));
+    expect(json, isNot(contains('private-folder')));
+
+    final frames = await ProcessHistoryArchive(directory).restore(now);
+    final restored = frames.single.processes;
+    expect(restored.map((p) => p.instanceId), [
+      processes.first.instanceId,
+      null,
+    ]);
+    expect(restored.map((p) => p.executablePath), everyElement(isNull));
+  });
 
   test('restores legacy v1 frames alongside current frames', () async {
     final directory = await Directory.systemTemp.createTemp(
@@ -105,6 +147,7 @@ void main() {
         null,
         null,
         {'cpu': 35, 'core': 80},
+        [45, 124, 'exe-abc', 'Editor', 5, 64, 0, 0, null, null, null, null],
       ],
     ]) {
       final bytes = gzip.encode(utf8.encode(jsonEncode(row)));
@@ -125,11 +168,17 @@ void main() {
     expect(process.appId, 'legacy');
     expect(process.cpuPercent, 15);
     expect(process.networkBytesPerSecond, 12);
+    expect(frames[2].processes.single.name, 'Editor');
+    for (final p in frames.expand((frame) => frame.processes)) {
+      expect(p.executablePath, isNull);
+      expect(p.instanceId, isNull);
+    }
     expect(frames[1].receiveBytesPerSecond, 10);
     expect(frames[1].sendBytesPerSecond, 5);
     expect(frames.map((f) => f.cpuPercent), [null, null, 35, null]);
     expect(frames.map((f) => f.busiestCorePercent), [null, null, 80, null]);
     for (final frame in frames) {
+      expect(frame.restored, isTrue);
       expect(frame.corePercents, isEmpty);
       expect(frame.memoryPercent, isNull);
       expect(frame.gpus, isEmpty);

@@ -95,6 +95,7 @@ fn parse(mut data: &[u8]) -> HashMap<u32, ProcessCounters> {
             pid,
             ProcessCounters {
                 birth,
+                session_id: u32_at(row, offset_of!(Record, SessionId)).unwrap_or_default(),
                 started_at: (birth / 10_000_000).saturating_sub(11_644_473_600) as i64,
                 cpu_ms,
                 memory: u64_at(row, offset_of!(Record, WorkingSetPrivateSize)),

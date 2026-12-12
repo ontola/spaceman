@@ -40,9 +40,6 @@ PerformanceSnapshot _snapshot({
   receiveBytesPerSecond: 10000,
   sendBytesPerSecond: 2500,
   processes: const [],
-  topCpuProcesses: const [
-    CpuProcessLoad(name: 'Compiler', pid: 321, cpuPercent: 18.3),
-  ],
   gpus: gpu == null ? [] : [GpuLoad(name: 'Display adapter', busyPercent: gpu)],
   disks: [
     DiskLoad(
@@ -105,40 +102,38 @@ Future<void> _select(WidgetTester tester, String key, String value) async {
 
 void main() {
   testWidgets(
-    'distinguishes sustained device load from a spike or a fast transfer',
+    'starts with the history controls even during sustained high load',
     (tester) async {
-      var sample = _snapshot(cpu: 99, gpu: 95);
+      var sample = _snapshot(cpu: 15);
       final monitor = _Monitor(() async => sample);
       await _show(tester, () async => monitor);
       final screen = tester.widget<PerformanceScreen>(
         find.byType(PerformanceScreen),
       );
       expect(screen.recorder.frames.last.corePercents, [0, null, null]);
-      expect(find.text('Checking for sustained load'), findsOneWidget);
-      sample = _snapshot(cpu: 15, gpu: 95);
-      await _tick(tester);
-      await _tick(tester);
-      expect(find.text('Possible bottleneck'), findsOneWidget);
-      expect(
-        find.textContaining('Display adapter reached at least 90%'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('Overall CPU use was'), findsNothing);
+      expect(find.text('Checking for sustained load'), findsNothing);
       expect(find.text('No readings', skipOffstage: false), findsWidgets);
-      sample = _snapshot(cpu: 10, core: 99, busy: 96);
+      await _select(tester, 'history-grouping', 'System');
+      final title = find.text('Performance');
+      final titleTop = tester.getTopLeft(title).dy;
+      expect(titleTop, lessThan(24));
+      sample = _snapshot(cpu: 98, core: 99, gpu: 95, busy: 96);
       await _tick(tester);
-      expect(find.text('No sustained high load detected'), findsOneWidget);
       await _tick(tester);
       await _tick(tester);
-      expect(find.text('Possible bottlenecks'), findsOneWidget);
-      expect(
-        find.textContaining('A CPU core was at least 95%'),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining('SSD was active at least 90%'),
-        findsOneWidget,
-      );
+      expect(tester.getTopLeft(title).dy, titleTop);
+      expect(find.textContaining('Possible bottleneck'), findsNothing);
+      expect(screen.recorder.frames.last.corePercents, [0, null, 99]);
+      for (final (metric, value) in [
+        (HistoryMetric.cpu, '98%'),
+        (HistoryMetric.gpu, '95%'),
+        (HistoryMetric.diskActive, '96%'),
+      ]) {
+        expect(
+          find.descendant(of: _panel(metric), matching: find.text(value)),
+          findsWidgets,
+        );
+      }
       expect(find.text('Top CPU processes', skipOffstage: false), findsNothing);
       expect(
         find.text('Recent utilization', skipOffstage: false),
@@ -181,7 +176,6 @@ void main() {
           ),
         );
       }
-      recorder.recent.add(_snapshot(cpu: 23, core: 20));
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(body: PerformanceScreen(recorder: recorder)),
@@ -255,9 +249,9 @@ void main() {
       await tester.tap(find.text('Live').hitTestable());
       await tester.pumpAndSettle();
 
-      // The compact legend is part of the row and can open a second graph.
-      await tester.tap(
-        find.descendant(of: memory, matching: find.text('Editor · 3')),
+      // Empty space in a compact row can open a second graph.
+      await tester.tapAt(
+        tester.getRect(memory).centerLeft + const Offset(3, 0),
       );
       await tester.pumpAndSettle();
       expect(tester.getSize(memory).height, greaterThan(200));
@@ -293,7 +287,6 @@ void main() {
     addTearDown(tester.view.reset);
     final recorder = PerformanceRecorder(openArchive: null);
     addTearDown(recorder.dispose);
-    recorder.recent.add(_snapshot(cpu: 40, core: 84));
     recorder.frames.add(
       ProcessHistoryFrame(
         time: DateTime(2026),
@@ -363,7 +356,6 @@ void main() {
           ],
         ),
     ]);
-    recorder.recent.add(_snapshot(cpu: 20, core: 60, gpu: 15, busy: 20));
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(body: PerformanceScreen(recorder: recorder)),
@@ -505,6 +497,7 @@ void main() {
       await _show(tester, () async => ++opened == 1 ? first : second);
       await _tick(tester);
       expect(first.calls, 1);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       pending.complete(_snapshot(cpu: 95));
@@ -517,7 +510,9 @@ void main() {
       await tester.pump();
       expect(opened, 2);
       expect(second.calls, 1);
-      expect(find.text('Checking for sustained load'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.byKey(const ValueKey('history-grouping')), findsOneWidget);
+      expect(_panel(HistoryMetric.cpu), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       await _tick(tester);
@@ -555,7 +550,7 @@ void main() {
     expect(recorder.frames, hasLength(3));
     expect(recorder.frames.last.gapBefore, isTrue);
     expect(next.calls, 1);
-    expect(recorder.recent, hasLength(1));
+    expect(recorder.isLoading, isFalse);
     recorder.dispose();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   });
@@ -568,7 +563,6 @@ void main() {
         cpuPercent: null,
         busiestCorePercent: null,
         memoryPercent: null,
-        topCpuProcesses: [],
         processes: [],
         gpus: [],
         disks: [],
@@ -583,7 +577,15 @@ void main() {
     await tester.pump();
     await _tick(tester);
     await _tick(tester);
-    expect(find.text('Utilization unavailable'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.text('Utilization unavailable'), findsNothing);
+    expect(
+      find.descendant(
+        of: _panel(HistoryMetric.cpu),
+        matching: find.text('No readings'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('0%'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });

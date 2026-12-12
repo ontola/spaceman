@@ -11,6 +11,13 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 Future<PerformanceMonitor> createPerformanceMonitor() =>
     RustLib.instance.api.crateApiPerformanceCreatePerformanceMonitor();
 
+/// Stop only the selected process instance, even if its PID has been reused.
+Future<void> endProcess({required int pid, required String instanceId}) =>
+    RustLib.instance.api.crateApiPerformanceEndProcess(
+      pid: pid,
+      instanceId: instanceId,
+    );
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PerformanceMonitor>>
 abstract class PerformanceMonitor implements RustOpaqueInterface {
   Future<PerformanceSnapshot> sample();

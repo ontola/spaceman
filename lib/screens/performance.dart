@@ -4,9 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import '../performance_recorder.dart';
 import '../process_history.dart';
 import '../widgets/process_history_chart.dart';
-import '../src/rust/core/performance.dart';
-
-const _sustainedSamples = 3;
 
 class PerformanceScreen extends StatefulWidget {
   const PerformanceScreen({super.key, required this.recorder});
@@ -40,15 +37,6 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
 
   Widget _content(BuildContext context) {
     final recorder = widget.recorder;
-    final recent = recorder.recent;
-    final history = recent
-        .skip(
-          recent.length > _sustainedSamples
-              ? recent.length - _sustainedSamples
-              : 0,
-        )
-        .map(_percentages)
-        .toList();
     final theme = Theme.of(context);
     final frames = recorder.frames;
     final cutoff = frames.lastOrNull?.time.subtract(
@@ -62,34 +50,33 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
           ];
     return CustomScrollView(
       slivers: [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (window.isEmpty)
-                  Text('Performance', style: theme.textTheme.headlineSmall),
-                if (recorder.failed) ...[
-                  const Text('Couldn’t read system performance.'),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: recorder.retry,
-                      child: const Text('Retry'),
+        if (window.isEmpty || recorder.failed || recorder.isLoading)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (window.isEmpty)
+                    Text('Performance', style: theme.textTheme.headlineSmall),
+                  if (recorder.failed) ...[
+                    const Text('Couldn’t read system performance.'),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: recorder.retry,
+                        child: const Text('Retry'),
+                      ),
                     ),
-                  ),
-                ] else if (recent.isEmpty) ...[
-                  const LinearProgressIndicator(),
-                  const SizedBox(height: 8),
-                  const Text('Reading system counters…'),
-                ] else ...[
-                  _LoadSummary(history: history),
+                  ] else if (recorder.isLoading) ...[
+                    const LinearProgressIndicator(),
+                    const SizedBox(height: 8),
+                    const Text('Reading system counters…'),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
-        ),
         if (window.isNotEmpty) ...[
           PinnedHeaderSliver(
             child: ColoredBox(
@@ -257,107 +244,5 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
         );
       },
     );
-  }
-}
-
-enum _Resource {
-  cpu(90),
-  core(95),
-  memory(90),
-  gpu(90),
-  disk(90);
-
-  const _Resource(this.threshold);
-  final int threshold;
-}
-
-typedef _Metric = ({_Resource kind, String device});
-
-Map<_Metric, double?> _percentages(PerformanceSnapshot sample) => {
-  (kind: _Resource.cpu, device: ''): sample.cpuPercent,
-  (kind: _Resource.core, device: ''): sample.busiestCorePercent,
-  (kind: _Resource.memory, device: ''): sample.memoryPercent,
-  if (sample.gpus.isEmpty) (kind: _Resource.gpu, device: ''): null,
-  for (final gpu in sample.gpus)
-    (kind: _Resource.gpu, device: gpu.name): gpu.busyPercent,
-  if (sample.disks.isEmpty) (kind: _Resource.disk, device: ''): null,
-  for (final disk in sample.disks)
-    (kind: _Resource.disk, device: disk.name): disk.busyPercent,
-};
-
-class _LoadSummary extends StatelessWidget {
-  const _LoadSummary({required this.history});
-  final List<Map<_Metric, double?>> history;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final saturated = <_Metric>[];
-    if (history.length >= _sustainedSamples) {
-      final recent = history.skip(history.length - _sustainedSamples);
-      for (final metric in history.last.keys) {
-        if (recent.every((s) => (s[metric] ?? -1) >= metric.kind.threshold)) {
-          saturated.add(metric);
-        }
-      }
-    }
-    // A fully loaded CPU already accounts for its busiest core.
-    if (saturated.any((m) => m.kind == _Resource.cpu)) {
-      saturated.removeWhere((m) => m.kind == _Resource.core);
-    }
-    final String heading;
-    final String detail;
-    if (saturated.isNotEmpty) {
-      heading = saturated.length == 1
-          ? 'Possible bottleneck'
-          : 'Possible bottlenecks';
-      detail = saturated.map(_explain).join('\n');
-    } else if (history.length < _sustainedSamples) {
-      heading = 'Checking for sustained load';
-      detail = 'Collecting three consecutive readings.';
-    } else if (history.last.values.every((v) => v == null)) {
-      heading = 'Utilization unavailable';
-      detail = 'The latest reading contains no utilization measurements.';
-    } else {
-      heading = 'No sustained high load detected';
-      detail = '';
-    }
-    final colors = theme.colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: saturated.isEmpty
-            ? colors.surfaceContainerHigh
-            : colors.tertiaryContainer,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        child: Wrap(
-          spacing: 12,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(heading, style: theme.textTheme.labelLarge),
-            if (detail.isNotEmpty)
-              Text(detail, style: theme.textTheme.bodySmall),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _explain(_Metric metric) {
-    final threshold = metric.kind.threshold;
-    return switch (metric.kind) {
-      _Resource.cpu =>
-        'Overall CPU use was at least $threshold% for three readings.',
-      _Resource.core =>
-        'A CPU core was at least $threshold% busy in each of the last three readings. Work limited to one core may be waiting.',
-      _Resource.memory =>
-        'Physical memory was at least $threshold% used for three readings, leaving little memory available.',
-      _Resource.gpu =>
-        '${metric.device} reached at least $threshold% GPU utilization for three readings.',
-      _Resource.disk =>
-        '${metric.device} was active at least $threshold% of the time for three readings.',
-    };
   }
 }

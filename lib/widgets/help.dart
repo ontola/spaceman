@@ -76,6 +76,12 @@ class _HelpDialog extends StatelessWidget {
                 'Hover to compare readings across graphs. Click an expanded '
                 'graph to hold the reading while scrolling.',
               ),
+              para(
+                'Click a process name or right-click its color in a graph '
+                'to see file and clipboard actions. '
+                'On Windows and Linux, End process asks for confirmation. '
+                'Unsaved work may be lost.',
+              ),
               heading('Removing'),
               para(
                 hasTrash

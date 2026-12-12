@@ -80,9 +80,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NodeView dco_decode_box_autoadd_node_view(dynamic raw);
 
   @protected
-  CpuProcessLoad dco_decode_cpu_process_load(dynamic raw);
-
-  @protected
   DeleteProgress dco_decode_delete_progress(dynamic raw);
 
   @protected
@@ -114,9 +111,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
-
-  @protected
-  List<CpuProcessLoad> dco_decode_list_cpu_process_load(dynamic raw);
 
   @protected
   List<DiskLoad> dco_decode_list_disk_load(dynamic raw);
@@ -254,9 +248,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NodeView sse_decode_box_autoadd_node_view(SseDeserializer deserializer);
 
   @protected
-  CpuProcessLoad sse_decode_cpu_process_load(SseDeserializer deserializer);
-
-  @protected
   DeleteProgress sse_decode_delete_progress(SseDeserializer deserializer);
 
   @protected
@@ -288,11 +279,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
-
-  @protected
-  List<CpuProcessLoad> sse_decode_list_cpu_process_load(
-    SseDeserializer deserializer,
-  );
 
   @protected
   List<DiskLoad> sse_decode_list_disk_load(SseDeserializer deserializer);
@@ -468,12 +454,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_cpu_process_load(
-    CpuProcessLoad self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_delete_progress(
     DeleteProgress self,
     SseSerializer serializer,
@@ -508,12 +488,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_cpu_process_load(
-    List<CpuProcessLoad> self,
-    SseSerializer serializer,
-  );
 
   @protected
   void sse_encode_list_disk_load(List<DiskLoad> self, SseSerializer serializer);

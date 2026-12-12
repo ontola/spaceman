@@ -71,7 +71,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1702023300;
+  int get rustContentHash => -1749235851;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -113,6 +113,11 @@ abstract class RustLibApi extends BaseApi {
   });
 
   DiskSpace? crateApiSpacemanDiskSpace({required String path});
+
+  Future<void> crateApiPerformanceEndProcess({
+    required int pid,
+    required String instanceId,
+  });
 
   bool crateApiSpacemanHasFullDiskAccess();
 
@@ -447,12 +452,47 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "disk_space", argNames: ["path"]);
 
   @override
+  Future<void> crateApiPerformanceEndProcess({
+    required int pid,
+    required String instanceId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(pid, serializer);
+          sse_encode_String(instanceId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 11,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiPerformanceEndProcessConstMeta,
+        argValues: [pid, instanceId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPerformanceEndProcessConstMeta =>
+      const TaskConstMeta(
+        debugName: "end_process",
+        argNames: ["pid", "instanceId"],
+      );
+
+  @override
   bool crateApiSpacemanHasFullDiskAccess() {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
@@ -474,7 +514,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_String,
@@ -499,7 +539,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 14,
             port: port_,
           );
         },
@@ -529,7 +569,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 15,
             port: port_,
           );
         },
@@ -554,7 +594,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(path, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_box_autoadd_node_view,
@@ -577,7 +617,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(path, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -599,7 +639,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_String,
@@ -621,7 +661,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_box_autoadd_node_view,
@@ -656,7 +696,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 19,
+              funcId: 20,
               port: port_,
             );
           },
@@ -684,7 +724,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_box_autoadd_i_64,
@@ -709,7 +749,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 22,
             port: port_,
           );
         },
@@ -734,7 +774,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(path, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 22)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 23)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -756,7 +796,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 23)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 24)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_String,
@@ -872,19 +912,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  CpuProcessLoad dco_decode_cpu_process_load(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
-    return CpuProcessLoad(
-      pid: dco_decode_u_32(arr[0]),
-      name: dco_decode_String(arr[1]),
-      cpuPercent: dco_decode_f_64(arr[2]),
-    );
-  }
-
-  @protected
   DeleteProgress dco_decode_delete_progress(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -992,12 +1019,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<String> dco_decode_list_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_String).toList();
-  }
-
-  @protected
-  List<CpuProcessLoad> dco_decode_list_cpu_process_load(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_cpu_process_load).toList();
   }
 
   @protected
@@ -1116,19 +1137,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PerformanceSnapshot dco_decode_performance_snapshot(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 10)
-      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return PerformanceSnapshot(
       cpuPercent: dco_decode_opt_box_autoadd_f_64(arr[0]),
-      topCpuProcesses: dco_decode_list_cpu_process_load(arr[1]),
-      processes: dco_decode_list_process_resource_load(arr[2]),
-      receiveBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[3]),
-      sendBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[4]),
-      busiestCorePercent: dco_decode_opt_box_autoadd_f_64(arr[5]),
-      corePercents: dco_decode_opt_list_opt_box_autoadd_f_64(arr[6]),
-      memoryPercent: dco_decode_opt_box_autoadd_f_64(arr[7]),
-      gpus: dco_decode_list_gpu_load(arr[8]),
-      disks: dco_decode_list_disk_load(arr[9]),
+      processes: dco_decode_list_process_resource_load(arr[1]),
+      receiveBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[2]),
+      sendBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[3]),
+      busiestCorePercent: dco_decode_opt_box_autoadd_f_64(arr[4]),
+      corePercents: dco_decode_opt_list_opt_box_autoadd_f_64(arr[5]),
+      memoryPercent: dco_decode_opt_box_autoadd_f_64(arr[6]),
+      gpus: dco_decode_list_gpu_load(arr[7]),
+      disks: dco_decode_list_disk_load(arr[8]),
     );
   }
 
@@ -1136,21 +1156,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ProcessResourceLoad dco_decode_process_resource_load(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 12)
-      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    if (arr.length != 14)
+      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
     return ProcessResourceLoad(
       appId: dco_decode_String(arr[0]),
-      name: dco_decode_String(arr[1]),
-      pid: dco_decode_u_32(arr[2]),
-      startedAt: dco_decode_i_64(arr[3]),
-      cpuPercent: dco_decode_opt_box_autoadd_f_64(arr[4]),
-      memoryBytes: dco_decode_opt_box_autoadd_f_64(arr[5]),
-      readBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[6]),
-      writeBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[7]),
-      gpuPercent: dco_decode_opt_box_autoadd_f_64(arr[8]),
-      networkBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[9]),
-      receiveBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[10]),
-      sendBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[11]),
+      executablePath: dco_decode_opt_String(arr[1]),
+      instanceId: dco_decode_opt_String(arr[2]),
+      name: dco_decode_String(arr[3]),
+      pid: dco_decode_u_32(arr[4]),
+      startedAt: dco_decode_i_64(arr[5]),
+      cpuPercent: dco_decode_opt_box_autoadd_f_64(arr[6]),
+      memoryBytes: dco_decode_opt_box_autoadd_f_64(arr[7]),
+      readBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[8]),
+      writeBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[9]),
+      gpuPercent: dco_decode_opt_box_autoadd_f_64(arr[10]),
+      networkBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[11]),
+      receiveBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[12]),
+      sendBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[13]),
     );
   }
 
@@ -1336,19 +1358,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  CpuProcessLoad sse_decode_cpu_process_load(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_pid = sse_decode_u_32(deserializer);
-    var var_name = sse_decode_String(deserializer);
-    var var_cpuPercent = sse_decode_f_64(deserializer);
-    return CpuProcessLoad(
-      pid: var_pid,
-      name: var_name,
-      cpuPercent: var_cpuPercent,
-    );
-  }
-
-  @protected
   DeleteProgress sse_decode_delete_progress(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_done = sse_decode_i_64(deserializer);
@@ -1454,20 +1463,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <String>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_String(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
-  List<CpuProcessLoad> sse_decode_list_cpu_process_load(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <CpuProcessLoad>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_cpu_process_load(deserializer));
     }
     return ans_;
   }
@@ -1687,7 +1682,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_cpuPercent = sse_decode_opt_box_autoadd_f_64(deserializer);
-    var var_topCpuProcesses = sse_decode_list_cpu_process_load(deserializer);
     var var_processes = sse_decode_list_process_resource_load(deserializer);
     var var_receiveBytesPerSecond = sse_decode_opt_box_autoadd_f_64(
       deserializer,
@@ -1702,7 +1696,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_disks = sse_decode_list_disk_load(deserializer);
     return PerformanceSnapshot(
       cpuPercent: var_cpuPercent,
-      topCpuProcesses: var_topCpuProcesses,
       processes: var_processes,
       receiveBytesPerSecond: var_receiveBytesPerSecond,
       sendBytesPerSecond: var_sendBytesPerSecond,
@@ -1720,6 +1713,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_appId = sse_decode_String(deserializer);
+    var var_executablePath = sse_decode_opt_String(deserializer);
+    var var_instanceId = sse_decode_opt_String(deserializer);
     var var_name = sse_decode_String(deserializer);
     var var_pid = sse_decode_u_32(deserializer);
     var var_startedAt = sse_decode_i_64(deserializer);
@@ -1737,6 +1732,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_sendBytesPerSecond = sse_decode_opt_box_autoadd_f_64(deserializer);
     return ProcessResourceLoad(
       appId: var_appId,
+      executablePath: var_executablePath,
+      instanceId: var_instanceId,
       name: var_name,
       pid: var_pid,
       startedAt: var_startedAt,
@@ -1978,17 +1975,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_cpu_process_load(
-    CpuProcessLoad self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_u_32(self.pid, serializer);
-    sse_encode_String(self.name, serializer);
-    sse_encode_f_64(self.cpuPercent, serializer);
-  }
-
-  @protected
   void sse_encode_delete_progress(
     DeleteProgress self,
     SseSerializer serializer,
@@ -2071,18 +2057,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_String(item, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_list_cpu_process_load(
-    List<CpuProcessLoad> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_cpu_process_load(item, serializer);
     }
   }
 
@@ -2284,7 +2258,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_opt_box_autoadd_f_64(self.cpuPercent, serializer);
-    sse_encode_list_cpu_process_load(self.topCpuProcesses, serializer);
     sse_encode_list_process_resource_load(self.processes, serializer);
     sse_encode_opt_box_autoadd_f_64(self.receiveBytesPerSecond, serializer);
     sse_encode_opt_box_autoadd_f_64(self.sendBytesPerSecond, serializer);
@@ -2302,6 +2275,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.appId, serializer);
+    sse_encode_opt_String(self.executablePath, serializer);
+    sse_encode_opt_String(self.instanceId, serializer);
     sse_encode_String(self.name, serializer);
     sse_encode_u_32(self.pid, serializer);
     sse_encode_i_64(self.startedAt, serializer);
