@@ -21,11 +21,31 @@ use crate::frb_generated::StreamSink;
 #[flutter_rust_bridge::frb(ignore)]
 #[derive(Default)]
 struct State {
+    // A new request can cancel the scanner even while a cache save holds
+    // a read lock. Publishing a result always requires the state write lock.
+    scan: Mutex<ScanSession>,
     tree: Option<Tree>,
     /// The running scan so far, shown while there is no `tree` yet.
     live: Option<Live>,
     protect: ProtectList,
     cache_dir: Option<PathBuf>,
+}
+
+#[flutter_rust_bridge::frb(ignore)]
+#[derive(Default)]
+struct ScanSession {
+    id: u32,
+    progress: Option<Arc<ScanProgress>>,
+}
+
+impl ScanSession {
+    fn begin(&mut self) -> u32 {
+        if let Some(old) = self.progress.replace(Arc::default()) {
+            old.cancel.store(true, Ordering::Relaxed);
+        }
+        self.id = self.id.wrapping_add(1);
+        self.id
+    }
 }
 
 #[flutter_rust_bridge::frb(ignore)]
@@ -36,6 +56,26 @@ struct Live {
 }
 
 impl State {
+    fn for_scan(&mut self, id: u32) -> Option<&mut Self> {
+        let scan = self.scan.get_mut().unwrap();
+        (scan.id == id && scan.progress.is_some()).then_some(self)
+    }
+
+    /// None means this worker was superseded. Otherwise return whether
+    /// the new tree should be cached. A failed scan has no tree.
+    fn finish_scan(&mut self, id: u32, tree: Option<Tree>) -> Option<bool> {
+        let state = self.for_scan(id)?;
+        state.scan.get_mut().unwrap().progress = None;
+        state.live = None;
+        let Some(tree) = tree else { return Some(false) };
+        // A stopped rescan is worse than the complete scan before it.
+        if tree.partial && state.tree.as_ref().is_some_and(|t| t.root_path == tree.root_path && !t.partial) {
+            return Some(false);
+        }
+        state.tree = Some(tree);
+        Some(true)
+    }
+
     /// The tree to show: the finished scan, or else the one in progress.
     fn shown(&self) -> Option<(&Tree, &[bool])> {
         match (&self.tree, &self.live) {
@@ -47,7 +87,6 @@ impl State {
 }
 
 static STATE: LazyLock<RwLock<State>> = LazyLock::new(Default::default);
-static RUNNING: LazyLock<Mutex<Option<Arc<ScanProgress>>>> = LazyLock::new(Default::default);
 
 pub enum EntryKind {
     Dir,
@@ -169,15 +208,22 @@ pub fn configure(config_dir: String, cache_dir: String) {
     state.cache_dir = Some(PathBuf::from(cache_dir));
 }
 
+/// Reserve the scan synchronously, before any async cache reads or workers
+/// can run out of order. Only this request may publish results from now on.
+#[flutter_rust_bridge::frb(sync)]
+pub fn begin_scan() -> u32 {
+    STATE.read().unwrap().scan.lock().unwrap().begin()
+}
+
 /// Loads the cached result of an earlier scan of `root`, so it can be shown
 /// right away. Returns the time of that scan (seconds since the epoch).
-pub fn load_cached_scan(root: String) -> Option<i64> {
-    let root = PathBuf::from(root);
-    let file = cache::file_for(STATE.read().unwrap().cache_dir.as_ref()?, &root);
-    let tree = cache::load(&file).filter(|t| t.root_path == root)?;
-    let at = tree.scanned_at;
-    STATE.write().unwrap().tree = Some(tree);
-    Some(at)
+pub fn load_cached_scan(root: String, scan_id: u32) -> Option<i64> {
+    let cached = previous_scan(Path::new(&root));
+    let mut state = STATE.write().unwrap();
+    let state = state.for_scan(scan_id)?;
+    state.live = None;
+    state.tree = cached;
+    state.tree.as_ref().map(|t| t.scanned_at)
 }
 
 /// Time of the scan currently loaded, in seconds since the epoch.
@@ -212,11 +258,18 @@ pub fn disk_space(path: String) -> Option<DiskSpace> {
 ///
 /// With `skip_prompting_folders`, folders that would make macOS ask for
 /// permission (Desktop, Documents, ...) are left out.
-pub fn scan_dir(root: String, full: bool, skip_prompting_folders: bool, sink: StreamSink<ScanUpdate>) {
-    let progress = Arc::new(ScanProgress::default());
-    if let Some(old) = RUNNING.lock().unwrap().replace(progress.clone()) {
-        old.cancel.store(true, Ordering::Relaxed);
-    }
+pub fn scan_dir(root: String, scan_id: u32, full: bool, skip_prompting_folders: bool, sink: StreamSink<ScanUpdate>) {
+    let root = PathBuf::from(root);
+    let (progress, show_live) = {
+        let mut state = STATE.write().unwrap();
+        let Some(state) = state.for_scan(scan_id) else { return };
+        state.live = None;
+        if state.tree.as_ref().is_some_and(|t| t.root_path != root) {
+            state.tree = None;
+        }
+        let progress = state.scan.get_mut().unwrap().progress.clone().unwrap();
+        (progress, state.tree.is_none())
+    };
     let start = Instant::now();
     let update = |done: bool, error: Option<String>, live: bool| ScanUpdate {
         files: progress.files.load(Ordering::Relaxed) as i64,
@@ -229,17 +282,6 @@ pub fn scan_dir(root: String, full: bool, skip_prompting_folders: bool, sink: St
         error,
         live,
     };
-    let root = PathBuf::from(&root);
-    // Show results as they come in, unless there is a scan to show already.
-    let show_live = {
-        let mut state = STATE.write().unwrap();
-        // A scan of another folder is no use here.
-        if state.tree.as_ref().is_some_and(|t| t.root_path != root) {
-            state.tree = None;
-        }
-        state.tree.is_none()
-    };
-
     let finished = std::sync::atomic::AtomicBool::new(false);
     let result = std::thread::scope(|s| {
         s.spawn(|| {
@@ -249,7 +291,7 @@ pub fn scan_dir(root: String, full: bool, skip_prompting_folders: bool, sink: St
                 ticks += 1;
                 // A fresh live view every half second; sizes grow in steps
                 // the eye can follow and rows do not reshuffle constantly.
-                let live = show_live && ticks.is_multiple_of(5) && publish_live(&root, &progress);
+                let live = show_live && ticks.is_multiple_of(5) && publish_live(&root, &progress, scan_id);
                 if sink.add(update(false, None, live)).is_err() {
                     // Dart stopped listening: nobody wants this scan anymore.
                     progress.cancel.store(true, Ordering::Relaxed);
@@ -268,39 +310,19 @@ pub fn scan_dir(root: String, full: bool, skip_prompting_folders: bool, sink: St
         r
     });
 
-    let mut save = false;
-    let error = match result {
-        Ok(tree) => {
-            let mut state = STATE.write().unwrap();
-            state.live = None;
-            // A stopped rescan is worse than the complete scan before it.
-            let keep_old = tree.partial
-                && state.tree.as_ref().is_some_and(|t| t.root_path == tree.root_path && !t.partial);
-            if !keep_old {
-                state.tree = Some(tree);
-                save = true;
-            }
-            None
-        }
-        Err(e) => {
-            STATE.write().unwrap().live = None;
-            Some(e.to_string())
-        }
-    };
-    {
-        let mut running = RUNNING.lock().unwrap();
-        if running.as_ref().is_some_and(|p| Arc::ptr_eq(p, &progress)) {
-            *running = None;
-        }
-    }
+    let error = result.as_ref().err().map(ToString::to_string);
+    let Some(save) = STATE.write().unwrap().finish_scan(scan_id, result.ok()) else { return };
     // Tell the UI first; writing a cache of millions of entries takes a while.
     let _ = sink.add(update(true, error, false));
     if save {
         // Partial trees are safe to cache: folders the scan did not finish
         // carry no stamp, so the next scan reads them. Only a read lock is
         // held, so the UI keeps browsing meanwhile.
-        std::thread::spawn(|| {
+        std::thread::spawn(move || {
             let state = STATE.read().unwrap();
+            if state.scan.lock().unwrap().id != scan_id {
+                return;
+            }
             if let Some(tree) = state.tree.as_ref() {
                 save_cache(state.cache_dir.as_deref(), tree);
             }
@@ -309,10 +331,10 @@ pub fn scan_dir(root: String, full: bool, skip_prompting_folders: bool, sink: St
 }
 
 /// Makes the scan so far what the UI shows. False when there is nothing yet.
-fn publish_live(root: &Path, progress: &ScanProgress) -> bool {
+fn publish_live(root: &Path, progress: &ScanProgress, scan_id: u32) -> bool {
     let Some((tree, pending)) = progress.live.snapshot(root) else { return false };
     let mut state = STATE.write().unwrap();
-    if state.tree.is_some() {
+    if state.for_scan(scan_id).is_none() || state.tree.is_some() {
         return false;
     }
     state.live = Some(Live { tree, pending });
@@ -336,7 +358,7 @@ fn save_cache(cache_dir: Option<&Path>, tree: &Tree) {
 
 #[flutter_rust_bridge::frb(sync)]
 pub fn cancel_scan() {
-    if let Some(p) = RUNNING.lock().unwrap().as_ref() {
+    if let Some(p) = &STATE.read().unwrap().scan.lock().unwrap().progress {
         p.cancel.store(true, Ordering::Relaxed);
     }
 }
@@ -540,8 +562,12 @@ fn delete_inner(
         progress.done += 1;
         // Already gone (removed outside SpaceMan, or twice in one selection):
         // that is what the user wanted, so it is not a failure.
-        if std::fs::symlink_metadata(&path).is_err() {
-            report.deleted.push(p);
+        if let Err(e) = std::fs::symlink_metadata(&path) {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                report.deleted.push(p);
+            } else {
+                report.failed.push(FailedDelete { path: p, reason: e.to_string() });
+            }
             continue;
         }
         // Validate under a short read lock, but never hold the lock while
@@ -781,6 +807,7 @@ mod tests {
             let tree = scan::scan(&root, &ScanOptions::default(), &ScanProgress::default()).unwrap();
             let state = State {
                 tree: Some(tree),
+                scan: Mutex::default(),
                 live: None,
                 protect: ProtectList::load(tmp.path().join("config/protected.json")),
                 cache_dir: Some(tmp.path().join("cache")),
@@ -804,6 +831,38 @@ mod tests {
         fn root_size(&self) -> u64 {
             self.state.read().unwrap().tree.as_ref().unwrap().root().unwrap().size
         }
+    }
+
+    #[test]
+    fn late_results_cannot_change_the_selected_drive() {
+        let d = Fixture::new(&[("games/game/data.bin", 123)]);
+        let e = Fixture::new(&[("new.bin", 456)]);
+        let mut state = State::default();
+        let old = state.scan.get_mut().unwrap().begin();
+        let progress = state.scan.get_mut().unwrap().progress.clone().unwrap();
+        let current = state.scan.get_mut().unwrap().begin();
+        assert!(progress.cancel.load(Ordering::Relaxed));
+        assert!(state.for_scan(old).is_none());
+        let new_tree = e.state.write().unwrap().tree.take().unwrap();
+        assert_eq!(state.finish_scan(current, Some(new_tree)), Some(true));
+
+        let old_tree = d.state.write().unwrap().tree.take().unwrap();
+        assert!(state.finish_scan(old, Some(old_tree)).is_none());
+        assert_eq!(state.shown().unwrap().0.root_path, e.root());
+        assert!(check_deletable(&state, None, &e.root().join("new.bin")).is_ok());
+        assert!(check_deletable(&state, None, &d.root().join("games/game")).is_err());
+    }
+
+    #[test]
+    fn a_stopped_rescan_keeps_the_complete_tree_and_ignores_a_stale_error() {
+        let f = Fixture::new(&[("file", 123)]);
+        let mut state = f.state.write().unwrap();
+        let old = state.scan.get_mut().unwrap().begin();
+        let current = state.scan.get_mut().unwrap().begin();
+        assert!(state.finish_scan(old, None).is_none());
+        let partial = Tree { root_path: f.root(), partial: true, ..Default::default() };
+        assert_eq!(state.finish_scan(current, Some(partial)), Some(false));
+        assert!(!state.tree.as_ref().unwrap().partial);
     }
 
     #[test]
@@ -894,6 +953,14 @@ mod tests {
         let report = f.delete(&["gone"], None);
         assert_eq!(report.deleted, vec![f.path("gone")]);
         assert_eq!(report.freed, 0);
+    }
+
+    #[test]
+    fn a_metadata_error_is_not_a_zero_byte_success() {
+        let f = Fixture::new(&[]);
+        let report = f.delete(&["invalid\0name"], None);
+        assert!(report.deleted.is_empty());
+        assert_eq!(report.failed.len(), 1);
     }
 
     #[test]
@@ -1065,10 +1132,13 @@ mod tests {
         let p = |rel: &str| native(&root, rel);
 
         configure(p("../config"), p("../cache"));
-        assert!(load_cached_scan(root_str.clone()).is_none());
+        let stale_id = begin_scan();
+        assert!(load_cached_scan(root_str.clone(), stale_id).is_none());
         let tree = scan::scan(&root, &ScanOptions::default(), &ScanProgress::default()).unwrap();
         save_cache(Some(&tmp.path().join("cache")), &tree);
-        assert_eq!(load_cached_scan(root_str.clone()), Some(tree.scanned_at));
+        let id = begin_scan();
+        assert_eq!(load_cached_scan(root_str.clone(), id), Some(tree.scanned_at));
+        assert!(load_cached_scan(p("missing"), stale_id).is_none());
         assert_eq!(scanned_at(), Some(tree.scanned_at));
         assert!(previous_scan(&root).is_some());
 

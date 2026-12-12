@@ -96,6 +96,9 @@ class AppModel extends ChangeNotifier {
   DiskAccess access = DiskAccess.full;
 
   StreamSubscription<core.ScanUpdate>? _scanSub;
+  int _scanId = 0;
+  int _suggestionRequest = 0;
+  Future<void> _savingRoot = Future.value();
 
   File get _lastRootFile => File('$_configDir/last_root.txt');
   File get _viewFile => File('$_configDir/explorer_view.txt');
@@ -203,8 +206,24 @@ class AppModel extends ChangeNotifier {
     _prepared = true;
   }
 
+  final navigatorKey = GlobalKey<NavigatorState>();
+
+  void openMonitor() {
+    // Don't leave Settings or a menu covering the monitor. Keep blocking
+    // progress dialogs and their owning screen mounted until work finishes.
+    final navigator = navigatorKey.currentState;
+    navigator?.popUntil(
+      (route) => route is! PopupRoute || !route.barrierDismissible,
+    );
+    if (navigator?.canPop() ?? false) return;
+    if (tab != performanceTab) showTab(performanceTab);
+  }
+
+  // Another application may have claimed the saved shortcut since last run.
+  bool monitorShortcutActive = false;
+
   /// Called only by the desktop app entry point, never by widget previews.
-  Future<bool> startDesktop() async {
+  Future<bool> startDesktop({bool openPerformance = false}) async {
     _exitListener = AppLifecycleListener(
       onExitRequested: () async {
         await preferences.pending;
@@ -216,9 +235,12 @@ class AppModel extends ChangeNotifier {
     );
     final background = await desktop.initialize(
       tray: preferences.tray,
-      onOpenPerformance: () => showTab(performanceTab),
+      onOpenPerformance: openMonitor,
     );
-    if (background) tab = performanceTab;
+    if (background || openPerformance) tab = performanceTab;
+    if (preferences.globalMonitorShortcut) {
+      monitorShortcutActive = await desktop.setMonitorShortcut(true);
+    }
     if (preferences.autoUpdates) {
       _scheduleChecks();
       unawaited(_checkIfDue());
@@ -307,16 +329,12 @@ class AppModel extends ChangeNotifier {
   }
 
   Future<void> _openDisk() async {
+    final request = _scanId;
     drives = await loadDrives();
-    root = await _initialRoot();
-    notifyListeners();
-
-    scannedAt = await core.loadCachedScan(root: root);
-    if (scannedAt != null) _reloadTree();
-    loadingCache = false;
-    notifyListeners();
-    // With a cache this only revisits changed folders, so it is quick.
-    scan();
+    if (request != _scanId) return;
+    final path = await _initialRoot();
+    if (request != _scanId) return;
+    await _loadRoot(path);
   }
 
   /// Still reading the cached scan at startup; there is nothing to say
@@ -342,21 +360,44 @@ class AppModel extends ChangeNotifier {
 
   Future<void> setRoot(String path) async {
     if (path == root) return;
+    await _loadRoot(path, remember: true);
+  }
+
+  Future<void> _loadRoot(String path, {bool remember = false}) async {
+    final id = _beginScan();
     root = path;
     rootNode = null;
     currentId = 0;
     _currentPath = null;
+    scannedAt = null;
+    loadingCache = true;
+    selection.clear();
+    _suggestionRequest++;
     suggestions = [];
+    loadingSuggestions = false;
+    notifyListeners();
+
+    if (remember) {
+      // Rapid drive changes must persist in the order they were requested.
+      _savingRoot = _savingRoot.then((_) => _rememberRoot(path));
+      await _savingRoot;
+      if (id != _scanId) return;
+    }
+    final at = await core.loadCachedScan(root: path, scanId: id);
+    if (id != _scanId) return;
+    scannedAt = at;
+    loadingCache = false;
+    if (at != null) _reloadTree();
+    _startScan(id);
+  }
+
+  Future<void> _rememberRoot(String path) async {
     try {
       await _lastRootFile.parent.create(recursive: true);
       await _lastRootFile.writeAsString(path);
     } on FileSystemException {
       // Not remembering the folder is not worth bothering the user about.
     }
-    scannedAt = await core.loadCachedScan(root: path);
-    if (scannedAt != null) _reloadTree();
-    notifyListeners();
-    scan();
   }
 
   /// Back from the explanation without granting access: keep scanning
@@ -384,18 +425,38 @@ class AppModel extends ChangeNotifier {
 
   /// Scans [root]. Unless [full] is set, unchanged folders come from cache.
   void scan({bool full = false}) {
-    if (access == DiskAccess.undecided) return;
+    if (access == DiskAccess.undecided || root.isEmpty) return;
+    loadingCache = false;
+    _startScan(_beginScan(), full: full);
+  }
+
+  int _beginScan() {
     _scanSub?.cancel();
+    _scanSub = null;
+    stopping = false;
+    if (live) rootNode = null;
+    live = false;
     lastError = null;
     progress = null;
+    return _scanId = core.beginScan();
+  }
+
+  void _startScan(int id, {bool full = false}) {
+    if (id != _scanId) return;
+    if (access == DiskAccess.undecided) {
+      notifyListeners();
+      return;
+    }
     _scanSub = core
         .scanDir(
           root: root,
+          scanId: id,
           full: full,
           skipPromptingFolders: access == DiskAccess.limited,
         )
         .listen(
           (update) {
+            if (id != _scanId) return;
             progress = update;
             if (update.live) {
               live = true;
@@ -416,6 +477,7 @@ class AppModel extends ChangeNotifier {
             notifyListeners();
           },
           onError: (Object e) {
+            if (id != _scanId) return;
             _scanSub = null;
             lastError = e.toString();
             notifyListeners();
@@ -455,9 +517,12 @@ class AppModel extends ChangeNotifier {
   }
 
   Future<void> refreshSuggestions() async {
+    final request = ++_suggestionRequest;
     loadingSuggestions = true;
     notifyListeners();
-    suggestions = await core.suggestions();
+    final result = await core.suggestions();
+    if (request != _suggestionRequest) return;
+    suggestions = result;
     loadingSuggestions = false;
     notifyListeners();
   }
@@ -468,6 +533,7 @@ class AppModel extends ChangeNotifier {
   bool isSelected(String path) => selection.containsKey(path);
 
   void setSelected(core.NodeView node, bool on) {
+    if (on && root.isNotEmpty && !isInside(node.path, root)) return;
     on ? selection[node.path] = node : selection.remove(node.path);
     notifyListeners();
   }
@@ -512,6 +578,7 @@ class AppModel extends ChangeNotifier {
   /// not touch.
   bool canRemove(core.NodeView node) =>
       !live &&
+      (root.isEmpty || isInside(node.path, root)) &&
       node.id != rootNode?.id &&
       node.kind != core.EntryKind.smallFiles &&
       node.protection == core.ProtectionState.none;
@@ -628,12 +695,7 @@ class AppModel extends ChangeNotifier {
     if (onAndroid) return true;
     final home = core.homeDir();
     if (home == null) return false;
-    // A volume root such as `/` or `C:\` already ends in a separator.
-    final covers =
-        root == home ||
-        isInside(home, root) ||
-        (root.endsWith('/') || root.endsWith(r'\')) && home.startsWith(root);
-    return covers;
+    return root == home || isInside(home, root);
   }
 
   static const unscannedThreshold = 1024 * 1024 * 1024;
@@ -661,6 +723,8 @@ class AppModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _scanId = -1;
+    _suggestionRequest++;
     _updateTimer?.cancel();
     _exitListener?.dispose();
     updates.dispose();

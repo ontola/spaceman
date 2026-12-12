@@ -257,21 +257,34 @@ Future<void> confirmAndDelete(
   }
   if (!context.mounted) return;
   final messenger = ScaffoldMessenger.of(context);
+  // A partially emptied folder can free bytes even if no whole item succeeded.
+  final removed = switch (report.deleted.length) {
+    _ when report.freed > 0 => 'Removed ${formatBytes(report.freed)}',
+    0 => 'Nothing removed',
+    1 => 'Removed 1 item',
+    final count => 'Removed $count items',
+  };
   if (report.failed.isEmpty) {
-    messenger.showSnackBar(
-      SnackBar(content: Text('Removed ${formatBytes(report.freed)}')),
-    );
+    messenger.showSnackBar(SnackBar(content: Text(removed)));
     return;
   }
+  final failed = report.failed.length;
+  final outside = report.failed.any(
+    (failure) => failure.reason == 'item is outside the scanned folder',
+  );
+  final explanation = !outside
+      ? '$failed could not be removed.'
+      : failed == 1
+      ? 'This item is outside the scanned folder. '
+            'Scan the correct drive or folder and select it again.'
+      : '$failed could not be removed. For items outside the scanned folder, '
+            'scan the correct drive or folder and select them again.';
   // Failures stay until dismissed, so they can be read.
   messenger.showSnackBar(
     SnackBar(
       duration: const Duration(days: 1),
       showCloseIcon: true,
-      content: Text(
-        'Removed ${formatBytes(report.freed)}. '
-        '${report.failed.length} could not be removed.',
-      ),
+      content: Text('$removed. $explanation'),
       action: SnackBarAction(
         label: 'Details',
         onPressed: () => showDialog<void>(

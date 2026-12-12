@@ -31,6 +31,9 @@ class FakeCore implements RustLibApi {
   DiskSpace? disk;
   bool fullDiskAccess = true;
   int? cachedScanAt;
+  int _scanId = 0;
+  Future<int?> Function(String root)? loadCache;
+  Future<List<SuggestionView>>? pendingSuggestions;
 
   /// The scan the app starts next; the test adds updates to it.
   StreamController<ScanUpdate>? scan;
@@ -62,6 +65,8 @@ class FakeCore implements RustLibApi {
     disk = null;
     fullDiskAccess = true;
     cachedScanAt = null;
+    loadCache = null;
+    pendingSuggestions = null;
     scan = null;
     lastScan = null;
     cancelledScans = 0;
@@ -139,8 +144,16 @@ class FakeCore implements RustLibApi {
   String? crateApiSpacemanHomeDir() => root;
 
   @override
-  Future<int?> crateApiSpacemanLoadCachedScan({required String root}) async =>
-      root == this.root ? cachedScanAt : null;
+  int crateApiSpacemanBeginScan() => ++_scanId;
+
+  @override
+  Future<int?> crateApiSpacemanLoadCachedScan({
+    required String root,
+    required int scanId,
+  }) async {
+    if (loadCache != null) return loadCache!(root);
+    return root == this.root ? cachedScanAt : null;
+  }
 
   @override
   int? crateApiSpacemanScannedAt() => cachedScanAt;
@@ -190,7 +203,7 @@ class FakeCore implements RustLibApi {
 
   @override
   Future<List<SuggestionView>> crateApiSpacemanSuggestions() async =>
-      suggestionList;
+      pendingSuggestions ?? Future.value(suggestionList);
 
   @override
   List<String> crateApiSpacemanUnreadableFolders() => unreadable;
@@ -198,6 +211,7 @@ class FakeCore implements RustLibApi {
   @override
   Stream<ScanUpdate> crateApiSpacemanScanDir({
     required String root,
+    required int scanId,
     required bool full,
     required bool skipPromptingFolders,
   }) {

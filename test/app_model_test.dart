@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -300,6 +301,11 @@ void main() {
 
     await model.setRoot(other.path);
     expect(model.root, other.path);
+    expect(model.selection, isEmpty);
+    final oldItem = core.node('${core.root}/b');
+    expect(model.canRemove(oldItem), isFalse);
+    model.setSelected(oldItem, true);
+    expect(model.selection, isEmpty);
     expect(model.currentId, 0);
     expect(model.suggestions, isEmpty);
     expect(core.lastScan?.root, other.path);
@@ -307,6 +313,66 @@ void main() {
     expect(model.scannedAt, isNull);
     expect(model.rootNode, isNull);
   });
+
+  test(
+    'a late cache read cannot replace or restart the current scan',
+    () async {
+      final started = Completer<void>();
+      final delayed = Completer<int?>();
+      core.loadCache = (root) {
+        started.complete();
+        return delayed.future;
+      };
+      final startup = model.init();
+      await started.future;
+
+      final next = Directory('${tmp.path}/next')..createSync();
+      core.reset(root: next.path, files: {'new.bin': 123});
+      core.cachedScanAt = 42;
+      await model.setRoot(next.path);
+      final currentScan = core.scan;
+      delayed.complete(12);
+      await startup;
+
+      expect(model.root, next.path);
+      expect(model.rootNode?.path, next.path);
+      expect(model.scannedAt, 42);
+      expect(core.scan, same(currentScan));
+      expect(model.loadingCache, isFalse);
+      expect(model.scanning, isTrue);
+    },
+  );
+
+  test(
+    'switching roots immediately drops live updates and old suggestions',
+    () async {
+      await model.init();
+      final old = core.scan!;
+      old.add(scanUpdate(live: true));
+      await pumpEventQueue();
+      expect(model.live, isTrue);
+      final stale = suggestion(core, '${core.root}/a');
+      final pending = Completer<List<SuggestionView>>();
+      core.pendingSuggestions = pending.future;
+      final suggestions = model.refreshSuggestions();
+
+      final next = Directory('${tmp.path}/next')..createSync();
+      core.reset(root: next.path);
+      final switching = model.setRoot(next.path);
+      expect(model.live, isFalse);
+      expect(model.rootNode, isNull);
+      expect(model.loadingCache, isTrue);
+      expect(old.hasListener, isFalse);
+      old.add(scanUpdate(done: true));
+      pending.complete([stale]);
+      await suggestions;
+      await switching;
+      expect(model.loadingSuggestions, isFalse);
+      expect(model.suggestions, isEmpty);
+      expect(model.progress, isNull);
+      expect(model.scanning, isTrue);
+    },
+  );
 
   test('disk space of the scanned folder', () async {
     expect(model.diskSpace, isNull);

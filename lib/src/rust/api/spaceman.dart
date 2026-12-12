@@ -7,9 +7,9 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `check_deletable`, `delete_inner`, `home`, `previous_scan`, `publish_live`, `remove_from_disk`, `remove_permanently`, `remove_small_files`, `save_cache`, `shown`, `suggestion_view`, `to_view`, `view`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Live`, `Progress`, `State`
-// These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
+// These functions are ignored because they are not marked as `pub`: `begin`, `check_deletable`, `delete_inner`, `finish_scan`, `for_scan`, `home`, `previous_scan`, `publish_live`, `remove_from_disk`, `remove_permanently`, `remove_small_files`, `save_cache`, `shown`, `suggestion_view`, `to_view`, `view`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Live`, `Progress`, `ScanSession`, `State`
+// These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`, `default`
 
 /// Loads settings (the protect list) from `config_dir`, and keeps scan
 /// caches in `cache_dir`.
@@ -18,10 +18,19 @@ void configure({required String configDir, required String cacheDir}) => RustLib
     .api
     .crateApiSpacemanConfigure(configDir: configDir, cacheDir: cacheDir);
 
+/// Reserve the scan synchronously, before any async cache reads or workers
+/// can run out of order. Only this request may publish results from now on.
+int beginScan() => RustLib.instance.api.crateApiSpacemanBeginScan();
+
 /// Loads the cached result of an earlier scan of `root`, so it can be shown
 /// right away. Returns the time of that scan (seconds since the epoch).
-Future<PlatformInt64?> loadCachedScan({required String root}) =>
-    RustLib.instance.api.crateApiSpacemanLoadCachedScan(root: root);
+Future<PlatformInt64?> loadCachedScan({
+  required String root,
+  required int scanId,
+}) => RustLib.instance.api.crateApiSpacemanLoadCachedScan(
+  root: root,
+  scanId: scanId,
+);
 
 /// Time of the scan currently loaded, in seconds since the epoch.
 PlatformInt64? scannedAt() => RustLib.instance.api.crateApiSpacemanScannedAt();
@@ -45,10 +54,12 @@ DiskSpace? diskSpace({required String path}) =>
 /// permission (Desktop, Documents, ...) are left out.
 Stream<ScanUpdate> scanDir({
   required String root,
+  required int scanId,
   required bool full,
   required bool skipPromptingFolders,
 }) => RustLib.instance.api.crateApiSpacemanScanDir(
   root: root,
+  scanId: scanId,
   full: full,
   skipPromptingFolders: skipPromptingFolders,
 );

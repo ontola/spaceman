@@ -6,15 +6,20 @@ bool _isSeparator(String c) => c == '/' || c == r'\';
 
 /// Whether [path] lies inside [folder] (and is not [folder] itself).
 bool isInside(String path, String folder) =>
+    folder.isNotEmpty &&
     path.length > folder.length &&
     path.startsWith(folder) &&
-    _isSeparator(path[folder.length]);
+    (_isSeparator(folder[folder.length - 1]) ||
+        _isSeparator(path[folder.length]));
 
 /// [path] relative to the home folder, as `~/...` (or `~\...`).
-String homeRelative(String path, String? home) =>
-    home != null && isInside(path, home)
-    ? '~${path.substring(home.length)}'
-    : path;
+String homeRelative(String path, String? home) {
+  if (home == null || !isInside(path, home)) return path;
+  final end = _isSeparator(home[home.length - 1])
+      ? home.length - 1
+      : home.length;
+  return '~${path.substring(end)}';
+}
 
 /// [path] shortened in the middle to about [max] characters, keeping the
 /// start and the more telling end.

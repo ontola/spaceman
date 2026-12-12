@@ -4,6 +4,11 @@ import 'package:spaceman/paths.dart';
 void main() {
   test('isInside needs a separator after the folder', () {
     expect(isInside('/a/b', '/a'), isTrue);
+    expect(isInside('/a', '/'), isTrue);
+    expect(isInside('/a', ''), isFalse);
+    expect(isInside(r'D:\games\The Witcher 3', r'D:\'), isTrue);
+    expect(isInside(r'D:\games\The Witcher 3', r'E:\'), isFalse);
+    expect(isInside(r'D:\', r'D:\'), isFalse);
     expect(isInside(r'C:\Users\u\x', r'C:\Users\u'), isTrue);
     expect(isInside('/a', '/a'), isFalse);
     expect(isInside('/ab', '/a'), isFalse);
@@ -19,6 +24,7 @@ void main() {
     expect(homeRelative('/Users/u', '/Users/u'), '/Users/u');
     expect(homeRelative('/Users/uu/x', '/Users/u'), '/Users/uu/x');
     expect(homeRelative('/x', null), '/x');
+    expect(homeRelative(r'D:\games', r'D:\'), r'~\games');
   });
 
   test('middleEllipsis keeps both ends', () {

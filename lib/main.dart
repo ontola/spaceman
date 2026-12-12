@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 import 'package:spaceman/src/rust/frb_generated.dart';
 
@@ -17,12 +19,16 @@ import 'widgets/scan_header.dart';
 import 'widgets/selection_bar.dart';
 import 'widgets/settings.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init();
   final model = AppModel();
   await model.prepare();
-  final background = canOpenUrl && await model.startDesktop();
+  final background =
+      canOpenUrl &&
+      await model.startDesktop(
+        openPerformance: arguments.contains('--performance'),
+      );
   runApp(SpaceManApp(model: model));
   model.performance.start(background: background);
   await model.init();
@@ -37,6 +43,19 @@ class SpaceManApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'SpaceMan',
+      navigatorKey: model.navigatorKey,
+      builder: (context, child) => CallbackShortcuts(
+        bindings: {
+          if (defaultTargetPlatform == TargetPlatform.windows)
+            const SingleActivator(
+              LogicalKeyboardKey.keyM,
+              control: true,
+              alt: true,
+              includeRepeats: false,
+            ): model.openMonitor,
+        },
+        child: child!,
+      ),
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: seedColor, useMaterial3: true),
       darkTheme: ThemeData(
@@ -90,8 +109,8 @@ class _HomePageState extends State<HomePage> {
           );
         }
         final page = switch (model.tab) {
-          0 => ExplorerScreen(model: model),
-          1 => CleanupScreen(model: model),
+          0 => ExplorerScreen(key: ValueKey(model.root), model: model),
+          1 => CleanupScreen(key: ValueKey(model.root), model: model),
           2 => ProtectedScreen(model: model),
           AppModel.performanceTab => PerformanceScreen(
             recorder: model.performance,

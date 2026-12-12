@@ -177,6 +177,52 @@ void main() {
       expect(model.selection, isEmpty);
     });
 
+    testWidgets(
+      'Space only selects files on the current drive after a switch',
+      (tester) async {
+        final d = core.root;
+        final e = Directory('${tmp.path}/drive-e')..createSync();
+        debugDrives = () => [
+          Drive(path: d, name: 'D:', total: 100, free: 50, main: true),
+          Drive(path: e.path, name: 'E:', total: 100, free: 40),
+        ];
+        addTearDown(() => debugDrives = () => const []);
+        core.reset(root: d, files: {'old.dat': 4000000});
+        await start(tester);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer();
+        final tile = tester.getCenter(find.byType(Treemap));
+        await mouse.moveTo(tile);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(model.selection.keys, [at('old.dat')]);
+
+        // Keep the pointer still as a cached tree reuses the same node IDs.
+        await mouse.moveTo(tile + const Offset(1, 0));
+        await tester.runAsync(() async {
+          core.reset(root: e.path, files: {'new.dat': 5000000});
+          core.cachedScanAt = 123;
+          await model.setRoot(e.path);
+          core.scan!.add(scanUpdate(files: 1, done: true));
+          await pumpEventQueue();
+        });
+        await tester.pumpAndSettle();
+        expect(model.selection, isEmpty);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(model.selection, isEmpty);
+
+        await mouse.moveTo(tile);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(model.selection.keys, [at('new.dat')]);
+        expect(model.root, e.path);
+        expect(find.text('E:'), findsOneWidget);
+        expect(find.text('D:'), findsNothing);
+        await mouse.removePointer();
+      },
+    );
+
     testWidgets('the lock marks an item do not touch', (tester) async {
       await start(tester, list: true);
       await tester.tap(
@@ -631,11 +677,14 @@ void main() {
       );
     });
 
-    testWidgets('picks a drive from the menu', (tester) async {
+    testWidgets('Space works in Explore after picking a drive from the menu', (
+      tester,
+    ) async {
+      final mainPath = core.root;
       final other = Directory('${tmp.path}/usb')..createSync();
       debugDrives = () => [
         Drive(
-          path: core.root,
+          path: mainPath,
           name: 'Macintosh HD',
           total: 500,
           free: 100,
@@ -666,6 +715,8 @@ void main() {
       }
       expect(find.text('32 B free of 64 B'), findsOneWidget);
       expect(find.text('Choose folder...'), findsOneWidget);
+      core.reset(root: other.path, files: {'usb.bin': 4000000});
+      core.cachedScanAt = 123;
       await tester.tap(find.text('USB'));
       // Remembering the choice writes a file: let real time pass.
       for (var i = 0; i < 40 && core.lastScan?.root != other.path; i++) {
@@ -676,6 +727,17 @@ void main() {
       }
       expect(model.root, other.path);
       expect(core.lastScan!.root, other.path);
+      core.scan!.add(scanUpdate(files: 1, done: true));
+      await tester.pumpAndSettle();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      await mouse.moveTo(tester.getCenter(find.byType(Treemap)));
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(model.selection.keys, [at('usb.bin')]);
+      expect(model.root, other.path);
+      expect(find.text('Macintosh HD'), findsNothing);
+      await mouse.removePointer();
     });
 
     testWidgets('follows a running scan', (tester) async {
@@ -842,7 +904,7 @@ void main() {
       await tester.runAsync(() => pumpEventQueue());
       await tester.pumpAndSettle();
       expect(core.deletedPermanently, isTrue);
-      expect(find.text('Removed 0 B. 1 could not be removed.'), findsOneWidget);
+      expect(find.textContaining('Nothing removed.'), findsOneWidget);
       await tester.tap(find.text('Details'));
       await tester.pumpAndSettle();
       expect(find.text('in use'), findsOneWidget);
