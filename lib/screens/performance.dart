@@ -1,27 +1,104 @@
+import 'dart:async';
+
 import 'package:flutter/rendering.dart' show RenderSliver;
 import 'package:material_ui/material_ui.dart';
 
+import '../app_preferences.dart';
+import '../history_chart_data.dart' show HistorySeriesKey;
 import '../performance_recorder.dart';
 import '../process_history.dart';
 import '../widgets/process_history_chart.dart';
 
 class PerformanceScreen extends StatefulWidget {
-  const PerformanceScreen({super.key, required this.recorder});
+  const PerformanceScreen({
+    super.key,
+    required this.recorder,
+    this.preferences,
+    this.settingsButton,
+  });
 
   final PerformanceRecorder recorder;
+  final AppPreferences? preferences;
+  final Widget? settingsButton;
 
   @override
   State<PerformanceScreen> createState() => _PerformanceScreenState();
 }
 
 class _PerformanceScreenState extends State<PerformanceScreen> {
-  int _minutes = 5;
-  var _scope = HistoryScope.processes;
+  late final _local = AppPreferences();
+  AppPreferences get _view => widget.preferences ?? _local;
+  int get _minutes => _view.minutes;
+  HistoryScope get _scope => _view.scope;
+  Set<HistoryMetric> get _expanded => _view.expanded;
+  bool get _byCore => _view.byCore;
+  DateTime? _windowEnd;
+
+  void _save(void Function() update) {
+    setState(update);
+    unawaited(_view.save());
+  }
+
+  void _follow(HistorySeriesKey key, String name) {
+    _save(() {
+      if (_view.following?.key == key) {
+        _view.following = null;
+      } else {
+        _view.following = (key: key, name: name);
+        _view.scope = HistoryScope.processes;
+        _view.byCore = false;
+      }
+    });
+  }
+
+  void _live() {
+    _cursor.clear();
+    if (_windowEnd != null) setState(() => _windowEnd = null);
+  }
+
+  void _range(int minutes, {DateTime? end}) {
+    _save(() {
+      _view.minutes = minutes;
+      _windowEnd = end;
+      _built.clear();
+    });
+  }
+
+  // Keep the time under the pointer stationary, except where the edges
+  // would extend beyond the recorded interval.
+  VoidCallback? _zoom(List<ProcessHistoryFrame> window, double x, bool zoomIn) {
+    final step = historyRanges.indexOf(_minutes) + (zoomIn ? -1 : 1);
+    if (step < 0 || step >= historyRanges.length) return null;
+    final minutes = historyRanges[step];
+    if (minutes > _view.retentionMinutes) return null;
+    final all = widget.recorder.frames;
+    if (all.isEmpty || window.isEmpty) return null;
+    final left = window.first.time.millisecondsSinceEpoch;
+    final span = window.last.time.millisecondsSinceEpoch - left;
+    final duration = Duration(minutes: minutes).inMilliseconds;
+    final earliest = all.first.time.millisecondsSinceEpoch + duration;
+    final latest = all.last.time.millisecondsSinceEpoch;
+    final target = left + (span * x + duration * (1 - x)).round();
+    final end = earliest >= latest ? latest : target.clamp(earliest, latest);
+    // Summaries may be five minutes apart. Don't zoom into an empty interval.
+    if (zoomIn) {
+      final usable = all
+          .where((frame) {
+            final ms = frame.time.millisecondsSinceEpoch;
+            return ms >= end - duration && ms <= end;
+          })
+          .take(2);
+      if (usable.length < 2) return null;
+    }
+    return () => _range(
+      minutes,
+      end: end == latest ? null : DateTime.fromMillisecondsSinceEpoch(end),
+    );
+  }
+
   final _cursor = HistoryCursorController();
   final _palette = HistoryPalette();
   final _built = <HistoryMetric>{};
-  final _expanded = <HistoryMetric>{};
-  bool _byCore = false;
 
   @override
   void dispose() {
@@ -39,15 +116,19 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
     final recorder = widget.recorder;
     final theme = Theme.of(context);
     final frames = recorder.frames;
-    final cutoff = frames.lastOrNull?.time.subtract(
-      Duration(minutes: _minutes),
-    );
-    final window = cutoff == null
+    final settings = MediaQuery.sizeOf(context).width < 720
+        ? widget.settingsButton
+        : null;
+    final until = _windowEnd ?? frames.lastOrNull?.time;
+    final cutoff = until?.subtract(Duration(minutes: _minutes));
+    final window = cutoff == null || until == null
         ? const <ProcessHistoryFrame>[]
         : [
             for (final frame in frames)
-              if (!frame.time.isBefore(cutoff)) frame,
+              if (!frame.time.isBefore(cutoff) && !frame.time.isAfter(until))
+                frame,
           ];
+    final following = _view.following;
     return CustomScrollView(
       slivers: [
         if (window.isEmpty || recorder.failed || recorder.isLoading)
@@ -58,7 +139,26 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (window.isEmpty)
-                    Text('Performance', style: theme.textTheme.headlineSmall),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Performance',
+                            style: theme.textTheme.headlineSmall,
+                          ),
+                        ),
+                        ?settings,
+                      ],
+                    ),
+                  if (window.isEmpty && _windowEnd != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.play_circle_outline),
+                        onPressed: _live,
+                        label: const Text('No samples here · Return to live'),
+                      ),
+                    ),
                   if (recorder.failed) ...[
                     const Text('Couldn’t read system performance.'),
                     Align(
@@ -107,7 +207,9 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
                             final clock =
                                 '${pad(time.hour)}:${pad(time.minute)}:${pad(time.second)}';
                             return Tooltip(
-                              message: _cursor.held
+                              message: _cursor.held && _windowEnd != null
+                                  ? 'Release the reading in this time range'
+                                  : _cursor.held
                                   ? 'Press Space or click to return to live readings'
                                   : 'Hover to compare readings. Press Space to hold.',
                               child: TextButton.icon(
@@ -138,10 +240,31 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
                         ),
                       ],
                     ),
+                    if (following != null)
+                      InputChip(
+                        key: const ValueKey('history-follow'),
+                        avatar: const Icon(Icons.track_changes, size: 16),
+                        label: Text(
+                          '${following.name} · ${following.key.pid}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        deleteButtonTooltipMessage: 'Stop following',
+                        onDeleted: () => _follow(following.key, following.name),
+                      ),
                     Wrap(
-                      spacing: 16,
+                      spacing: 12,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
+                        if (_windowEnd != null)
+                          TextButton.icon(
+                            key: const ValueKey('history-resume'),
+                            onPressed: _live,
+                            icon: const Icon(
+                              Icons.play_circle_outline,
+                              size: 16,
+                            ),
+                            label: const Text('Live'),
+                          ),
                         DropdownButton<HistoryScope>(
                           key: const ValueKey('history-grouping'),
                           value: _scope,
@@ -155,8 +278,9 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
                           ],
                           onChanged: (scope) {
                             if (scope == null || scope == _scope) return;
-                            setState(() {
-                              _scope = scope;
+                            _save(() {
+                              _view.scope = scope;
+                              _view.following = null;
                               _built.clear();
                             });
                           },
@@ -165,21 +289,24 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
                           key: const ValueKey('history-range'),
                           value: _minutes,
                           isDense: true,
+                          hint: const Text('Time range'),
                           items: [
-                            for (final m in [1, 5, 15])
-                              DropdownMenuItem(
-                                value: m,
-                                child: Text('Last $m min'),
-                              ),
+                            for (final m in historyRanges)
+                              if (m <= _view.retentionMinutes)
+                                DropdownMenuItem(
+                                  value: m,
+                                  child: Text(
+                                    _windowEnd != null && m == _minutes
+                                        ? historyDuration(m)
+                                        : 'Last ${historyDuration(m)}',
+                                  ),
+                                ),
                           ],
                           onChanged: (m) {
-                            if (m == null || m == _minutes) return;
-                            setState(() {
-                              _minutes = m;
-                              _built.clear();
-                            });
+                            if (m != null) _range(m);
                           },
                         ),
+                        ?settings,
                       ],
                     ),
                   ],
@@ -222,10 +349,15 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
                       metric: metric,
                       compact: compact,
                       byCore: metric == HistoryMetric.cpu && _byCore,
+                      followed: _view.following?.key,
+                      latest: widget.recorder.frames.lastOrNull,
+                      onFollow: _follow,
+                      historical: _windowEnd != null,
+                      onZoom: (x, zoomIn) => _zoom(frames, x, zoomIn),
                       onToggleCores: metric == HistoryMetric.cpu
-                          ? () => setState(() => _byCore = !_byCore)
+                          ? () => _save(() => _view.byCore = !_byCore)
                           : null,
-                      onToggleSize: () => setState(() {
+                      onToggleSize: () => _save(() {
                         if (compact) {
                           _expanded.add(metric);
                         } else {

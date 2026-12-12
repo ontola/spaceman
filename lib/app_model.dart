@@ -2,11 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'app_preferences.dart';
+import 'app_updates.dart';
+import 'desktop_integration.dart';
 import 'drives.dart';
 import 'paths.dart';
 import 'performance_recorder.dart';
@@ -45,7 +49,19 @@ typedef UnscannedPart = ({UnscannedKind kind, int size});
 /// App-wide state. The scanned tree itself lives in Rust; this only keeps
 /// track of what the UI is showing and forwards actions to the core.
 class AppModel extends ChangeNotifier {
+  AppModel({AppUpdates? updates, DesktopIntegration? desktop})
+    : updates = updates ?? AppUpdates(),
+      desktop = desktop ?? DesktopIntegration();
+
   final performance = PerformanceRecorder();
+  final preferences = AppPreferences();
+  final DesktopIntegration desktop;
+  final AppUpdates updates;
+  Timer? _updateTimer;
+  AppLifecycleListener? _exitListener;
+  bool _prepared = false;
+  bool _deferScan = false;
+
   late String _configDir;
 
   String root = '';
@@ -103,6 +119,12 @@ class AppModel extends ChangeNotifier {
 
   void showTab(int i) {
     tab = i;
+    preferences.tab = i;
+    unawaited(preferences.save());
+    if (_deferScan && i != performanceTab) {
+      _deferScan = false;
+      unawaited(_openDisk());
+    }
     notifyListeners();
   }
 
@@ -168,9 +190,90 @@ class AppModel extends ChangeNotifier {
       Platform.isAndroid ||
       debugDefaultTargetPlatformOverride == TargetPlatform.android;
 
-  /// Loads settings and the cached scan, then refreshes it in the background.
+  /// Load small preferences before the first window is displayed.
+  Future<void> prepare() async {
+    if (_prepared) return;
+    final directory = await getApplicationSupportDirectory();
+    _configDir = directory.path;
+    await preferences.load(directory);
+    if (preferences.tab <= (onAndroid ? appsTab : performanceTab)) {
+      tab = preferences.tab;
+    }
+    performance.retention = Duration(minutes: preferences.retentionMinutes);
+    _prepared = true;
+  }
+
+  /// Called only by the desktop app entry point, never by widget previews.
+  Future<bool> startDesktop() async {
+    _exitListener = AppLifecycleListener(
+      onExitRequested: () async {
+        await preferences.pending;
+        if (updates.ready && preferences.autoUpdates) {
+          await updates.installOnExit();
+        }
+        return AppExitResponse.exit;
+      },
+    );
+    final background = await desktop.initialize(
+      tray: preferences.tray,
+      onOpenPerformance: () => showTab(performanceTab),
+    );
+    if (background) tab = performanceTab;
+    if (preferences.autoUpdates) {
+      _scheduleChecks();
+      unawaited(_checkIfDue());
+    }
+    return background;
+  }
+
+  void _scheduleChecks() {
+    _updateTimer?.cancel();
+    _updateTimer = Timer.periodic(
+      const Duration(hours: 1),
+      (_) => _checkIfDue(),
+    );
+  }
+
+  Future<void> _checkIfDue() async {
+    final last = preferences.lastCheck;
+    final age = last == null ? null : DateTime.now().difference(last);
+    if (age != null && !age.isNegative && age < const Duration(days: 1)) return;
+    await checkUpdates();
+  }
+
+  Future<void> checkUpdates() async {
+    if (updates.busy || updates.ready) return;
+    preferences.lastCheck = DateTime.now();
+    unawaited(preferences.save());
+    await updates.check(
+      download: preferences.autoUpdates && updates.automaticSupported,
+    );
+  }
+
+  void setAutoUpdates(bool enabled) {
+    preferences.autoUpdates = enabled;
+    unawaited(preferences.save());
+    if (enabled) {
+      _scheduleChecks();
+      unawaited(checkUpdates());
+    } else {
+      _updateTimer?.cancel();
+      updates.cancelInstall();
+    }
+    notifyListeners();
+  }
+
+  void setRetention(int minutes) {
+    preferences.retentionMinutes = minutes;
+    preferences.minutes = math.min(preferences.minutes, minutes);
+    performance.retention = Duration(minutes: minutes);
+    unawaited(preferences.save());
+    notifyListeners();
+  }
+
+  /// Loads the cached scan, then refreshes it in the background.
   Future<void> init() async {
-    _configDir = (await getApplicationSupportDirectory()).path;
+    await prepare();
     _configured = true;
     final cacheDir = (await getApplicationCacheDirectory()).path;
     core.configure(configDir: _configDir, cacheDir: cacheDir);
@@ -194,6 +297,16 @@ class AppModel extends ChangeNotifier {
     } on FileSystemException {
       // First launch: the list.
     }
+    // Opening directly into the monitor should not create a disk spike.
+    if (tab == performanceTab && !onAndroid) {
+      _deferScan = true;
+      notifyListeners();
+      return;
+    }
+    await _openDisk();
+  }
+
+  Future<void> _openDisk() async {
     drives = await loadDrives();
     root = await _initialRoot();
     notifyListeners();
@@ -548,6 +661,9 @@ class AppModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _updateTimer?.cancel();
+    _exitListener?.dispose();
+    updates.dispose();
     performance.dispose();
     _lifecycle?.dispose();
     _scanSub?.cancel();

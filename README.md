@@ -27,9 +27,11 @@ Windows, Linux and Android from the same code. Website:
 
 - **macOS**: open the `.dmg` and drag SpaceMan to Applications. It is signed
   and notarized by Apple, so it opens without a warning.
-- **Windows**: the setup is not signed yet. Run it, and if SmartScreen warns,
-  choose *More info*, *Run anyway*. It installs for your user only (no admin needed), adds a
-  Start menu entry and can be removed under *Settings > Apps*.
+- **Windows** — run `SpaceMan-Windows-Setup.exe` to install for your account.
+  The installer adds a Start menu entry and offers a desktop shortcut. For
+  the portable version, extract the full `SpaceMan-Windows-Portable.zip` from
+  the release and launch `SpaceMan.exe`. Both versions store preferences and
+  recent measurements in your user profile.
 - **Linux** (x86_64): `chmod +x SpaceMan-Linux-x86_64.AppImage` and run it.
   There is also a `.tar.gz` with the plain build on the releases page.
 - **Android**: open the APK on your phone and allow installing from this
@@ -67,10 +69,16 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   copy its path or PID, or end the process. Right-clicking a process in a
   compact graph opens the same menu without expanding the row. For an app
   with several processes, choose one PID by its usage at the inspected time.
+  **Follow process** highlights that process instance across graphs, even
+  outside the top six. **Usage details** shows time-weighted averages,
+  recorded peaks and estimated totals over the visible interval.
   On Windows and Linux, **End process** asks for confirmation and checks
   that the same process is still running. Unsaved work may be lost.
   SpaceMan caches recent samples across restarts without executable paths.
-  Gaps show when SpaceMan was closed or the computer was asleep.
+  Gaps show when SpaceMan was closed or the computer was asleep. The
+  most recent 15 minutes retain individual samples. Older readings use
+  one-minute averages and, after six hours, five-minute averages. Short
+  peaks can disappear from these summaries.
   The **System** view shows the
   busiest logical CPU and per-device GPU and disk readings. The available
   counters depend on the OS, driver and permissions. Network interface totals
@@ -83,6 +91,22 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   everything inside them, are never suggested and cannot be removed.
 - Removing moves items to the Trash, so it can be undone. Folders that apps
   expect to exist (caches, Downloads) are emptied instead of removed.
+
+## Settings
+
+The gear opens settings. SpaceMan remembers the last tab and graph layout.
+You can disable this and shorten local history from 24 hours to 6 hours,
+1 hour or 15 minutes.
+
+On Windows, **Keep running in the system tray** keeps monitoring when you
+minimize or close the window. Click the tray icon for Performance or
+right-click for **Exit**. Enable **Start with Windows** as well to start
+in the tray and defer disk scanning until you open a disk view.
+
+Use **Check for updates** to check stable releases. **Check automatically**
+is optional and contacts GitHub daily without sending filenames or process
+history. Verified updates install on exit for signed per-user installations
+on Windows. Other desktop builds can open the release page for a manual update.
 
 ## Fast, and cached
 
@@ -190,17 +214,16 @@ grant SpaceMan *Full Disk Access* in System Settings > Privacy & Security.
 folder next to it. No permissions are needed. Removed items go to the Recycle
 Bin. Files in OneDrive that are only in the cloud count as taking no space.
 
-The installer is built with [Inno Setup](https://jrsoftware.org/isinfo.php)
-from `windows/installer/spaceman.iss`:
-`iscc /DAppVersion=0.2.0 windows\installer\spaceman.iss` writes
-`build\installer\SpaceMan-Windows-Setup.exe`.
+Run `./tool/package_windows.ps1` after the release build for the Inno Setup
+installer and portable ZIP. See [Windows distribution](docs/windows-release.md)
+for signing, verification and WinGet packaging instructions.
 
-CI publishes the macOS `.dmg` and the Windows setup as the `dev` prerelease.
+CI also publishes development builds as prereleases.
 The `.dmg` is signed with the Developer ID of Argu B.V. and notarized when
 the repository has the secrets `MACOS_CERT_P12` (base64 of the exported
 certificate with its key), `MACOS_CERT_PASSWORD`, `APPLE_ID`,
 `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD` (an app-specific password); without
-them it is built unsigned. The Windows setup is not signed.
+them it is built unsigned.
 
 ### Linux notes
 
@@ -238,14 +261,14 @@ installing a new one.
 
 ## Releasing
 
-Set `version` in `pubspec.yaml` (and `rust/Cargo.toml`), merge to `main`, then
+Align `pubspec.yaml`, `rust/Cargo.toml` and `AppUpdates.version`, merge to `main`, then
 push a matching tag:
 
 ```sh
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-CI builds macOS, Windows and Android and publishes them as release `v0.1.0`,
+CI builds macOS, Windows, Linux and Android and publishes them as release `v0.1.0`,
 which the download buttons above then point at.
 
 ## Ideas

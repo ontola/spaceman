@@ -119,7 +119,9 @@ jobs:
           path: SpaceMan-macOS.dmg
 
   windows:
-    runs-on: windows-latest
+    # A dedicated signing runner must only be available to protected release
+    # tags in the upstream repository. Pull requests always use a hosted VM.
+    runs-on: ${{ github.repository == 'ontola/spaceman' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.ref_protected && vars.WINDOWS_SIGNING_RUNNER || 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -128,28 +130,36 @@ jobs:
           channel: stable
           cache: true
       - run: flutter build windows --release
-      # Inno Setup installer (per-user by default, no admin prompt) with a
-      # Start menu entry and an uninstaller. The version comes from pubspec.
-      - name: Build installer
+      - name: Package Windows installer and portable ZIP
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          SIGNING_RUNNER: ${{ vars.WINDOWS_SIGNING_RUNNER }}
+          SIGNING_THUMBPRINT: ${{ vars.WINDOWS_SIGNING_THUMBPRINT }}
+          PROTECTED_TAG: ${{ github.repository == 'ontola/spaceman' && github.event_name == 'push' && github.ref_protected }}
         run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) {
+          $arguments = @{}
+          if ($env:RELEASE_TAG) {
+            $arguments.ReleaseTag = $env:RELEASE_TAG
+            if ($env:SIGNING_RUNNER -or $env:SIGNING_THUMBPRINT) {
+              if ($env:PROTECTED_TAG -ne 'true' -or !$env:SIGNING_RUNNER -or !$env:SIGNING_THUMBPRINT) {
+                throw 'Signing requires a protected release tag, runner and certificate thumbprint.'
+              }
+              $arguments.SigningThumbprint = $env:SIGNING_THUMBPRINT
+            }
+          }
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            if ($arguments.SigningThumbprint) { throw 'Preinstall Inno Setup on the signing runner.' }
             choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          # Flutter apps need the Visual C++ runtime; ship it next to the
-          # .exe so SpaceMan also starts on PCs that never installed it.
-          foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
-            Copy-Item "$env:WINDIR\System32\$dll" build\windows\x64\runner\Release\
-          }
-          $version = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([^+\s]+)').Matches[0].Groups[1].Value
-          & $iscc "/DAppVersion=$version" windows\installer\spaceman.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Move-Item build\installer\SpaceMan-Windows-Setup.exe SpaceMan-Windows-Setup.exe
+          ./tool/package_windows.ps1 @arguments
       - uses: actions/upload-artifact@v4
         with:
           name: SpaceMan-Windows
-          path: SpaceMan-Windows-Setup.exe
+          path: |
+            build/installer/SpaceMan-Windows-Setup.exe
+            build/installer/SpaceMan-Windows-Portable.zip
 
   android:
     runs-on: ubuntu-latest
@@ -210,7 +220,7 @@ jobs:
             SpaceMan-Linux-x86_64.tar.gz
 
   publish:
-    needs: [macos, windows, linux, android]
+    needs: [flutter, rust, macos, windows, linux, android]
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
@@ -228,9 +238,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" SpaceMan-macOS.dmg SpaceMan-Windows-Setup.exe SpaceMan-Linux-x86_64.AppImage SpaceMan-Linux-x86_64.tar.gz SpaceMan-Android.apk \
+          gh release create "$GITHUB_REF_NAME" SpaceMan-macOS.dmg SpaceMan-Windows-Setup.exe SpaceMan-Windows-Portable.zip SpaceMan-Linux-x86_64.AppImage SpaceMan-Linux-x86_64.tar.gz SpaceMan-Android.apk \
             --title "SpaceMan $GITHUB_REF_NAME" --generate-notes --latest \
-            --notes "macOS: open the .dmg and drag SpaceMan to Applications (if macOS says it cannot check the app, right-click it and choose Open). Windows (unsigned): run SpaceMan-Windows-Setup.exe, and if SmartScreen warns, choose More info, Run anyway. Linux: make SpaceMan-Linux-x86_64.AppImage executable and run it, or unpack the .tar.gz. Android: open SpaceMan-Android.apk on your phone and allow installing from this source."
+            --notes "macOS: open the .dmg and drag SpaceMan to Applications (if macOS says it cannot check the app, right-click it and choose Open). Windows: run SpaceMan-Windows-Setup.exe, or extract SpaceMan-Windows-Portable.zip and launch SpaceMan.exe. Linux: make SpaceMan-Linux-x86_64.AppImage executable and run it, or unpack the .tar.gz. Android: open SpaceMan-Android.apk on your phone and allow installing from this source."
       # Pushes and pull requests into main share the "dev" release; a pull
       # request stacked on another branch gets its own, so they don't
       # overwrite each other's builds.
@@ -243,6 +253,6 @@ jobs:
           TAG: ${{ (github.event_name == 'push' || github.base_ref == 'main') && 'dev' || format('dev-pr-{0}', github.event.number) }}
         run: |
           gh release delete "$TAG" --yes --cleanup-tag || true
-          gh release create "$TAG" SpaceMan-macOS.dmg SpaceMan-Windows-Setup.exe SpaceMan-Linux-x86_64.AppImage SpaceMan-Linux-x86_64.tar.gz SpaceMan-Android.apk --prerelease --target "$SHA" \
+          gh release create "$TAG" SpaceMan-macOS.dmg SpaceMan-Windows-Setup.exe SpaceMan-Windows-Portable.zip SpaceMan-Linux-x86_64.AppImage SpaceMan-Linux-x86_64.tar.gz SpaceMan-Android.apk --prerelease --target "$SHA" \
             --title "Development build" \
-            --notes "Latest builds ($SHA). macOS: open the .dmg and drag SpaceMan to Applications (if macOS says it cannot check the app, right-click it and choose Open). Windows (unsigned): run SpaceMan-Windows-Setup.exe, and if SmartScreen warns, choose More info, Run anyway. Linux: make SpaceMan-Linux-x86_64.AppImage executable and run it, or unpack the .tar.gz. Android: open SpaceMan-Android.apk on your phone and allow installing from this source."
+            --notes "Latest builds ($SHA). macOS: open the .dmg and drag SpaceMan to Applications (if macOS says it cannot check the app, right-click it and choose Open). Windows: run SpaceMan-Windows-Setup.exe, or extract SpaceMan-Windows-Portable.zip and launch SpaceMan.exe. Linux: make SpaceMan-Linux-x86_64.AppImage executable and run it, or unpack the .tar.gz. Android: open SpaceMan-Android.apk on your phone and allow installing from this source."

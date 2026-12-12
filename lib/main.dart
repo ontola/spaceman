@@ -15,13 +15,16 @@ import 'widgets/help.dart';
 import 'widgets/logo.dart';
 import 'widgets/scan_header.dart';
 import 'widgets/selection_bar.dart';
+import 'widgets/settings.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init();
   final model = AppModel();
+  await model.prepare();
+  final background = canOpenUrl && await model.startDesktop();
   runApp(SpaceManApp(model: model));
-  model.performance.start();
+  model.performance.start(background: background);
   await model.init();
 }
 
@@ -92,6 +95,8 @@ class _HomePageState extends State<HomePage> {
           2 => ProtectedScreen(model: model),
           AppModel.performanceTab => PerformanceScreen(
             recorder: model.performance,
+            preferences: model.preferences,
+            settingsButton: SettingsButton(model: model),
           ),
           _ => AppsScreen(model: model),
         };
@@ -113,7 +118,7 @@ class _HomePageState extends State<HomePage> {
                 final body = Column(
                   children: [
                     if (model.tab != AppModel.performanceTab) ...[
-                      ScanHeader(model: model, showHelp: !wide),
+                      ScanHeader(model: model, showSettings: !wide),
                       const Divider(height: 1),
                     ],
                     Expanded(child: page),
@@ -153,20 +158,24 @@ class _HomePageState extends State<HomePage> {
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
-                              const HelpButton(),
-                              const SizedBox(height: 8),
-                              canOpenUrl
-                                  ? Tooltip(
-                                      message: 'SpaceMan website',
-                                      child: MouseRegion(
-                                        cursor: SystemMouseCursors.click,
-                                        child: GestureDetector(
-                                          onTap: () => openUrl(websiteUrl),
-                                          child: const SpaceManLogo(size: 40),
+                              if (constraints.maxHeight > 500)
+                                const HelpButton(),
+                              SettingsButton(model: model),
+                              if (constraints.maxHeight > 450) ...[
+                                const SizedBox(height: 8),
+                                canOpenUrl
+                                    ? Tooltip(
+                                        message: 'SpaceMan website',
+                                        child: MouseRegion(
+                                          cursor: SystemMouseCursors.click,
+                                          child: GestureDetector(
+                                            onTap: () => openUrl(websiteUrl),
+                                            child: const SpaceManLogo(size: 40),
+                                          ),
                                         ),
-                                      ),
-                                    )
-                                  : const SpaceManLogo(size: 40),
+                                      )
+                                    : const SpaceManLogo(size: 40),
+                              ],
                             ],
                           ),
                         ),

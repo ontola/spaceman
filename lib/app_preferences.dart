@@ -1,0 +1,102 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'history_chart_data.dart';
+
+const historyRanges = [1, 5, 15, 60, 360, 1440];
+const retentionOptions = [15, 60, 360, 1440];
+
+String historyDuration(int minutes) =>
+    minutes < 60 ? '$minutes min' : '${minutes ~/ 60} h';
+
+/// Small, per-user preferences. Never persist selected PIDs, file paths or
+/// a held timestamp here.
+class AppPreferences {
+  bool tray = false;
+  bool startWithWindows = false;
+  bool autoUpdates = false;
+  bool rememberView = true;
+  int retentionMinutes = 1440;
+  int tab = 0;
+  int minutes = 5;
+  HistoryScope scope = HistoryScope.processes;
+  bool byCore = false;
+  final expanded = <HistoryMetric>{};
+  DateTime? lastCheck;
+  // Session only. A restarted application is a different process.
+  ({HistorySeriesKey key, String name})? following;
+  File? _file;
+  Future<void> _pending = Future.value();
+
+  Future<void> load(Directory directory) async {
+    final file = _file = File('${directory.path}/preferences.json');
+    try {
+      final json = jsonDecode(await file.readAsString());
+      if (json is! Map<String, dynamic>) return;
+      tray = json['tray'] == true;
+      startWithWindows = json['startWithWindows'] == true;
+      autoUpdates = json['autoUpdates'] == true;
+      lastCheck = DateTime.tryParse(json['lastCheck'].toString());
+      rememberView = json['rememberView'] != false;
+      final retention = json['retentionMinutes'];
+      if (retention is int && retentionOptions.contains(retention)) {
+        retentionMinutes = retention;
+      }
+      if (!rememberView) return;
+      final lastTab = json['tab'];
+      if (lastTab is int && lastTab >= 0) tab = lastTab;
+      final range = json['minutes'];
+      if (range is int &&
+          historyRanges.contains(range) &&
+          range <= retentionMinutes) {
+        minutes = range;
+      }
+      byCore = json['byCore'] == true;
+      scope =
+          HistoryScope.values
+              .where((s) => s.name == json['scope'])
+              .firstOrNull ??
+          scope;
+      final panels = json['expanded'];
+      if (panels is List) {
+        expanded.addAll(
+          HistoryMetric.values.where((m) => panels.contains(m.name)),
+        );
+      }
+    } on FileSystemException {
+      // First launch, or the configuration directory isn't available.
+    } on FormatException {
+      // A damaged preference file should never prevent startup.
+    }
+  }
+
+  /// Keep consecutive toggles in order, even while the first write is pending.
+  Future<void> save() {
+    final file = _file;
+    if (file == null) return _pending;
+    final contents = jsonEncode({
+      'tray': tray,
+      'startWithWindows': startWithWindows,
+      'autoUpdates': autoUpdates,
+      'lastCheck': lastCheck?.toUtc().toIso8601String(),
+      'retentionMinutes': retentionMinutes,
+      'rememberView': rememberView,
+      if (rememberView) ...{
+        'tab': tab,
+        'minutes': minutes,
+        'scope': scope.name,
+        'byCore': byCore,
+        'expanded': [for (final metric in expanded) metric.name],
+      },
+    });
+    return _pending = _pending.then((_) async {
+      try {
+        await file.writeAsString(contents);
+      } on FileSystemException {
+        // Preferences still apply for this session on a read-only profile.
+      }
+    });
+  }
+
+  Future<void> get pending => _pending;
+}

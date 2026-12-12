@@ -14,7 +14,8 @@ void main() {
         'spaceman_history_test',
       );
       addTearDown(() => directory.delete(recursive: true));
-      final archive = ProcessHistoryArchive(directory);
+      final archive = ProcessHistoryArchive(directory)
+        ..retention = const Duration(minutes: 15);
       final now = DateTime(2026, 12, 11, 12);
       final old = ProcessHistoryFrame(
         time: now.subtract(const Duration(minutes: 17)),
@@ -184,5 +185,142 @@ void main() {
       expect(frame.gpus, isEmpty);
       expect(frame.disks, isEmpty);
     }
+  });
+
+  test(
+    'averages older counters per process lifetime and never joins a gap',
+    () {
+      final now = DateTime.utc(2026, 12, 12, 12);
+      final start = now.subtract(const Duration(minutes: 20));
+      ProcessHistoryFrame reading(
+        int second,
+        double value, {
+        String instance = 'a',
+        bool gap = false,
+      }) {
+        return ProcessHistoryFrame(
+          time: start.add(Duration(seconds: second)),
+          gapBefore: gap,
+          processes: [
+            ProcessResourceLoad(
+              appId: 'app',
+              pid: 40,
+              startedAt: 123,
+              instanceId: instance,
+              name: 'Renderer',
+              cpuPercent: value,
+              readBytesPerSecond: value == 10 ? null : value,
+              sendBytesPerSecond: 0,
+            ),
+          ],
+          cpuPercent: value,
+          corePercents: [value, null],
+          gpus: [GpuLoad(name: 'Display', busyPercent: value)],
+          disks: [DiskLoad(name: 'SSD', writeBytesPerSecond: value)],
+          receiveBytesPerSecond: value,
+        );
+      }
+
+      final frames = [
+        reading(2, 10),
+        reading(4, 30),
+        reading(6, 50, instance: 'b'),
+        reading(40, 90, gap: true),
+        reading(42, 30),
+      ];
+      compactHistory(frames, now, historyRetention);
+      expect(frames, hasLength(2));
+      final first = frames.first;
+      expect(first.time, start.add(const Duration(seconds: 4)));
+      expect(first.cpuPercent, 30);
+      expect(first.corePercents, [30, null]);
+      expect(first.gpus.single.busyPercent, 30);
+      expect(first.disks.single.writeBytesPerSecond, 30);
+      expect(first.receiveBytesPerSecond, 30);
+      expect(first.processes.map((p) => p.instanceId), ['a', 'b']);
+      expect(first.processes.first.cpuPercent, closeTo(40 / 3, 1e-8));
+      expect(first.processes.last.cpuPercent, closeTo(50 / 3, 1e-8));
+      expect(first.processes.first.readBytesPerSecond, 15);
+      expect(first.processes.first.sendBytesPerSecond, 0);
+      expect(first.processes.first.receiveBytesPerSecond, isNull);
+      expect(frames.last.gapBefore, isTrue);
+      expect(frames.last.cpuPercent, 60);
+    },
+  );
+
+  test('a day of readings stays bounded without losing recent samples', () {
+    final now = DateTime.utc(2026, 12, 12, 12);
+    final frames = [
+      for (var second = 86402; second >= 0; second -= 2)
+        ProcessHistoryFrame(
+          time: now.subtract(Duration(seconds: second)),
+          processes: const [],
+          cpuPercent: second.isEven ? 50 : null,
+        ),
+    ];
+    final latest = frames.last;
+    compactHistory(frames, now, historyRetention);
+    // 18 hours of five-minute summaries, 345 minute summaries, 451 live.
+    expect(frames, hasLength(216 + 345 + 451));
+    expect(frames.first.time.isBefore(now.subtract(historyRetention)), isFalse);
+    expect(frames.last, same(latest));
+    final compact = List.of(frames);
+    compactHistory(frames, now, historyRetention);
+    expect(frames, orderedEquals(compact));
+    compactHistory(frames, now, const Duration(minutes: 15));
+    expect(frames, hasLength(451));
+    expect(frames.first.time, now.subtract(const Duration(minutes: 15)));
+  });
+
+  test('compacts closed minute files, restores older history and prunes on request', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'spaceman_compact_test',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final archive = ProcessHistoryArchive(directory);
+    final start = DateTime.utc(2026, 12, 12, 10);
+    final now = start.add(const Duration(minutes: 30));
+    for (final second in [0, 2, 60, 62]) {
+      await archive.append(
+        ProcessHistoryFrame(
+          time: start.add(Duration(seconds: second)),
+          cpuPercent: second.toDouble(),
+          processes: const [
+            ProcessResourceLoad(
+              appId: 'app',
+              pid: 4,
+              name: 'Editor',
+              startedAt: 10,
+              executablePath: '/private-folder/Editor',
+            ),
+          ],
+        ),
+      );
+    }
+    await archive.append(
+      ProcessHistoryFrame(time: now, gapBefore: true, processes: const []),
+    );
+    final reopened = ProcessHistoryArchive(directory);
+    final halfHour = await reopened.restore(now);
+    expect(halfHour.map((f) => f.cpuPercent), [1, 61, null]);
+    expect(halfHour.first.processes.single.executablePath, isNull);
+    expect(halfHour.first.restored, isTrue);
+    expect(halfHour.last.gapBefore, isTrue);
+    expect(
+      directory.listSync().where((file) => file.path.endsWith('-1m.bin')),
+      hasLength(2),
+    );
+
+    final later = now.add(const Duration(hours: 8));
+    final byFive = await reopened.restore(later);
+    expect(byFive.map((f) => f.cpuPercent), [31, null]);
+    expect(
+      directory.listSync().where((file) => file.path.endsWith('-5m.bin')),
+      hasLength(2),
+    );
+    expect((await reopened.restore(later)).first.cpuPercent, 31);
+    reopened.retention = const Duration(hours: 6);
+    await reopened.prune(later);
+    expect(directory.listSync(), isEmpty);
   });
 }

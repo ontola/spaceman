@@ -53,6 +53,20 @@ enum HistoryMetric {
 
   // GPU readings are peaks of individual engines and cannot be added.
   double combine(double a, double b) => this == gpu ? math.max(a, b) : a + b;
+
+  bool isPercentage({bool system = false}) => switch (this) {
+    cpu || gpu || diskActive => true,
+    memory => system,
+    _ => false,
+  };
+
+  String format(double? v, {bool system = false}) {
+    if (v == null) return '—';
+    if (isPercentage(system: system)) {
+      return '${v.toStringAsFixed(v % 1 == 0 ? 0 : 1)}%';
+    }
+    return '${formatBytes(v.round())}${this == memory ? '' : '/s'}';
+  }
 }
 
 enum HistoryScope {
@@ -97,9 +111,12 @@ typedef HistorySeriesKey = ({
 HistorySeriesKey _systemSeries(String name) =>
     (app: name, pid: -2, started: 0, instance: null);
 
+HistorySeriesKey processKey(ProcessResourceLoad p) =>
+    (app: p.appId, pid: p.pid, started: p.startedAt, instance: p.instanceId);
+
 HistorySeriesKey _identity(ProcessResourceLoad p, bool groupApps) => groupApps
     ? (app: p.appId, pid: -1, started: 0, instance: null)
-    : (app: p.appId, pid: p.pid, started: p.startedAt, instance: p.instanceId);
+    : processKey(p);
 
 typedef HistoryCandidate = ({HistorySeriesKey key, String name, double? value});
 
@@ -168,6 +185,7 @@ class HistoryChartData {
     this.metric, {
     required this.groupApps,
     HistorySeriesKey? pin,
+    HistorySeriesKey? followed,
     HistoryChartData? previous,
   }) : system = false {
     final prior =
@@ -202,11 +220,17 @@ class HistoryChartData {
     final ranked = _scores.keys.where((p) => _scores[p]!.measured > 0).toList()
       ..sort(_compareUsage);
     hasSeriesData = ranked.isNotEmpty;
-    final visible = ranked.take(6).toList();
-    if (pin != null && names.containsKey(pin) && !visible.contains(pin)) {
-      if (visible.length == 6) visible.removeLast();
-      visible.add(pin);
-    }
+    // Retain a local search pin alongside the shared process selection.
+    final selected = <HistorySeriesKey>{
+      if (pin != null && names.containsKey(pin)) pin,
+      if (followed != null && (_scores[followed]?.measured ?? 0) > 0) followed,
+    };
+    final visible = [
+      ...selected,
+      ...ranked
+          .where((key) => !selected.contains(key))
+          .take(6 - selected.length),
+    ];
     // A band keeps its vertical order when processes change rank.
     visible.sort(_compareProcesses);
     bands.addAll(visible);
@@ -288,7 +312,7 @@ class HistoryChartData {
   }
 
   double _scale(double peak) {
-    final base = _percent ? 100.0 : 1.0;
+    final base = metric.isPercentage(system: system) ? 100.0 : 1.0;
     if (peak <= base) {
       return base;
     } else {
@@ -502,20 +526,7 @@ class HistoryChartData {
   double cursorPosition(int target) =>
       frames.spanMs == 0 ? .5 : (target - frames.timeMs(0)) / frames.spanMs;
 
-  bool get _percent => switch (metric) {
-    HistoryMetric.cpu || HistoryMetric.gpu || HistoryMetric.diskActive => true,
-    HistoryMetric.memory => system,
-    _ => false,
-  };
-
-  String _formatPercent(double v) =>
-      '${v.toStringAsFixed(v % 1 == 0 ? 0 : 1)}%';
-
-  String format(double? v) {
-    if (v == null) return '—';
-    if (_percent) return _formatPercent(v);
-    return '${formatBytes(v.round())}${metric == HistoryMetric.memory ? '' : '/s'}';
-  }
+  String format(double? v) => metric.format(v, system: system);
 
   String summary(int? index) {
     if (index == null) return '—';
@@ -529,7 +540,7 @@ class HistoryChartData {
       HistoryMetric.memory =>
         frame.memoryPercent == null
             ? format(sum())
-            : _formatPercent(frame.memoryPercent!),
+            : metric.format(frame.memoryPercent, system: true),
       HistoryMetric.gpu => format(
         peak(frame.gpus.map((g) => g.busyPercent).nonNulls) ?? peak(values),
       ),

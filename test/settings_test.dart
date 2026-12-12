@@ -1,0 +1,226 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:spaceman/app_model.dart';
+import 'package:spaceman/app_preferences.dart';
+import 'package:spaceman/app_updates.dart';
+import 'package:spaceman/desktop_integration.dart';
+import 'package:spaceman/history_chart_data.dart';
+import 'package:spaceman/main.dart';
+import 'package:spaceman/process_history.dart';
+
+import 'support/fake_core.dart';
+
+class _Desktop implements DesktopIntegration {
+  VoidCallback? openPerformance;
+  bool tray = false;
+  bool startup = false;
+
+  @override
+  Future<bool> initialize({
+    required bool tray,
+    required VoidCallback onOpenPerformance,
+  }) async {
+    openPerformance = onOpenPerformance;
+    return tray;
+  }
+
+  @override
+  Future<void> configure({
+    required bool tray,
+    required bool startWithWindows,
+  }) async {
+    this.tray = tray;
+    startup = startWithWindows;
+  }
+}
+
+void main() {
+  final core = setUpFakes();
+  late Directory tmp;
+  late Directory support;
+
+  setUp(() {
+    tmp = Directory.systemTemp.createTempSync('spaceman_settings');
+    support = Directory('${tmp.path}/support')..createSync();
+    PathProviderPlatform.instance = FakePathProvider(tmp.path);
+    core.reset(root: '${tmp.path}/home');
+    Directory(core.root).createSync();
+  });
+  tearDown(() => tmp.deleteSync(recursive: true));
+
+  test('restores panels and retention; forgetting a view keeps general preferences', () async {
+    final prefs = AppPreferences();
+    await prefs.load(support);
+    prefs
+      ..tab = AppModel.performanceTab
+      ..byCore = true
+      ..scope = HistoryScope.applications
+      ..tray = true
+      ..retentionMinutes = 360
+      ..minutes = 60;
+    prefs.expanded.addAll([HistoryMetric.cpu, HistoryMetric.gpu]);
+    unawaited(prefs.save());
+    prefs.minutes = 360;
+    await prefs.save();
+
+    final restored = AppPreferences();
+    await restored.load(support);
+    expect(restored.tab, AppModel.performanceTab);
+    expect(restored.byCore, isTrue);
+    expect(restored.scope, HistoryScope.applications);
+    expect(restored.minutes, 360);
+    expect(restored.expanded, {HistoryMetric.cpu, HistoryMetric.gpu});
+
+    restored.rememberView = false;
+    await restored.save();
+    final reset = AppPreferences();
+    await reset.load(support);
+    expect(reset.tab, 0);
+    expect(reset.byCore, isFalse);
+    expect(reset.scope, HistoryScope.processes);
+    expect(reset.minutes, 5);
+    expect(reset.expanded, isEmpty);
+    expect(reset.tray, isTrue);
+    expect(reset.retentionMinutes, 360);
+  });
+
+  test('damaged or obsolete settings do not prevent launch', () async {
+    final file = File('${support.path}/preferences.json');
+    for (final contents in ['{', '[]', 'null']) {
+      await file.writeAsString(contents);
+      final prefs = AppPreferences();
+      await prefs.load(support);
+      expect(prefs.minutes, 5);
+      expect(prefs.autoUpdates, isFalse);
+    }
+    await file.writeAsString('''{
+      "tab": 999, "retentionMinutes": 60, "minutes": 360,
+      "scope": "unknown", "byCore": "yes", "lastCheck": "invalid",
+      "expanded": ["cpu", null, 9, "future", "cpu"]
+    }''');
+    final model = AppModel();
+    addTearDown(model.dispose);
+    await model.prepare();
+    expect(model.tab, 0);
+    expect(model.performance.retention, const Duration(hours: 1));
+    expect(model.preferences.minutes, 5);
+    expect(model.preferences.byCore, isFalse);
+    expect(model.preferences.scope, HistoryScope.processes);
+    expect(model.preferences.expanded, {HistoryMetric.cpu});
+    expect(model.preferences.lastCheck, isNull);
+  });
+
+  for (final background in [false, true]) {
+    test(
+      'opening Performance defers the first scan until Explore (tray: $background)',
+      () async {
+        final prefs = AppPreferences();
+        await prefs.load(support);
+        prefs.tab = background ? 0 : AppModel.performanceTab;
+        prefs.tray = background;
+        await prefs.save();
+        final desktop = _Desktop();
+        final model = AppModel(desktop: desktop);
+        addTearDown(model.dispose);
+        await model.prepare();
+        expect(await model.startDesktop(), background);
+        await model.init();
+        expect(model.tab, AppModel.performanceTab);
+        expect(core.lastScan, isNull);
+        final started = Completer<void>();
+        model.addListener(() {
+          if (model.scanning && !started.isCompleted) started.complete();
+        });
+        model.showTab(0);
+        await started.future.timeout(const Duration(seconds: 5));
+        expect(core.lastScan?.root, core.root);
+        final scan = core.scan;
+        desktop.openPerformance!();
+        expect(model.tab, AppModel.performanceTab);
+        model.showTab(0);
+        await model.preferences.pending;
+        expect(core.scan, same(scan));
+      },
+    );
+  }
+
+  for (final width in [390.0, 1200.0]) {
+    testWidgets(
+      'settings and update choices from Performance at width $width',
+      (tester) async {
+        tester.view.physicalSize = Size(width, 850);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        var checks = 0;
+        final updates = AppUpdates(
+          latest: () async {
+            checks++;
+            return {'tag_name': 'v0.0.1', 'draft': false, 'prerelease': false};
+          },
+        );
+        final desktop = _Desktop();
+        final model = AppModel(updates: updates, desktop: desktop);
+        addTearDown(model.dispose);
+        model.tab = AppModel.performanceTab;
+        model.preferences.minutes = 360;
+        model.performance.frames.add(
+          ProcessHistoryFrame(
+            time: DateTime.now(),
+            cpuPercent: 23,
+            processes: const [],
+          ),
+        );
+        await tester.pumpWidget(SpaceManApp(model: model));
+        await tester.pumpAndSettle();
+
+        Future<void> tap(Finder finder) async {
+          await tester.ensureVisible(finder);
+          await tester.pumpAndSettle();
+          await tester.tap(finder);
+          await tester.pumpAndSettle();
+        }
+
+        await tap(find.byTooltip('Settings'));
+        expect(find.text('Settings'), findsOneWidget);
+        await tap(find.text('Remember my view'));
+        expect(model.preferences.rememberView, isFalse);
+        if (Platform.isWindows) {
+          await tap(find.text('Keep running in the system tray'));
+          expect(desktop.tray, isTrue);
+          expect(desktop.startup, isFalse);
+          await tap(find.text('Start with Windows'));
+          expect(desktop.startup, isTrue);
+        }
+        final retention = find.byKey(const ValueKey('history-retention'));
+        await tap(retention);
+        await tap(find.text('1 h').last);
+        await tap(find.text('Cancel'));
+        expect(model.preferences.retentionMinutes, 1440);
+        expect(model.preferences.minutes, 360);
+        await tap(retention);
+        await tap(find.text('1 h').last);
+        await tap(find.text('Shorten history'));
+        expect(model.performance.retention, const Duration(hours: 1));
+        expect(model.preferences.minutes, 60);
+
+        expect(checks, 0);
+        await tap(find.text('Check for updates'));
+        expect(checks, 1);
+        expect(find.text('SpaceMan is up to date.'), findsOneWidget);
+        await tap(find.text('Check automatically'));
+        expect(model.preferences.autoUpdates, isTrue);
+        expect(checks, 2);
+        await tap(find.text('Check automatically'));
+        expect(model.preferences.autoUpdates, isFalse);
+        await tap(find.byTooltip('Close'));
+        expect(find.text('Settings'), findsNothing);
+        expect(find.text('Last 1 h'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+}

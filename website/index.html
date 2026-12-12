@@ -89,7 +89,7 @@
   h2 { font-size: 30px; margin: 0 0 10px; letter-spacing: -0.01em; }
   .sub { color: var(--muted); margin: 0 0 36px; max-width: 60ch; }
 
-  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .features { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
   .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
   .card h3 { margin: 0 0 8px; font-size: 19px; }
   .card p { margin: 0; color: var(--muted); font-size: 16px; }
@@ -143,7 +143,7 @@
           <a class="btn" data-os="linux" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-Linux-x86_64.AppImage">Linux <small>AppImage</small></a>
           <a class="btn" data-os="android" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-Android.apk">Android <small>.apk</small></a>
         </div>
-        <p class="note">Signed and notarized for macOS. Other formats on the <a href="https://github.com/ontola/spaceman/releases">releases page</a>.</p>
+        <p class="note">Windows portable ZIP and other formats on the <a href="https://github.com/ontola/spaceman/releases">releases page</a>.</p>
       </div>
       <img class="shot" src="screenshots/desktop-treemap.png" alt="SpaceMan on macOS showing a treemap of a home folder">
     </div>
@@ -153,12 +153,16 @@
 <main>
   <section>
     <div class="wrap">
-      <h2>Find it, clean it, keep it safe</h2>
+      <h2>Find out where your resources go</h2>
       <p class="sub">SpaceMan shows your disk as a treemap or a sorted list, then points out what you can usually remove without missing it.</p>
       <div class="features">
         <div class="card">
           <h3>Explore</h3>
           <p>Drill through folders, largest first, as a treemap or a list with sizes and shares. Results appear while the scan is still running.</p>
+        </div>
+        <div class="card">
+          <h3>Performance</h3>
+          <p>See which processes used your CPU, memory, GPU, disks and network. Follow a process across graphs and review up to 24 hours of local history.</p>
         </div>
         <div class="card">
           <h3>Clean up</h3>
@@ -222,14 +226,16 @@
       <h2>Questions</h2>
       <h3>Is it safe?</h3>
       <p>SpaceMan only removes what you select. On desktop, items go to the Trash or Recycle Bin, so you can restore them. Folders apps expect to exist, like caches, are emptied instead of removed.</p>
-      <h3>Windows warns about the installer.</h3>
-      <p>The Windows installer is not code-signed yet. Choose <em>More info</em>, then <em>Run anyway</em>. It installs for your user only and needs no admin rights.</p>
+      <h3>How do I install on Windows?</h3>
+      <p>Run the setup for your Windows account. You can also extract the portable ZIP from the release and open SpaceMan.exe. In Settings you can choose to start with Windows and keep measuring in the system tray.</p>
+      <h3>How do I update SpaceMan?</h3>
+      <p>Open Settings and choose Check for updates. Daily checks are optional. Signed per-user Windows installations can install verified updates on exit. Other desktop builds link to the release page.</p>
       <h3>How do I run the Linux version?</h3>
       <p>Make the AppImage executable (<code>chmod +x SpaceMan-Linux-x86_64.AppImage</code>) and run it. A <code>.tar.gz</code> is also on the releases page.</p>
       <h3>Why does macOS ask for Full Disk Access?</h3>
       <p>Only if you want to scan protected places like Mail or Messages. Without it, SpaceMan scans everything else.</p>
       <h3>Does it send my data anywhere?</h3>
-      <p>No. Scanning and cleanup happen on your device. There are no accounts and no tracking.</p>
+      <p>Scans, cleanup and process history stay on your device. Update checks contact GitHub for release information. There are no accounts and no tracking.</p>
     </div>
   </section>
 </main>

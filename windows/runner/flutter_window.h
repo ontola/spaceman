@@ -6,13 +6,14 @@
 
 #include <memory>
 
+#include "desktop_integration.h"
 #include "win32_window.h"
 
-// A window that does nothing but host a Flutter view.
+// Hosts the Flutter view and Windows shell integration.
 class FlutterWindow : public Win32Window {
  public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
-  explicit FlutterWindow(const flutter::DartProject& project);
+  FlutterWindow(const flutter::DartProject& project, bool background);
   virtual ~FlutterWindow();
 
  protected:
@@ -25,9 +26,11 @@ class FlutterWindow : public Win32Window {
  private:
   // The project to run.
   flutter::DartProject project_;
+  const bool background_;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+  std::unique_ptr<DesktopIntegration> desktop_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

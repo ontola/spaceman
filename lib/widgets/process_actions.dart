@@ -3,12 +3,13 @@ import 'dart:io' show File, pid;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../history_chart_data.dart';
 import '../platform.dart';
 import '../process_history.dart';
 import '../src/rust/api/performance.dart';
 import '../src/rust/core/performance.dart';
 
-enum _Action { reveal, copyPath, copyPid, end }
+enum _Action { follow, details, reveal, copyPath, copyPid, end }
 
 /// Keep the selected sample fixed while the chart continues to update.
 Future<void> showProcessMenu(
@@ -17,6 +18,9 @@ Future<void> showProcessMenu(
   required List<ProcessResourceLoad> processes,
   required ProcessHistoryFrame latest,
   required String Function(ProcessResourceLoad) usage,
+  HistorySeriesKey? followed,
+  void Function(HistorySeriesKey, String)? onFollow,
+  void Function(HistorySeriesKey, String)? onDetails,
 }) async {
   if (processes.isEmpty) return;
   final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
@@ -82,6 +86,7 @@ Future<void> showProcessMenu(
   final canEnd = current != null && process.pid > 1 && process.pid != pid;
   final name = process.name.isEmpty ? 'Process' : process.name;
   final title = '$name · PID ${process.pid}';
+  final key = processKey(process);
 
   PopupMenuItem<_Action> entry(
     _Action action,
@@ -142,6 +147,14 @@ Future<void> showProcessMenu(
         ),
       ),
       const PopupMenuDivider(),
+      if (onFollow != null)
+        entry(
+          _Action.follow,
+          Icons.track_changes,
+          key == followed ? 'Stop following' : 'Follow process',
+        ),
+      if (onDetails != null)
+        entry(_Action.details, Icons.insights, 'Usage details'),
       if (canReveal)
         entry(
           _Action.reveal,
@@ -176,6 +189,10 @@ Future<void> showProcessMenu(
 
   try {
     switch (action) {
+      case _Action.follow:
+        onFollow?.call(key, name);
+      case _Action.details:
+        onDetails?.call(key, name);
       case _Action.reveal:
         if (!hasPath) return;
         if (!await File(path).exists()) {
@@ -235,6 +252,8 @@ Future<void> showProcessMenu(
   } catch (error) {
     notify(
       'Couldn’t ${switch (action) {
+        _Action.follow => 'follow the process',
+        _Action.details => 'open usage details',
         _Action.reveal => 'show the file',
         _Action.copyPid || _Action.copyPath => 'copy to the clipboard',
         _Action.end => 'end $title',

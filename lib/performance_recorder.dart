@@ -22,6 +22,34 @@ class PerformanceRecorder extends ChangeNotifier with WidgetsBindingObserver {
   final DateTime Function() now;
 
   final frames = <ProcessHistoryFrame>[];
+  final _processPool = HistoryProcessPool();
+  Duration _retention = historyRetention;
+  Duration get retention => _retention;
+
+  set retention(Duration value) {
+    if (value < const Duration(minutes: 15) || value > historyRetention) {
+      throw ArgumentError.value(value, 'retention');
+    }
+    if (_retention == value) return;
+    final shorter = value < _retention;
+    _retention = value;
+    final archive = _archive;
+    if (archive != null) {
+      archive.retention = value;
+      if (shorter) unawaited(_pruneArchive(archive));
+    }
+    if (shorter) compactHistory(frames, now(), value);
+    notifyListeners();
+  }
+
+  Future<void> _pruneArchive(ProcessHistoryArchive archive) async {
+    try {
+      await archive.prune(now());
+    } on Exception {
+      // The next minute's normal maintenance will try again.
+    }
+  }
+
   bool failed = false;
   bool _started = false;
   bool _active = false;
@@ -37,13 +65,17 @@ class PerformanceRecorder extends ChangeNotifier with WidgetsBindingObserver {
   // Restored history may be visible before the first live sample arrives.
   bool get isLoading => _active && _gap && !failed;
 
-  void start() {
+  void start({bool background = false}) {
     if (_started || _disposed) return;
     _started = true;
     WidgetsBinding.instance.addObserver(this);
     _restoring = _openHistory();
     final state = WidgetsBinding.instance.lifecycleState;
-    if (state == null || _canRecord(state)) _resume();
+    if ((background && recordWhenHidden) ||
+        state == null ||
+        _canRecord(state)) {
+      _resume();
+    }
   }
 
   Future<void> _openHistory() async {
@@ -51,22 +83,22 @@ class PerformanceRecorder extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final archive = await openArchive!();
       if (_disposed) return;
+      _archive = archive;
+      archive.retention = retention;
       final restored = await archive.restore(now());
       if (_disposed) return;
-      _archive = archive;
-      frames.addAll(restored);
-      _trim(now());
+      // The first live reading may already be visible while the worker is
+      // decoding history from earlier sessions.
+      final first = frames.firstOrNull?.time;
+      frames.insertAll(
+        0,
+        restored.where((f) => first == null || f.time.isBefore(first)),
+      );
+      compactHistory(frames, now(), retention);
       notifyListeners();
     } on Exception {
       // The live chart also works when the cache directory is unavailable.
     }
-  }
-
-  void _trim(DateTime time) {
-    final oldest = time.subtract(historyRetention);
-    frames.removeWhere((f) => f.time.isBefore(oldest) || f.time.isAfter(time));
-    // Bound memory if two app instances recorded the same interval.
-    if (frames.length > 451) frames.removeRange(0, frames.length - 451);
   }
 
   bool _canRecord(AppLifecycleState state) =>
@@ -123,8 +155,6 @@ class PerformanceRecorder extends ChangeNotifier with WidgetsBindingObserver {
     var monitor = _idle;
     _idle = null;
     try {
-      await _restoring;
-      if (session != _session) return;
       if (monitor != null && frames.isNotEmpty) {
         final sinceLast = now().difference(frames.last.time);
         if (sinceLast.isNegative || sinceLast > const Duration(seconds: 10)) {
@@ -145,12 +175,13 @@ class PerformanceRecorder extends ChangeNotifier with WidgetsBindingObserver {
               (time.isBefore(frames.last.time) ||
                   time.difference(frames.last.time) >
                       const Duration(seconds: 10)));
-      _trim(time);
       _gap = false;
       final frame = ProcessHistoryFrame(
         time: time,
         gapBefore: interrupted,
-        processes: sample.processes,
+        processes: sample.processes
+            .map(_processPool.share)
+            .toList(growable: false),
         cpuPercent: sample.cpuPercent,
         busiestCorePercent: sample.busiestCorePercent,
         corePercents: sample.corePercents ?? const [],
@@ -161,8 +192,10 @@ class PerformanceRecorder extends ChangeNotifier with WidgetsBindingObserver {
         sendBytesPerSecond: sample.sendBytesPerSecond,
       );
       frames.add(frame);
+      compactHistory(frames, time, retention);
       notifyListeners();
       try {
+        await _restoring;
         await _archive?.append(frame);
       } on Exception {
         // A temporary cache write failure leaves the in-memory sample intact.

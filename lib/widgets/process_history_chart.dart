@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/gestures.dart' show GestureBinding, PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,6 +11,7 @@ import '../process_history.dart';
 import 'core_heatmap.dart';
 import 'history_chart_painter.dart';
 import 'process_actions.dart';
+import 'process_details.dart';
 
 export '../history_chart_data.dart' show HistoryMetric, HistoryScope;
 
@@ -112,6 +114,11 @@ class ProcessHistoryChart extends StatefulWidget {
     this.byCore = false,
     this.onToggleSize,
     this.onToggleCores,
+    this.followed,
+    this.onFollow,
+    this.latest,
+    this.onZoom,
+    this.historical = false,
     this.cursorController,
     this.palette,
   }) : assert(
@@ -125,6 +132,11 @@ class ProcessHistoryChart extends StatefulWidget {
   final bool byCore;
   final VoidCallback? onToggleSize;
   final VoidCallback? onToggleCores;
+  final HistorySeriesKey? followed;
+  final void Function(HistorySeriesKey, String)? onFollow;
+  final ProcessHistoryFrame? latest;
+  final bool historical;
+  final VoidCallback? Function(double x, bool zoomIn)? onZoom;
   final HistoryCursorController? cursorController;
   final HistoryPalette? palette;
   final List<ProcessHistoryFrame> frames;
@@ -185,6 +197,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     if (changedMetric) _pin = null;
     if (widget.byCore != oldWidget.byCore) _selectedY = null;
     if (changedMetric ||
+        widget.followed != oldWidget.followed ||
         widget.byCore != oldWidget.byCore ||
         !listEquals(widget.frames, _chart.frames)) {
       _refresh(_chart);
@@ -204,6 +217,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
             widget.metric,
             groupApps: _groupApps,
             pin: _pin,
+            followed: _groupApps ? null : widget.followed,
             previous: previous,
           );
     if (!_byCore) {
@@ -323,8 +337,12 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       context,
       global: global,
       processes: chart.processesFor(key, index),
-      latest: _chart.frames.last,
+      latest: widget.latest ?? _chart.frames.last,
       usage: (p) => chart.format(chart.metric.value(p)),
+      followed: widget.followed,
+      onFollow: widget.onFollow,
+      onDetails: (id, name) =>
+          showProcessDetails(context, chart.frames, id, name),
     );
   }
 
@@ -881,57 +899,84 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                             }
                             return KeyEventResult.handled;
                           },
-                          child: MouseRegion(
-                            cursor: widget.compact
-                                ? SystemMouseCursors.click
-                                : SystemMouseCursors.precise,
-                            onHover: (event) {
-                              // Space should work on the pointed graph without a preceding click.
-                              if (!_focus.hasFocus) _focus.requestFocus();
-                              inspect(event.localPosition, size);
+                          child: Listener(
+                            onPointerSignal: (event) {
+                              final zoom = widget.onZoom;
+                              if (zoom == null ||
+                                  event is! PointerScrollEvent ||
+                                  event.scrollDelta.dy == 0) {
+                                return;
+                              }
+                              if (widget.compact &&
+                                  !HardwareKeyboard.instance.isControlPressed) {
+                                return;
+                              }
+                              final x = (event.localPosition.dx / size.width)
+                                  .clamp(0.0, 1.0);
+                              final action = zoom(x, event.scrollDelta.dy < 0);
+                              if (action == null) return;
+                              GestureBinding.instance.pointerSignalResolver
+                                  .register(event, (_) {
+                                    if (mounted) action();
+                                  });
                             },
-                            onExit: (_) => _clearHover(),
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              // A compact row keeps its primary click for expansion.
-                              onTapUp: widget.compact || _chart.system
-                                  ? null
-                                  : openMenu,
-                              onSecondaryTapUp: _chart.system ? null : openMenu,
-                              onHorizontalDragUpdate: (details) =>
-                                  inspect(details.localPosition, size),
-                              onHorizontalDragEnd: (_) => _clearHover(),
-                              onHorizontalDragCancel: _clearHover,
-                              child: Stack(
-                                children: [
-                                  CustomPaint(
-                                    key: const ValueKey('process-history-plot'),
-                                    size: size,
-                                    painter: _byCore
-                                        ? CoreHeatmapPainter(
-                                            frames: frames,
-                                            coreCount: _chart.bands.length,
-                                            colors: scheme,
-                                            cursorFraction: _cursor == null
-                                                ? null
-                                                : _chart.cursorPosition(
-                                                    _cursor!,
-                                                  ),
-                                            activeCore: band,
-                                          )
-                                        : HistoryChartPainter(
-                                            _chart,
-                                            colors,
-                                            scheme.outlineVariant,
-                                            scheme.onSurface,
-                                            _cursor,
-                                            band,
-                                            _pin,
-                                          ),
-                                  ),
-                                  if (band != null && selected != null)
-                                    _hoverLabel(size, selected, band),
-                                ],
+                            child: MouseRegion(
+                              cursor: widget.compact
+                                  ? SystemMouseCursors.click
+                                  : SystemMouseCursors.precise,
+                              onHover: (event) {
+                                // Space should work on the pointed graph without a preceding click.
+                                if (!_focus.hasFocus) _focus.requestFocus();
+                                inspect(event.localPosition, size);
+                              },
+                              onExit: (_) => _clearHover(),
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                // A compact row keeps its primary click for expansion.
+                                onTapUp: widget.compact || _chart.system
+                                    ? null
+                                    : openMenu,
+                                onSecondaryTapUp: _chart.system
+                                    ? null
+                                    : openMenu,
+                                onHorizontalDragUpdate: (details) =>
+                                    inspect(details.localPosition, size),
+                                onHorizontalDragEnd: (_) => _clearHover(),
+                                onHorizontalDragCancel: _clearHover,
+                                child: Stack(
+                                  children: [
+                                    CustomPaint(
+                                      key: const ValueKey(
+                                        'process-history-plot',
+                                      ),
+                                      size: size,
+                                      painter: _byCore
+                                          ? CoreHeatmapPainter(
+                                              frames: frames,
+                                              coreCount: _chart.bands.length,
+                                              colors: scheme,
+                                              cursorFraction: _cursor == null
+                                                  ? null
+                                                  : _chart.cursorPosition(
+                                                      _cursor!,
+                                                    ),
+                                              activeCore: band,
+                                            )
+                                          : HistoryChartPainter(
+                                              _chart,
+                                              colors,
+                                              scheme.outlineVariant,
+                                              scheme.onSurface,
+                                              _cursor,
+                                              band,
+                                              _pin,
+                                              followed: widget.followed,
+                                            ),
+                                    ),
+                                    if (band != null && selected != null)
+                                      _hoverLabel(size, selected, band),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -1073,6 +1118,12 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       return onTap == null ? content : InkWell(onTap: onTap, child: content);
     }
 
+    final tracked = widget.followed == null || _chart.system
+        ? -1
+        : _chart.bands.indexOf(widget.followed);
+    final order = compact && tracked >= 0
+        ? [tracked, ..._chart.legendOrder.where((b) => b != tracked)]
+        : _chart.legendOrder;
     final limit = switch ((compact, _byCore, narrow)) {
       (false, true, _) => 8,
       (false, false, _) => _chart.legendOrder.length,
@@ -1088,7 +1139,9 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
             children: [
               Expanded(
                 child: Text(
-                  _cursor == null ? 'Latest · $readingTime' : readingTime,
+                  _cursor == null && !widget.historical
+                      ? 'Latest · $readingTime'
+                      : readingTime,
                   style: theme.textTheme.titleSmall,
                 ),
               ),
@@ -1099,7 +1152,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                 maintainSize: true,
                 child: TextButton(
                   onPressed: _inspection.clear,
-                  child: const Text('Live'),
+                  child: Text(widget.historical ? 'Release' : 'Live'),
                 ),
               ),
             ],
@@ -1117,12 +1170,12 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         if (compact && index == null)
           Text('No sample in this gap.', style: theme.textTheme.labelSmall)
         else
-          for (final b in _chart.legendOrder.take(limit))
+          for (final b in order.take(limit))
             row(
               colors[b],
               _chart.label(b),
               index == null ? null : _chart.rows[index][b],
-              active: b == band,
+              active: b == band || b == tracked,
               process: _chart.system ? null : _chart.bands[b],
               onTap: !compact && _chart.bands[b] == null && index != null
                   ? () => _findProcess(otherAt: index)

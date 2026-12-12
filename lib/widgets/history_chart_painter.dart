@@ -138,13 +138,14 @@ class HistoryChartPainter extends CustomPainter {
     this.ink,
     this.cursor,
     this.active,
-    this.pin,
-  );
+    this.pin, {
+    this.followed,
+  });
   final HistoryChartData chart;
   final List<Color> colors;
   final Color grid, ink;
   final int? cursor, active;
-  final HistorySeriesKey? pin;
+  final HistorySeriesKey? pin, followed;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -158,9 +159,13 @@ class HistoryChartPainter extends CustomPainter {
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     final paths = chart.paths(size);
+    final tracking = followed != null && chart.bands.contains(followed);
     for (var b = 0; b < chart.bands.length; b++) {
-      final highlighted = active == b || pin != null && chart.bands[b] == pin;
-      final fade = active != null && !highlighted;
+      final highlighted =
+          active == b ||
+          (pin != null && chart.bands[b] == pin) ||
+          (tracking && chart.bands[b] == followed);
+      final fade = (active != null || tracking) && !highlighted;
       paint
         ..style = chart.overlay ? PaintingStyle.stroke : PaintingStyle.fill
         ..strokeWidth = highlighted ? 3 : 2
@@ -197,5 +202,6 @@ class HistoryChartPainter extends CustomPainter {
       !listEquals(colors, old.colors) ||
       cursor != old.cursor ||
       active != old.active ||
-      pin != old.pin;
+      pin != old.pin ||
+      followed != old.followed;
 }

@@ -1,6 +1,4 @@
-; Inno Setup script for the Windows installer. CI builds it with
-;   iscc /DAppVersion=0.1.0 windows\installer\spaceman.iss
-; after `flutter build windows --release`.
+; Run tool\package_windows.ps1 after flutter build windows --release.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -13,16 +11,21 @@ AppId={{2B6E8E87-06E4-4A7A-9915-1DE77E8A7F76}
 AppName=SpaceMan
 AppVersion={#AppVersion}
 AppVerName=SpaceMan {#AppVersion}
+VersionInfoVersion={#AppVersion}.0
+VersionInfoProductName=SpaceMan
 AppPublisher=Ontola
 AppPublisherURL=https://github.com/ontola/spaceman
 AppSupportURL=https://github.com/ontola/spaceman/issues
 DefaultDirName={autopf}\SpaceMan
 DefaultGroupName=SpaceMan
+DisableWelcomePage=yes
+DisableDirPage=yes
 DisableProgramGroupPage=yes
-; Installs for the current user without an admin prompt; the dialog lets
-; people choose an install for all users instead.
+DisableReadyPage=yes
+; Use the current account without an elevation prompt. Administrators can
+; still request /ALLUSERS explicitly, including for previous machine installs.
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+PrivilegesRequiredOverridesAllowed=commandline
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 SetupIconFile=..\runner\resources\app_icon.ico
@@ -46,3 +49,28 @@ Name: "{autodesktop}\SpaceMan"; Filename: "{app}\SpaceMan.exe"; Tasks: desktopic
 
 [Run]
 Filename: "{app}\SpaceMan.exe"; Description: "{cm:LaunchProgram,SpaceMan}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpSelectTasks then begin
+    WizardForm.PageNameLabel.Caption := 'Install SpaceMan {#AppVersion}';
+    if IsAdminInstallMode then
+      WizardForm.PageDescriptionLabel.Caption := 'Install for all users on this PC.'
+    else
+      WizardForm.PageDescriptionLabel.Caption := 'Install for your Windows account.';
+    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  RunKey, Current, Exe: String;
+begin
+  if CurUninstallStep <> usUninstall then Exit;
+  RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
+  Exe := '"' + ExpandConstant('{app}\SpaceMan.exe') + '"';
+  if RegQueryStringValue(HKCU, RunKey, 'SpaceMan', Current) and
+      ((CompareText(Current, Exe) = 0) or (CompareText(Current, Exe + ' --background') = 0)) then
+    RegDeleteValue(HKCU, RunKey, 'SpaceMan');
+end;

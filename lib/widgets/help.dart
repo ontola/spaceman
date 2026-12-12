@@ -77,12 +77,16 @@ class _HelpDialog extends StatelessWidget {
                 'Click a compact row to expand it and its heading to return '
                 'to the compact graph. By core shows each logical CPU. '
                 'Hover to compare readings across graphs. Press Space to '
-                'hold the reading while scrolling. Press Space again to resume.',
+                'hold the reading while scrolling. Press Space again to resume. '
+                'Scroll over an expanded graph to zoom around the pointer. '
+                'Use Ctrl and scroll on a compact graph. Live jumps to the latest sample.',
               ),
               para(
                 'Click a process name or its color in an expanded graph to '
                 'see file and clipboard actions. You can also right-click '
-                'a process in a compact graph. '
+                'a process in a compact graph. Follow process highlights the same '
+                'process across graphs. Usage details shows averages, peaks and '
+                'totals for the selected period. '
                 'On Windows and Linux, End process asks for confirmation. '
                 'Unsaved work may be lost.',
               ),

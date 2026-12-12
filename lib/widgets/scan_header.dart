@@ -6,17 +6,17 @@ import '../drives.dart';
 import '../format.dart';
 import '../platform.dart';
 import '../src/rust/api/spaceman.dart' as core;
-import 'help.dart';
+import 'settings.dart';
 import 'not_scanned.dart';
 
 /// Top bar: which folder is scanned, disk usage and scan controls.
 class ScanHeader extends StatelessWidget {
-  const ScanHeader({super.key, required this.model, this.showHelp = false});
+  const ScanHeader({super.key, required this.model, this.showSettings = false});
 
   final AppModel model;
 
-  /// Narrow layouts have no sidebar to carry the help button.
-  final bool showHelp;
+  /// Narrow layouts have no sidebar to carry the settings button.
+  final bool showSettings;
 
   Future<void> _pickFolder() async {
     final path = await getDirectoryPath(initialDirectory: model.root);
@@ -83,7 +83,7 @@ class ScanHeader extends StatelessWidget {
                         size: 21,
                       ),
                     ),
-                  if (showHelp) const HelpButton(),
+                  if (showSettings) SettingsButton(model: model),
                   if (model.scanning)
                     IconButton(
                       tooltip: 'Stop scan',

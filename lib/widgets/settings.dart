@@ -1,0 +1,292 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../app_model.dart';
+import '../app_preferences.dart';
+import '../platform.dart';
+import 'help.dart';
+
+class SettingsButton extends StatelessWidget {
+  const SettingsButton({super.key, required this.model});
+  final AppModel model;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: model.updates,
+    builder: (context, _) => IconButton(
+      tooltip: 'Settings',
+      icon: Badge(
+        isLabelVisible: model.updates.availableVersion != null,
+        child: const Icon(Icons.settings_outlined),
+      ),
+      onPressed: () => showDialog<void>(
+        context: context,
+        builder: (_) => _SettingsDialog(model: model),
+      ),
+    ),
+  );
+}
+
+class _SettingsDialog extends StatefulWidget {
+  const _SettingsDialog({required this.model});
+  final AppModel model;
+
+  @override
+  State<_SettingsDialog> createState() => _SettingsDialogState();
+}
+
+class _SettingsDialogState extends State<_SettingsDialog> {
+  AppModel get model => widget.model;
+  AppPreferences get prefs => model.preferences;
+  bool _savingDesktop = false;
+  String? _error;
+
+  Future<void> _desktop({bool? tray, bool? startup}) async {
+    setState(() {
+      _error = null;
+      _savingDesktop = true;
+    });
+    try {
+      await model.desktop.configure(
+        tray: tray ?? prefs.tray,
+        startWithWindows: startup ?? prefs.startWithWindows,
+      );
+      prefs.tray = tray ?? prefs.tray;
+      prefs.startWithWindows = startup ?? prefs.startWithWindows;
+      await prefs.save();
+    } on Exception {
+      _error = 'Windows could not apply the change. Please try again.';
+    } finally {
+      if (mounted) setState(() => _savingDesktop = false);
+    }
+  }
+
+  Future<void> _retention(int? value) async {
+    if (value == null || value == prefs.retentionMinutes) return;
+    if (value < prefs.retentionMinutes) {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Shorten history?'),
+          content: Text(
+            'Readings older than ${historyDuration(value)} will be removed from this device.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Shorten history'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirm != true) return;
+    }
+    setState(() => model.setRetention(value));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final updates = model.updates;
+    Widget heading(String text) => Padding(
+      padding: const EdgeInsets.fromLTRB(0, 14, 0, 6),
+      child: Text(
+        text,
+        style: theme.textTheme.labelLarge?.copyWith(color: colors.primary),
+      ),
+    );
+    Widget detail(String text) => Text(
+      text,
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: colors.onSurfaceVariant,
+      ),
+    );
+    Widget toggle(
+      String title,
+      bool value,
+      ValueChanged<bool>? change, [
+      String? note,
+    ]) => SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(title, style: theme.textTheme.bodyMedium),
+      subtitle: note == null ? null : detail(note),
+      value: value,
+      onChanged: change,
+    );
+
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: 468,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 14, 12, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('Settings', style: theme.textTheme.titleLarge),
+                  ),
+                  const HelpButton(),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    heading('General'),
+                    toggle('Remember my view', prefs.rememberView, (value) {
+                      setState(() => prefs.rememberView = value);
+                      unawaited(prefs.save());
+                    }, 'Reopen the last tab and restore graph settings.'),
+                    if (Platform.isWindows) ...[
+                      toggle(
+                        'Start with Windows',
+                        prefs.startWithWindows,
+                        _savingDesktop
+                            ? null
+                            : (value) => _desktop(startup: value),
+                        prefs.tray
+                            ? 'Start in the system tray without scanning the drive.'
+                            : null,
+                      ),
+                      toggle(
+                        'Keep running in the system tray',
+                        prefs.tray,
+                        _savingDesktop
+                            ? null
+                            : (value) => _desktop(tray: value),
+                        'Minimize or close to keep recording. Choose Exit in the tray to quit.',
+                      ),
+                      if (_error case final message?)
+                        Text(message, style: TextStyle(color: colors.error)),
+                    ],
+                    const Divider(),
+                    heading('Monitoring'),
+                    Row(
+                      children: [
+                        const Expanded(child: Text('Keep history for')),
+                        DropdownButton<int>(
+                          key: const ValueKey('history-retention'),
+                          value: prefs.retentionMinutes,
+                          onChanged: _retention,
+                          items: [
+                            for (final m in retentionOptions)
+                              DropdownMenuItem(
+                                value: m,
+                                child: Text(historyDuration(m)),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    detail(
+                      'Stored on this device. After 15 minutes, older readings are averaged to save space.',
+                    ),
+                    const SizedBox(height: 12),
+                    const Divider(),
+                    heading('Updates'),
+                    ListenableBuilder(
+                      listenable: updates,
+                      builder: (context, _) {
+                        final version = updates.availableVersion;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              children: [
+                                Text(
+                                  'SpaceMan ${updates.version}',
+                                  style: theme.textTheme.titleSmall,
+                                ),
+                                if (canOpenUrl)
+                                  TextButton(
+                                    onPressed: updates.busy || updates.ready
+                                        ? null
+                                        : model.checkUpdates,
+                                    child: Text(
+                                      updates.busy
+                                          ? 'Checking…'
+                                          : 'Check for updates',
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            if (canOpenUrl)
+                              toggle(
+                                'Check automatically',
+                                prefs.autoUpdates,
+                                (value) {
+                                  setState(() => model.setAutoUpdates(value));
+                                },
+                                updates.automaticSupported
+                                    ? 'Check GitHub daily and install verified updates on exit. Signed installations only.'
+                                    : 'Check GitHub daily for stable releases.',
+                              ),
+                            if (updates.busy) const LinearProgressIndicator(),
+                            if (updates.ready) ...[
+                              detail(
+                                'Version $version is ready and will install when SpaceMan exits.',
+                              ),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: TextButton(
+                                  onPressed: updates.cancelInstall,
+                                  child: const Text('Remind me later'),
+                                ),
+                              ),
+                            ] else ...[
+                              if (updates.status case final message?)
+                                detail(message),
+                              if (version != null &&
+                                  !updates.busy &&
+                                  canOpenUrl)
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: FilledButton.tonalIcon(
+                                    onPressed: () =>
+                                        openUrl(updates.downloadUrl),
+                                    icon: const Icon(
+                                      Icons.open_in_new,
+                                      size: 16,
+                                    ),
+                                    label: Text('View release $version'),
+                                  ),
+                                ),
+                            ],
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
