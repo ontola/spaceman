@@ -91,6 +91,9 @@ class PerformanceSnapshot {
   final double? sendBytesPerSecond;
   final double? busiestCorePercent;
 
+  /// Usage per logical CPU, in processor order. Missing counters keep their slot.
+  final List<double?>? corePercents;
+
   /// Percentage of physical memory that is unavailable for new work.
   final double? memoryPercent;
   final List<GpuLoad> gpus;
@@ -103,6 +106,7 @@ class PerformanceSnapshot {
     this.receiveBytesPerSecond,
     this.sendBytesPerSecond,
     this.busiestCorePercent,
+    this.corePercents,
     this.memoryPercent,
     required this.gpus,
     required this.disks,
@@ -116,6 +120,7 @@ class PerformanceSnapshot {
       receiveBytesPerSecond.hashCode ^
       sendBytesPerSecond.hashCode ^
       busiestCorePercent.hashCode ^
+      corePercents.hashCode ^
       memoryPercent.hashCode ^
       gpus.hashCode ^
       disks.hashCode;
@@ -131,6 +136,7 @@ class PerformanceSnapshot {
           receiveBytesPerSecond == other.receiveBytesPerSecond &&
           sendBytesPerSecond == other.sendBytesPerSecond &&
           busiestCorePercent == other.busiestCorePercent &&
+          corePercents == other.corePercents &&
           memoryPercent == other.memoryPercent &&
           gpus == other.gpus &&
           disks == other.disks;

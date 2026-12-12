@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spaceman/screens/performance.dart';
@@ -34,6 +35,7 @@ PerformanceSnapshot _snapshot({
 }) => PerformanceSnapshot(
   cpuPercent: cpu,
   busiestCorePercent: core,
+  corePercents: [0, null, core],
   memoryPercent: 45,
   receiveBytesPerSecond: 10000,
   sendBytesPerSecond: 2500,
@@ -94,7 +96,7 @@ Finder _panel(HistoryMetric metric) =>
 
 Future<void> _select(WidgetTester tester, String key, String value) async {
   final menu = find.byKey(ValueKey(key));
-  await tester.ensureVisible(menu);
+  if (menu.hitTestable().evaluate().isEmpty) await tester.ensureVisible(menu);
   await tester.tap(menu);
   await tester.pumpAndSettle();
   await tester.tap(find.text(value).last);
@@ -108,6 +110,10 @@ void main() {
       var sample = _snapshot(cpu: 99, gpu: 95);
       final monitor = _Monitor(() async => sample);
       await _show(tester, () async => monitor);
+      final screen = tester.widget<PerformanceScreen>(
+        find.byType(PerformanceScreen),
+      );
+      expect(screen.recorder.frames.last.corePercents, [0, null, null]);
       expect(find.text('Checking for sustained load'), findsOneWidget);
       sample = _snapshot(cpu: 15, gpu: 95);
       await _tick(tester);
@@ -118,8 +124,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('Overall CPU use was'), findsNothing);
-      expect(find.text('Unavailable', skipOffstage: false), findsWidgets);
-      expect(find.text('Read 1.0 GB/s', skipOffstage: false), findsOneWidget);
+      expect(find.text('No readings', skipOffstage: false), findsWidgets);
       sample = _snapshot(cpu: 10, core: 99, busy: 96);
       await _tick(tester);
       expect(find.text('No sustained high load detected'), findsOneWidget);
@@ -134,16 +139,160 @@ void main() {
         find.textContaining('SSD was active at least 90%'),
         findsOneWidget,
       );
-      await tester.scrollUntilVisible(find.text('Top CPU processes'), 120);
-      expect(find.text('Compiler'), findsOneWidget);
-      expect(find.text('321'), findsOneWidget);
-      expect(find.text('18.3%'), findsOneWidget);
+      expect(find.text('Top CPU processes', skipOffstage: false), findsNothing);
+      expect(
+        find.text('Recent utilization', skipOffstage: false),
+        findsNothing,
+      );
       await tester.pumpWidget(const SizedBox());
       expect(monitor.disposed, isFalse);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       expect(monitor.disposed, isTrue);
     },
   );
+
+  testWidgets(
+    'compact rows expand independently and compare recorded logical CPUs',
+    (tester) async {
+      tester.view.physicalSize = const Size(1180, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final recorder = PerformanceRecorder(openArchive: null);
+      addTearDown(recorder.dispose);
+      final start = DateTime(2026, 12, 12, 12);
+      for (final (second, load) in [(0, 90.0), (2, 20.0)]) {
+        recorder.frames.add(
+          ProcessHistoryFrame(
+            time: start.add(Duration(seconds: second)),
+            cpuPercent: 23,
+            busiestCorePercent: load,
+            corePercents: [0, null, load, 6],
+            memoryPercent: second == 0 ? 32 : 49,
+            processes: [
+              ProcessResourceLoad(
+                appId: 'app',
+                pid: 3,
+                startedAt: 1,
+                name: 'Editor',
+                cpuPercent: 20,
+                memoryBytes: 12000,
+              ),
+            ],
+          ),
+        );
+      }
+      recorder.recent.add(_snapshot(cpu: 23, core: 20));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: PerformanceScreen(recorder: recorder)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final cpu = _panel(HistoryMetric.cpu);
+      final memory = _panel(HistoryMetric.memory);
+      final plot = find.descendant(
+        of: cpu,
+        matching: find.byKey(const ValueKey('process-history-plot')),
+      );
+      final toggle = find.byKey(const ValueKey('cpu-by-core'));
+      expect(tester.getSize(cpu).height, lessThan(80));
+      expect(tester.getSize(memory).height, lessThan(80));
+      expect(
+        tester.getRect(_panel(HistoryMetric.sent)).bottom,
+        lessThanOrEqualTo(800),
+      );
+      expect(find.text('Editor · 3'), findsNWidgets(2));
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(find.text('4 logical CPUs'), findsOneWidget);
+      expect(find.text('CPU 2'), findsOneWidget);
+      final rect = tester.getRect(plot);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      await mouse.moveTo(rect.topLeft + Offset(2, rect.height * .625));
+      await tester.pump();
+      expect(find.text('CPU 2  90%'), findsOneWidget);
+      expect(find.text('12:00:00'), findsOneWidget);
+      expect(
+        find.descendant(of: memory, matching: find.text('32%')),
+        findsOneWidget,
+      );
+      await mouse.moveTo(rect.topLeft + Offset(2, rect.height * .375));
+      await tester.pump();
+      expect(find.text('CPU 1  —'), findsOneWidget);
+      await mouse.removePointer();
+      await tester.pump();
+      await tester.tap(find.byTooltip('Expand CPU'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(cpu).height, greaterThan(200));
+      final memoryPlot = find.descendant(
+        of: memory,
+        matching: find.byKey(const ValueKey('process-history-plot')),
+      );
+      expect(tester.getRect(plot).left, tester.getRect(memoryPlot).left);
+      expect(tester.getRect(plot).right, tester.getRect(memoryPlot).right);
+      expect(tester.getSize(memory).height, lessThan(80));
+      expect(find.text('4 logical CPUs'), findsOneWidget);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(find.text('4 logical CPUs'), findsNothing);
+      expect(find.byTooltip('Find a process'), findsOneWidget);
+      await tester.tap(find.byTooltip('Minimize CPU'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(cpu).height, lessThan(80));
+      await tester.tap(find.byTooltip('Collapse CPU'));
+      await tester.pumpAndSettle();
+      expect(plot, findsNothing);
+      expect(memoryPlot, findsOneWidget);
+      expect(tester.getSize(cpu).height, lessThan(48));
+      expect(
+        find.descendant(of: cpu, matching: find.text('23%')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Show CPU'));
+      await tester.pumpAndSettle();
+      expect(plot, findsOneWidget);
+      await tester.tap(find.byTooltip('Collapse all graphs'));
+      await tester.pumpAndSettle();
+      expect(plot, findsNothing);
+      expect(memoryPlot, findsNothing);
+      await tester.tap(find.byTooltip('Show all compact graphs'));
+      await tester.pumpAndSettle();
+      expect(plot, findsOneWidget);
+      expect(memoryPlot, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('per-core mode distinguishes old frames from an idle processor', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(375, 750);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final recorder = PerformanceRecorder(openArchive: null);
+    addTearDown(recorder.dispose);
+    recorder.recent.add(_snapshot(cpu: 40, core: 84));
+    recorder.frames.add(
+      ProcessHistoryFrame(
+        time: DateTime(2026),
+        processes: const [],
+        cpuPercent: 40,
+        busiestCorePercent: 84,
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: PerformanceScreen(recorder: recorder)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('cpu-by-core')));
+    await tester.pumpAndSettle();
+    expect(find.text('No per-core readings for this period.'), findsOneWidget);
+    expect(find.text('CPU 0'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('all metrics share their scope, time range and vertical layout', (
     tester,
@@ -285,61 +434,36 @@ void main() {
   });
 
   testWidgets(
-    'resource cards scroll to their system graph and keep the chosen range',
+    'collapsed resources keep updating across readings and view changes',
     (tester) async {
-      final monitor = _Monitor(
-        () async => _snapshot(cpu: 52, core: 80, gpu: 15, busy: 20),
-      );
+      var sample = _snapshot(cpu: 52, core: 80, gpu: 15, busy: 20);
+      final monitor = _Monitor(() async => sample);
       await _show(tester, () async => monitor);
+      final cpu = _panel(HistoryMetric.cpu);
+      await tester.tap(find.byKey(const ValueKey('cpu-by-core')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Collapse CPU'));
+      await tester.pumpAndSettle();
+      sample = _snapshot(cpu: 19, core: 41, gpu: 10, busy: 14);
+      await _tick(tester);
       await _select(tester, 'history-range', 'Last 1 min');
-      for (final (label, metric, series) in [
-        ('Overall utilization', HistoryMetric.cpu, 'Overall CPU'),
-        ('Peak core utilization', HistoryMetric.cpu, 'Busiest core'),
-        ('Physical memory used', HistoryMetric.memory, 'Physical memory'),
-        ('GPU · Display adapter', HistoryMetric.gpu, 'Display adapter'),
-        ('Disk · SSD', HistoryMetric.diskActive, 'SSD'),
-        ('Read 1.0 GB/s', HistoryMetric.diskRead, 'SSD'),
-        ('Write 0 B/s', HistoryMetric.diskWrite, 'SSD'),
-        ('Total traffic', HistoryMetric.network, null),
-        ('Total traffic', HistoryMetric.network, null),
-      ]) {
-        final card = find.text(label, skipOffstage: false).last;
-        await tester.scrollUntilVisible(
-          card.hitTestable(),
-          260,
-          maxScrolls: 60,
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(card);
-        await tester.pumpAndSettle();
-        final root = _panel(metric);
-        final heading = find.descendant(
-          of: root,
-          matching: find.text(metric.label),
-        );
-        expect(heading.hitTestable(), findsOneWidget);
-        if (series != null) {
-          expect(
-            find.descendant(
-              of: root,
-              matching: find.widgetWithText(InputChip, series),
-            ),
-            findsOneWidget,
-          );
-        }
-        expect(
-          tester
-              .widgetList<ProcessHistoryChart>(find.byType(ProcessHistoryChart))
-              .every((c) => c.scope == HistoryScope.system),
-          isTrue,
-        );
-        expect(find.text('Last 1 min'), findsOneWidget);
-      }
+      await _select(tester, 'history-grouping', 'System');
       expect(
-        find.text('Received 10.0 KB/s', skipOffstage: false),
+        find.descendant(of: cpu, matching: find.text('19%')),
         findsOneWidget,
       );
-      expect(find.text('Sent 2.5 KB/s', skipOffstage: false), findsOneWidget);
+      expect(find.byTooltip('Show CPU'), findsOneWidget);
+      await tester.tap(find.byTooltip('Show CPU'));
+      await tester.pumpAndSettle();
+      expect(find.text('3 logical CPUs'), findsOneWidget);
+      expect(find.text('Last 1 min'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('cpu-by-core')));
+      await tester.pumpAndSettle();
+      expect(find.text('Busiest core'), findsOneWidget);
+      expect(
+        find.descendant(of: cpu, matching: find.text('41%')),
+        findsOneWidget,
+      );
       await tester.pumpWidget(const SizedBox());
     },
   );

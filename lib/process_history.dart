@@ -14,6 +14,7 @@ class ProcessHistoryFrame {
     required this.processes,
     this.cpuPercent,
     this.busiestCorePercent,
+    this.corePercents = const [],
     this.memoryPercent,
     this.gpus = const [],
     this.disks = const [],
@@ -26,6 +27,9 @@ class ProcessHistoryFrame {
   final List<ProcessResourceLoad> processes;
   final double? cpuPercent;
   final double? busiestCorePercent;
+
+  /// Indexed by logical processor. A missing reading keeps its position.
+  final List<double?> corePercents;
   final double? memoryPercent;
   final List<GpuLoad> gpus;
   final List<DiskLoad> disks;
@@ -41,6 +45,7 @@ class ProcessHistoryFrame {
     {
       'cpu': cpuPercent,
       'core': busiestCorePercent,
+      if (corePercents.isNotEmpty) 'cores': corePercents,
       'memory': memoryPercent,
       'gpus': [
         for (final gpu in gpus) [gpu.name, gpu.busyPercent],
@@ -85,6 +90,10 @@ class ProcessHistoryFrame {
       sendBytesPerSecond: number(row[3]),
       cpuPercent: number(system?['cpu']),
       busiestCorePercent: number(system?['core']),
+      corePercents: [
+        for (final value in system?['cores'] as List<dynamic>? ?? const [])
+          number(value),
+      ],
       memoryPercent: number(system?['memory']),
       gpus: [
         for (final gpu in system?['gpus'] as List<dynamic>? ?? const [])

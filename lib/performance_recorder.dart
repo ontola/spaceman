@@ -154,6 +154,7 @@ class PerformanceRecorder extends ChangeNotifier with WidgetsBindingObserver {
         processes: sample.processes,
         cpuPercent: sample.cpuPercent,
         busiestCorePercent: sample.busiestCorePercent,
+        corePercents: sample.corePercents ?? const [],
         memoryPercent: sample.memoryPercent,
         gpus: sample.gpus,
         disks: sample.disks,

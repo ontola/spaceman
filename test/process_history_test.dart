@@ -36,6 +36,7 @@ void main() {
         processes: const [process],
         cpuPercent: 0,
         busiestCorePercent: 41.5,
+        corePercents: const [0, null, 41.5, 12.25],
         memoryPercent: 65,
         gpus: const [
           GpuLoad(name: 'Discrete', busyPercent: 16),
@@ -68,6 +69,7 @@ void main() {
       expect(restored.single.time, now);
       expect(restored.single.cpuPercent, 0);
       expect(restored.single.busiestCorePercent, 41.5);
+      expect(restored.single.corePercents, recent.corePercents);
       expect(restored.single.memoryPercent, 65);
       expect(restored.single.gpus, recent.gpus);
       expect(restored.single.disks, recent.disks);
@@ -97,6 +99,13 @@ void main() {
         5,
         [44, 123, 'legacy', 'Browser', 15, 128, null, 0, null, 8, 4, 12],
       ],
+      [
+        timestamp - 1000,
+        false,
+        null,
+        null,
+        {'cpu': 35, 'core': 80},
+      ],
     ]) {
       final bytes = gzip.encode(utf8.encode(jsonEncode(row)));
       final header = ByteData(4)..setUint32(0, bytes.length);
@@ -109,7 +118,7 @@ void main() {
     final archive = ProcessHistoryArchive(directory);
     await archive.append(ProcessHistoryFrame(time: now, processes: const []));
     final frames = await archive.restore(now);
-    expect(frames, hasLength(3));
+    expect(frames, hasLength(4));
     expect(frames.first.gapBefore, isTrue);
     expect(frames.first.processes, isEmpty);
     final process = frames[1].processes.single;
@@ -118,9 +127,10 @@ void main() {
     expect(process.networkBytesPerSecond, 12);
     expect(frames[1].receiveBytesPerSecond, 10);
     expect(frames[1].sendBytesPerSecond, 5);
+    expect(frames.map((f) => f.cpuPercent), [null, null, 35, null]);
+    expect(frames.map((f) => f.busiestCorePercent), [null, null, 80, null]);
     for (final frame in frames) {
-      expect(frame.cpuPercent, isNull);
-      expect(frame.busiestCorePercent, isNull);
+      expect(frame.corePercents, isEmpty);
       expect(frame.memoryPercent, isNull);
       expect(frame.gpus, isEmpty);
       expect(frame.disks, isEmpty);

@@ -71,10 +71,11 @@ class _HelpDialog extends StatelessWidget {
               ),
               para(
                 'In Performance, choose Processes, Applications or System. '
-                'Scroll through the resource graphs. Hover over one graph to '
-                'inspect the same time on every graph, or click to hold that '
-                'time while scrolling. Each legend ranks contributors by '
-                'usage over the selected period.',
+                'Use the arrow to collapse a graph and the diagonal arrows '
+                'to see details. Choose By core on CPU '
+                'to see a row for each logical CPU. Hover over a graph to '
+                'compare all resources at that time, or click to hold the '
+                'reading while scrolling.',
               ),
               heading('Removing'),
               para(

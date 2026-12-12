@@ -49,19 +49,23 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   downloads and files of a gigabyte or more, grouped by kind. Nothing is
   ticked for you.
 - **Performance** records CPU, memory, GPU, disk and network activity while
-  SpaceMan is running. CPU, memory, GPU, disk read/write, and network
-  (combined, received and sent) each have a graph in the same vertical stack.
-  Choose **Processes**, **Applications** or **System** and a shared 1, 5 or
-  15 minute range. Disk active time is shown per physical disk in every view. Hover or touch any
-  graph to inspect the same time across all of them. Click to hold the reading
-  while scrolling. Each legend ranks contributors by usage over the selected
-  period. Search to follow one contributor or open **Other processes** to see
-  its contributors at the inspected time.
+  SpaceMan is running. It opens with compact graphs for each resource.
+  Collapse individual graphs with the arrow beside each resource. The toolbar
+  folds or restores the whole list. Choose **Processes**,
+  **Applications** or **System** and a shared range of 1, 5 or 15 minutes.
+  **By core** switches CPU to a heatmap with one row per logical CPU, numbered
+  from zero. The colors show system-wide utilization from 0% to 100%. Hover a
+  row to see its reading. Blank areas indicate missing samples.
+  Disk active time is shown per physical disk. The three network graphs show
+  combined, received and sent traffic.
+  Hover or touch any graph to inspect the same time across all of them.
+  Click to hold the reading while scrolling. Each legend ranks contributors
+  over the selected period. Expand a graph to search for a contributor or
+  open **Other processes** to see its contributors at the inspected time.
   SpaceMan keeps recent samples in its local cache across restarts and shows
   gaps when it was closed or the computer was asleep.
-- The system overview highlights repeated high readings and shows the busiest
-  logical core and each physical disk. Select a resource card to open its
-  system history, including per-device GPU and disk readings. The available process and device
+- Performance highlights sustained high load. The **System** view shows the
+  busiest logical CPU and per-device GPU and disk readings. The available
   counters depend on the OS, driver and permissions. Network interface totals
   remain visible when traffic cannot be attributed to individual processes.
   On Windows the combined per-process network estimate can undercount transfers.

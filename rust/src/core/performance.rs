@@ -69,6 +69,8 @@ pub struct PerformanceSnapshot {
     pub receive_bytes_per_second: Option<f64>,
     pub send_bytes_per_second: Option<f64>,
     pub busiest_core_percent: Option<f64>,
+    /// Usage per logical CPU, in processor order. Missing counters keep their slot.
+    pub core_percents: Option<Vec<Option<f64>>>,
     /// Percentage of physical memory that is unavailable for new work.
     pub memory_percent: Option<f64>,
     pub gpus: Vec<GpuLoad>,
@@ -110,7 +112,7 @@ impl Sampler {
         let net = self.network.sample();
         let now = Instant::now();
         let mut cpu_percent = None;
-        let mut busiest_core_percent = None;
+        let mut core_percents = None;
         let refresh_processes = self
             .cpu_baseline
             .is_none_or(|last| now.duration_since(last) >= MINIMUM_CPU_UPDATE_INTERVAL);
@@ -137,12 +139,13 @@ impl Sampler {
                         .then(|| f64::from(value.clamp(0.0, 100.0)))
                 };
                 cpu_percent = percent(self.system.global_cpu_usage());
-                busiest_core_percent = self
-                    .system
-                    .cpus()
-                    .iter()
-                    .filter_map(|cpu| percent(cpu.cpu_usage()))
-                    .reduce(f64::max);
+                core_percents = Some(
+                    self.system
+                        .cpus()
+                        .iter()
+                        .map(|cpu| percent(cpu.cpu_usage()))
+                        .collect::<Vec<_>>(),
+                );
             }
         }
         self.system
@@ -162,7 +165,10 @@ impl Sampler {
         let top_cpu_processes = top_cpu_processes(&processes);
         PerformanceSnapshot {
             cpu_percent,
-            busiest_core_percent,
+            busiest_core_percent: core_percents
+                .as_ref()
+                .and_then(|cores| cores.iter().flatten().copied().reduce(f64::max)),
+            core_percents,
             top_cpu_processes,
             processes,
             receive_bytes_per_second: net.receive,
@@ -398,12 +404,28 @@ mod tests {
 
     #[test]
     fn new_monitor_needs_a_cpu_baseline() {
-        let first = Sampler::default().sample();
+        let mut sampler = Sampler::default();
+        let first = sampler.sample();
+        assert_eq!(first.core_percents, None);
         assert_eq!(first.cpu_percent, None);
         assert!(first.top_cpu_processes.is_empty());
         assert_eq!(first.busiest_core_percent, None);
         assert!(first
             .memory_percent
             .is_none_or(|p| (0.0..=100.0).contains(&p)));
+
+        std::thread::sleep(MINIMUM_CPU_UPDATE_INTERVAL);
+        let sample = sampler.sample();
+        if sampler.system.cpus().is_empty() {
+            assert_eq!(sample.core_percents, None);
+            return;
+        }
+        let cores = sample.core_percents.unwrap();
+        assert_eq!(cores.len(), sampler.system.cpus().len());
+        assert!(cores.iter().flatten().all(|p| (0.0..=100.0).contains(p)));
+        assert_eq!(
+            sample.busiest_core_percent,
+            cores.into_iter().flatten().reduce(f64::max)
+        );
     }
 }

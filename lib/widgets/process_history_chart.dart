@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../format.dart';
 import '../process_history.dart';
 import '../src/rust/core/performance.dart';
+import 'core_heatmap.dart';
 
 enum _Resource {
   cpu('CPU', 'Share of total CPU capacity'),
@@ -249,6 +250,33 @@ class _Chart {
     }
     hasSeriesData = measured;
     ceiling = _scale(peak);
+    legendOrder = _rankBands();
+  }
+
+  _Chart.cores(this.frames)
+    : resource = _Resource.cpu,
+      groupApps = false,
+      system = true {
+    final count = frames.fold<int>(
+      0,
+      (n, frame) => math.max(n, frame.corePercents.length),
+    );
+    for (var i = 0; i < count; i++) {
+      final label = 'CPU $i';
+      final key = _systemSeries(label);
+      bands.add(key);
+      names[key] = label;
+    }
+    for (final frame in frames) {
+      final values = frame.corePercents;
+      rows.add(
+        values.length == count
+            ? values
+            : [...values, ...List<double?>.filled(count - values.length, null)],
+      );
+    }
+    hasSeriesData = rows.any((row) => row.nonNulls.isNotEmpty);
+    ceiling = 100;
     legendOrder = _rankBands();
   }
 
@@ -600,13 +628,20 @@ class HistoryPalette {
   }
 }
 
-typedef _Inspection = ({int ms, double toleranceMs, bool held, Object source});
+typedef _Inspection = ({
+  int ms,
+  int? sampleMs,
+  double toleranceMs,
+  bool held,
+  Object source,
+});
 
 /// Links the inspected time across resource timelines.
 class HistoryCursorController extends ChangeNotifier {
   _Inspection? _reading;
 
   int? get timestamp => _reading?.ms;
+  int? get sampleTimestamp => _reading?.sampleMs;
   bool get held => _reading?.held ?? false;
 
   void clear() => _update(null);
@@ -629,7 +664,13 @@ class ProcessHistoryChart extends StatefulWidget {
     this.palette,
   }) : metric = null,
        scope = null,
-       observeCursor = true;
+       observeCursor = true,
+       compact = false,
+       collapsed = false,
+       onToggleCollapse = null,
+       byCore = false,
+       onToggleSize = null,
+       onToggleCores = null;
 
   const ProcessHistoryChart.panel({
     super.key,
@@ -637,6 +678,12 @@ class ProcessHistoryChart extends StatefulWidget {
     required HistoryMetric this.metric,
     required HistoryScope this.scope,
     this.observeCursor = true,
+    this.compact = false,
+    this.collapsed = false,
+    this.onToggleCollapse,
+    this.byCore = false,
+    this.onToggleSize,
+    this.onToggleCores,
     this.initialSeries,
     this.cursorController,
     this.palette,
@@ -649,6 +696,12 @@ class ProcessHistoryChart extends StatefulWidget {
   final HistoryMetric? metric;
   final HistoryScope? scope;
   final bool observeCursor;
+  final bool compact;
+  final bool collapsed;
+  final VoidCallback? onToggleCollapse;
+  final bool byCore;
+  final VoidCallback? onToggleSize;
+  final VoidCallback? onToggleCores;
   final HistoryCursorController? cursorController;
   final HistoryPalette? palette;
   final HistoryMetric? initialSystemMetric;
@@ -663,6 +716,7 @@ class ProcessHistoryChart extends StatefulWidget {
 class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   var _resource = _Resource.cpu;
   var _scope = HistoryScope.processes;
+  bool get _byCore => widget.byCore && widget.metric == HistoryMetric.cpu;
   bool get _groupApps => _scope == HistoryScope.applications;
   bool get _system => _scope == HistoryScope.system;
   final _focus = FocusNode();
@@ -705,6 +759,8 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       _detachCursor(oldWidget.cursorController);
       _attachCursor();
     }
+    final changedMode = widget.byCore != oldWidget.byCore;
+    if (changedMode) _pointerY = null;
     if (widget.scope != oldWidget.scope ||
         widget.metric != oldWidget.metric ||
         widget.initialSystemMetric != oldWidget.initialSystemMetric ||
@@ -713,7 +769,11 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       _refresh();
       return;
     }
-    if (widget.palette != oldWidget.palette) {
+    if (changedMode) {
+      _refresh();
+      return;
+    }
+    if (widget.palette != oldWidget.palette && !_byCore) {
       _bandHues = (widget.palette ?? _localPalette)._assign(_chart.bands);
     }
     if (widget.frames.isEmpty && _chart.frames.isEmpty) return;
@@ -727,7 +787,9 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   }
 
   void _refresh() {
-    _chart = _system
+    _chart = _byCore
+        ? _Chart.cores(List.of(widget.frames))
+        : _system
         ? _Chart.system(List.of(widget.frames), _resource)
         : _Chart(
             List.of(widget.frames),
@@ -736,7 +798,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
             _pin,
             _chart.system ? null : _chart,
           );
-    if (!_chart.names.containsKey(_pin)) _pin = null;
+    if (!_byCore && !_chart.names.containsKey(_pin)) _pin = null;
     final inspected = _cursor;
     if (widget.observeCursor &&
         inspected != null &&
@@ -751,7 +813,9 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         }
       });
     }
-    _bandHues = (widget.palette ?? _localPalette)._assign(_chart.bands);
+    if (!_byCore) {
+      _bandHues = (widget.palette ?? _localPalette)._assign(_chart.bands);
+    }
   }
 
   bool _outsideWindow(int ms) =>
@@ -791,8 +855,10 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     // Moving vertically can change this panel's highlighted band while its
     // siblings keep the same inspected time.
     if (_pointerY != y) setState(() => _pointerY = y);
+    final nearest = _chart.at(ms, toleranceMs);
     _inspection._update((
       ms: ms,
+      sampleMs: nearest == null ? null : _chart.ms(nearest),
       toleranceMs: toleranceMs,
       held: held,
       source: _cursorOwner,
@@ -859,25 +925,41 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
-    final colors = [
-      for (final hue in _bandHues)
-        if (hue == null)
-          scheme.outline
-        else
-          HSLColor.fromAHSL(
-            1,
-            hue,
-            dark ? .60 : .68,
-            dark ? .64 : .43,
-          ).toColor(),
-    ];
-    final hasData = _chart.hasSeriesData || _chart.totals.any((v) => v != null);
     final i = _cursor == null
         ? (_chart.frames.isEmpty ? null : _chart.frames.length - 1)
         : _chart.at(_cursor!, _cursorToleranceMs);
-    final band = i != null && _cursorY != null
-        ? _chart.bandAt(i, _cursor!, _cursorY!, _cursorToleranceMs)
-        : null;
+    final colors = _byCore
+        ? [
+            for (var core = 0; core < _chart.bands.length; core++)
+              if (i != null && _chart.rows[i][core] != null)
+                CoreHeatmapPainter.colorFor(scheme, _chart.rows[i][core]!)
+              else
+                scheme.outlineVariant,
+          ]
+        : [
+            for (final hue in _bandHues)
+              if (hue == null)
+                scheme.outline
+              else
+                HSLColor.fromAHSL(
+                  1,
+                  hue,
+                  dark ? .60 : .68,
+                  dark ? .64 : .43,
+                ).toColor(),
+          ];
+    final hasData = _chart.hasSeriesData || _chart.totals.any((v) => v != null);
+    int? band;
+    if (i != null && _cursorY != null && hasData) {
+      band = _byCore
+          ? (_cursorY! * _chart.bands.length).floor().clamp(
+              0,
+              _chart.bands.length - 1,
+            )
+          : _chart.bandAt(i, _cursor!, _cursorY!, _cursorToleranceMs);
+    }
+    if (widget.collapsed) return _collapsedRow(i);
+    if (widget.compact) return _compactRow(colors, i, band, hasData);
     return Card.outlined(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -955,7 +1037,8 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                         },
                       ),
                     ],
-                    if (!_system)
+                    if (widget.onToggleCores != null) _coreToggle(),
+                    if (!_system && !_byCore)
                       IconButton(
                         tooltip: _groupApps
                             ? 'Find an application'
@@ -963,25 +1046,30 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                         icon: const Icon(Icons.search),
                         onPressed: _chart.names.isEmpty ? null : _findProcess,
                       ),
+                    if (widget.onToggleSize != null) _sizeToggle(),
                   ],
                 ),
               ],
             ),
-            Text(switch ((_resource, _groupApps)) {
-              (_Resource.cpu, _) when _system =>
-                'Overall CPU and busiest core utilization',
-              (_Resource.gpu, _) when _system => 'Utilization per GPU',
-              (_Resource.read || _Resource.write, _) when _system =>
-                'Transfer rate per disk',
-              (_Resource.traffic || _Resource.receive || _Resource.send, _)
-                  when _system =>
-                'Transfer rate across network interfaces',
-              (_Resource.memory, _) when Platform.isWindows =>
-                'Private working set',
-              (_Resource.gpu, true) => "Busiest process engine per application",
-              _ => _resource.description,
-            }, style: theme.textTheme.bodySmall),
-            if (_pin case final p?)
+            if (_byCore)
+              _coreScale()
+            else
+              Text(switch ((_resource, _groupApps)) {
+                (_Resource.cpu, _) when _system =>
+                  'Overall CPU and busiest core utilization',
+                (_Resource.gpu, _) when _system => 'Utilization per GPU',
+                (_Resource.read || _Resource.write, _) when _system =>
+                  'Transfer rate per disk',
+                (_Resource.traffic || _Resource.receive || _Resource.send, _)
+                    when _system =>
+                  'Transfer rate across network interfaces',
+                (_Resource.memory, _) when Platform.isWindows =>
+                  'Private working set',
+                (_Resource.gpu, true) =>
+                  "Busiest process engine per application",
+                _ => _resource.description,
+              }, style: theme.textTheme.bodySmall),
+            if (_pin case final p? when !_byCore)
               Align(
                 alignment: Alignment.centerLeft,
                 child: InputChip(
@@ -1002,6 +1090,8 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                       ? (_system
                             ? 'Waiting for system readings…'
                             : 'Waiting for process readings…')
+                      : _byCore
+                      ? 'No per-core readings for this period.'
                       : 'No ${_resource.label.toLowerCase()} measurements for this period.',
                   textAlign: TextAlign.center,
                 ),
@@ -1009,9 +1099,11 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
             else ...[
               LayoutBuilder(
                 builder: (context, box) {
-                  final plot = _plot(colors, i, band);
+                  final sideBySide =
+                      box.maxWidth >= (widget.metric == null ? 860 : 684);
+                  final plot = _plot(colors, i, band, sideBySide: sideBySide);
                   final legend = _legend(colors, i, band);
-                  if (box.maxWidth < 860) {
+                  if (!sideBySide) {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [plot, const SizedBox(height: 12), legend],
@@ -1022,7 +1114,10 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                     children: [
                       Expanded(child: plot),
                       const SizedBox(width: 20),
-                      SizedBox(width: 238, child: legend),
+                      SizedBox(
+                        width: widget.metric == null ? 238 : 250,
+                        child: legend,
+                      ),
                     ],
                   );
                 },
@@ -1049,6 +1144,302 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     );
   }
 
+  Widget _sizeToggle() => IconButton(
+    key: const ValueKey('toggle-chart-size'),
+    tooltip:
+        '${widget.compact ? 'Expand' : 'Minimize'} ${widget.metric!.label}',
+    visualDensity: VisualDensity.compact,
+    icon: Icon(
+      widget.compact ? Icons.open_in_full : Icons.close_fullscreen,
+      size: 17,
+    ),
+    onPressed: widget.onToggleSize,
+  );
+
+  Widget _collapseToggle() => SizedBox(
+    width: 30,
+    height: 34,
+    child: IconButton(
+      key: const ValueKey('toggle-chart-visibility'),
+      tooltip:
+          '${widget.collapsed ? 'Show' : 'Collapse'} ${widget.metric!.label}',
+      constraints: const BoxConstraints.tightFor(width: 30, height: 32),
+      padding: EdgeInsets.zero,
+      icon: Icon(
+        widget.collapsed ? Icons.chevron_right : Icons.expand_more,
+        size: 19,
+      ),
+      onPressed: widget.onToggleCollapse,
+    ),
+  );
+
+  Widget _collapsedRow(int? index) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(9),
+      child: InkWell(
+        onTap: widget.onToggleCollapse,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 4, right: 12),
+          child: Row(
+            children: [
+              _collapseToggle(),
+              Expanded(
+                child: Text(
+                  widget.metric!.label,
+                  style: theme.textTheme.titleSmall,
+                ),
+              ),
+              Text(_summary(index), style: theme.textTheme.bodySmall),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _coreToggle() {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      toggled: _byCore,
+      child: TextButton(
+        key: const ValueKey('cpu-by-core'),
+        onPressed: widget.onToggleCores,
+        style: TextButton.styleFrom(
+          backgroundColor: _byCore
+              ? scheme.primaryContainer
+              : scheme.surfaceContainerHigh,
+          foregroundColor: _byCore
+              ? scheme.onPrimaryContainer
+              : scheme.onSurfaceVariant,
+          minimumSize: const Size(0, 26),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          textStyle: Theme.of(context).textTheme.labelMedium,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_byCore) const Icon(Icons.check, size: 14),
+            const Flexible(child: Text('By core')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _coreScale() {
+    final theme = Theme.of(context);
+    return Wrap(
+      spacing: 10,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(
+          '${_chart.bands.length} logical CPUs',
+          style: theme.textTheme.bodySmall,
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('0%', style: theme.textTheme.labelSmall),
+            const SizedBox(width: 4),
+            for (var level = 0; level <= 100; level += 10)
+              Container(
+                width: 6,
+                height: 9,
+                color: CoreHeatmapPainter.colorFor(
+                  theme.colorScheme,
+                  level.toDouble(),
+                ),
+              ),
+            const SizedBox(width: 4),
+            Text('100%', style: theme.textTheme.labelSmall),
+          ],
+        ),
+      ],
+    );
+  }
+
+  double get _coreHeight => widget.compact
+      ? (_chart.bands.length * 7.0).clamp(94.0, 360.0)
+      : (_chart.bands.length * 18.0).clamp(180.0, 900.0);
+
+  Widget _coreAxis(double height) {
+    final count = _chart.bands.length;
+    final step = height / count;
+    final labelHeight = MediaQuery.textScalerOf(context).scale(16);
+    final stride = (labelHeight / step).ceil();
+    return Stack(
+      children: [
+        for (var i = 0; i < count; i += stride)
+          Positioned(
+            top: ((i + .5) * step - labelHeight / 2).clamp(
+              0,
+              height - labelHeight,
+            ),
+            right: 0,
+            child: Text(
+              widget.compact ? '$i' : 'CPU $i',
+              style: Theme.of(context).textTheme.labelSmall,
+            ),
+          ),
+      ],
+    );
+  }
+
+  String _summary(int? index) {
+    if (index == null) return '—';
+    final frame = _chart.frames[index];
+    final values = _chart.rows[index].nonNulls;
+    final peak = values.isEmpty ? null : values.reduce(math.max);
+    final sum = values.isEmpty ? null : values.reduce((a, b) => a + b);
+    switch (_resource) {
+      case _Resource.cpu:
+        return _resource.format(
+          frame.cpuPercent ?? (_byCore || _system ? null : sum),
+        );
+      case _Resource.memory:
+      case _Resource.memoryUsed:
+        if (frame.memoryPercent != null) {
+          return _Resource.memoryUsed.format(frame.memoryPercent);
+        }
+        return _resource.format(sum);
+      case _Resource.gpu:
+        final gpus = frame.gpus.map((g) => g.busyPercent).nonNulls;
+        return _resource.format(gpus.isEmpty ? peak : gpus.reduce(math.max));
+      case _Resource.diskActive:
+        return _resource.format(peak);
+      case _Resource.read:
+      case _Resource.write:
+        return _resource.format(sum);
+      case _Resource.traffic:
+      case _Resource.receive:
+      case _Resource.send:
+        return _resource.format(_resource.interfaceTotal(frame) ?? sum);
+    }
+  }
+
+  Widget _compactRow(List<Color> colors, int? index, int? band, bool hasData) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final heading = Text(
+      widget.metric!.label,
+      style: theme.textTheme.titleSmall,
+    );
+    final total = Text(
+      _summary(index),
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: scheme.onSurfaceVariant,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+    final plot = hasData
+        ? _plot(colors, index, band)
+        : SizedBox(
+            height: 48,
+            child: Center(
+              child: Text(
+                _byCore
+                    ? 'No per-core readings for this period.'
+                    : 'No readings',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          );
+    return Material(
+      color: scheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(9),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final wide = box.maxWidth >= 700;
+            final label = InkWell(
+              onTap: widget.onToggleCollapse,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.onToggleCores != null && wide)
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        heading,
+                        const SizedBox(width: 6),
+                        _coreToggle(),
+                      ],
+                    )
+                  else
+                    heading,
+                  const SizedBox(height: 2),
+                  total,
+                ],
+              ),
+            );
+            final legend = _legend(
+              colors,
+              index,
+              band,
+              compact: true,
+              narrow: !wide,
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    _collapseToggle(),
+                    SizedBox(
+                      width: wide ? 142 : math.min(108, box.maxWidth * .32),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                label,
+                                if (!wide && widget.onToggleCores != null)
+                                  _coreToggle(),
+                              ],
+                            ),
+                          ),
+                          if (_byCore && wide && hasData)
+                            SizedBox(
+                              width: 32,
+                              height: _coreHeight,
+                              child: _coreAxis(_coreHeight),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(child: plot),
+                    if (wide) ...[
+                      const SizedBox(width: 18),
+                      SizedBox(
+                        width: 224,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (_byCore && hasData) _coreScale(),
+                            legend,
+                          ],
+                        ),
+                      ),
+                    ],
+                    if (widget.onToggleSize != null) _sizeToggle(),
+                  ],
+                ),
+                if (!wide && hasData) ...[if (_byCore) _coreScale(), legend],
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   String _networkNote() {
     if (Platform.isWindows && _resource == _Resource.traffic) {
       return 'Process traffic estimates can undercount transfers. The line shows total interface traffic.';
@@ -1062,7 +1453,12 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     return 'The interface total includes traffic without a process reading.';
   }
 
-  Widget _plot(List<Color> colors, int? selected, int? band) {
+  Widget _plot(
+    List<Color> colors,
+    int? selected,
+    int? band, {
+    bool sideBySide = false,
+  }) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final frames = _chart.frames;
@@ -1070,7 +1466,11 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     final last = frames.last.time;
     final wide = MediaQuery.sizeOf(context).width >= 720;
     final fixedPanel = widget.metric != null;
-    final plotHeight = fixedPanel
+    final plotHeight = _byCore
+        ? _coreHeight
+        : widget.compact
+        ? 48.0
+        : fixedPanel
         ? (wide ? 220.0 : 180.0)
         : (wide ? 340.0 : 240.0);
     final textStyle = theme.textTheme.labelSmall;
@@ -1091,24 +1491,31 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(
-              width: fixedPanel
-                  ? MediaQuery.textScalerOf(context).scale(64)
-                  : null,
-              height: plotHeight,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  for (final fraction in [1.0, .5, 0.0])
-                    Text(
-                      _resource.format(fraction * _chart.ceiling),
-                      style: textStyle,
-                    ),
-                ],
+            if (!widget.compact) ...[
+              SizedBox(
+                // Match the compact rows' time axis when comparing panels.
+                width: fixedPanel
+                    ? (sideBySide
+                          ? 160
+                          : MediaQuery.textScalerOf(context).scale(64))
+                    : null,
+                height: plotHeight,
+                child: _byCore
+                    ? _coreAxis(plotHeight)
+                    : Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          for (final fraction in [1.0, .5, 0.0])
+                            Text(
+                              _resource.format(fraction * _chart.ceiling),
+                              style: textStyle,
+                            ),
+                        ],
+                      ),
               ),
-            ),
-            const SizedBox(width: 8),
+              const SizedBox(width: 8),
+            ],
             Expanded(
               child: Column(
                 children: [
@@ -1117,7 +1524,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                       final size = Size(box.maxWidth, plotHeight);
                       return Semantics(
                         label:
-                            '${_resource.label} history. Left and right arrows inspect readings.',
+                            '${_byCore ? 'Logical CPU' : _resource.label} history. Left and right arrows inspect readings.',
                         onIncrease: () => _step(1),
                         onDecrease: () => _step(-1),
                         child: Focus(
@@ -1179,15 +1586,27 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                                   CustomPaint(
                                     key: const ValueKey('process-history-plot'),
                                     size: size,
-                                    painter: _TimelinePainter(
-                                      _chart,
-                                      colors,
-                                      scheme.outlineVariant,
-                                      scheme.onSurface,
-                                      _cursor,
-                                      band,
-                                      _pin,
-                                    ),
+                                    painter: _byCore
+                                        ? CoreHeatmapPainter(
+                                            frames: frames,
+                                            coreCount: _chart.bands.length,
+                                            colors: scheme,
+                                            cursorFraction: _cursor == null
+                                                ? null
+                                                : _chart.cursorPosition(
+                                                    _cursor!,
+                                                  ),
+                                            activeCore: band,
+                                          )
+                                        : _TimelinePainter(
+                                            _chart,
+                                            colors,
+                                            scheme.outlineVariant,
+                                            scheme.onSurface,
+                                            _cursor,
+                                            band,
+                                            _pin,
+                                          ),
                                   ),
                                   if (band != null && selected != null)
                                     _hoverLabel(size, selected, band),
@@ -1199,14 +1618,16 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                       );
                     },
                   ),
-                  const SizedBox(height: 3),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(_time(first), style: textStyle),
-                      if (first != last) Text(_time(last), style: textStyle),
-                    ],
-                  ),
+                  if (!widget.compact) ...[
+                    const SizedBox(height: 3),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(_time(first), style: textStyle),
+                        if (first != last) Text(_time(last), style: textStyle),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -1224,7 +1645,10 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     final left = x + 10 + width <= size.width ? x + 10 : x - width - 10;
     return Positioned(
       left: left.clamp(0.0, size.width - width),
-      top: ((_cursorY ?? 0) * size.height - 46).clamp(6.0, size.height - 48),
+      top: ((_cursorY ?? 0) * size.height - 46).clamp(
+        0.0,
+        math.max(0.0, size.height - 46),
+      ),
       width: width,
       child: IgnorePointer(
         child: Align(
@@ -1251,7 +1675,13 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     );
   }
 
-  Widget _legend(List<Color> colors, int? index, int? band) {
+  Widget _legend(
+    List<Color> colors,
+    int? index,
+    int? band, {
+    bool compact = false,
+    bool narrow = false,
+  }) {
     final theme = Theme.of(context);
     final ms = _cursor ?? _chart.ms(_chart.frames.length - 1);
     final when = _time(DateTime.fromMillisecondsSinceEpoch(ms));
@@ -1268,7 +1698,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         fontWeight: active ? FontWeight.bold : null,
       );
       final content = Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
+        padding: EdgeInsets.symmetric(vertical: compact ? 1 : 4),
         child: Row(
           children: [
             Container(width: 12, height: line ? 2 : 10, color: color),
@@ -1293,49 +1723,63 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       return onTap == null ? content : InkWell(onTap: onTap, child: content);
     }
 
+    final limit = switch ((compact, _byCore, narrow)) {
+      (false, true, _) => 8,
+      (false, false, _) => _chart.legendOrder.length,
+      (true, true, _) => 3,
+      (true, false, true) when !_system => 1,
+      _ => 2,
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                _cursor == null ? 'Latest · $readingTime' : readingTime,
-                style: theme.textTheme.titleSmall,
+        if (!compact) ...[
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _cursor == null ? 'Latest · $readingTime' : readingTime,
+                  style: theme.textTheme.titleSmall,
+                ),
               ),
-            ),
-            Visibility(
-              visible: _cursor != null,
-              maintainState: true,
-              maintainAnimation: true,
-              maintainSize: true,
-              child: TextButton(
-                onPressed: _inspection.clear,
-                child: const Text('Live'),
+              Visibility(
+                visible: _cursor != null,
+                maintainState: true,
+                maintainAnimation: true,
+                maintainSize: true,
+                child: TextButton(
+                  onPressed: _inspection.clear,
+                  child: const Text('Live'),
+                ),
               ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              index == null
+                  ? 'No sample in this gap.'
+                  : 'Ranked by usage over this period',
+              style: theme.textTheme.labelSmall,
             ),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Text(
-            index == null
-                ? 'No sample in this gap.'
-                : 'Ranked by usage over this period',
-            style: theme.textTheme.labelSmall,
           ),
-        ),
-        for (final b in _chart.legendOrder)
-          row(
-            colors[b],
-            _chart.label(b),
-            index == null ? null : _chart.rows[index][b],
-            active: b == band,
-            onTap: _chart.bands[b] == null && index != null
-                ? () => _findProcess(otherAt: index)
-                : null,
-          ),
-        if (_chart.showInterfaceTotal && _chart.totals.any((v) => v != null))
+        ],
+        if (compact && index == null)
+          Text('No sample in this gap.', style: theme.textTheme.labelSmall)
+        else
+          for (final b in _chart.legendOrder.take(limit))
+            row(
+              colors[b],
+              _chart.label(b),
+              index == null ? null : _chart.rows[index][b],
+              active: b == band,
+              onTap: _chart.bands[b] == null && index != null
+                  ? () => _findProcess(otherAt: index)
+                  : null,
+            ),
+        if (_chart.showInterfaceTotal &&
+            (!compact || _chart.bands.isEmpty) &&
+            _chart.totals.any((v) => v != null))
           row(
             theme.colorScheme.onSurface,
             'Interface total',

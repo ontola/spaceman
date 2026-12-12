@@ -131,6 +131,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<NodeView> dco_decode_list_node_view(dynamic raw);
 
   @protected
+  List<double?> dco_decode_list_opt_box_autoadd_f_64(dynamic raw);
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
@@ -159,6 +162,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NodeView? dco_decode_opt_box_autoadd_node_view(dynamic raw);
+
+  @protected
+  List<double?>? dco_decode_opt_list_opt_box_autoadd_f_64(dynamic raw);
 
   @protected
   PerformanceSnapshot dco_decode_performance_snapshot(dynamic raw);
@@ -303,6 +309,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<NodeView> sse_decode_list_node_view(SseDeserializer deserializer);
 
   @protected
+  List<double?> sse_decode_list_opt_box_autoadd_f_64(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
@@ -339,6 +350,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NodeView? sse_decode_opt_box_autoadd_node_view(SseDeserializer deserializer);
+
+  @protected
+  List<double?>? sse_decode_opt_list_opt_box_autoadd_f_64(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PerformanceSnapshot sse_decode_performance_snapshot(
@@ -515,6 +531,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_node_view(List<NodeView> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_opt_box_autoadd_f_64(
+    List<double?> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
     SseSerializer serializer,
@@ -562,6 +584,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_node_view(
     NodeView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_list_opt_box_autoadd_f_64(
+    List<double?>? self,
     SseSerializer serializer,
   );
 

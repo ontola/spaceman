@@ -1100,6 +1100,18 @@ impl SseDecode for Vec<crate::api::spaceman::NodeView> {
     }
 }
 
+impl SseDecode for Vec<Option<f64>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<Option<f64>>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1236,6 +1248,17 @@ impl SseDecode for Option<crate::api::spaceman::NodeView> {
     }
 }
 
+impl SseDecode for Option<Vec<Option<f64>>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<Vec<Option<f64>>>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for crate::core::performance::PerformanceSnapshot {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1247,6 +1270,7 @@ impl SseDecode for crate::core::performance::PerformanceSnapshot {
         let mut var_receiveBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
         let mut var_sendBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
         let mut var_busiestCorePercent = <Option<f64>>::sse_decode(deserializer);
+        let mut var_corePercents = <Option<Vec<Option<f64>>>>::sse_decode(deserializer);
         let mut var_memoryPercent = <Option<f64>>::sse_decode(deserializer);
         let mut var_gpus = <Vec<crate::core::performance::GpuLoad>>::sse_decode(deserializer);
         let mut var_disks = <Vec<crate::core::performance::DiskLoad>>::sse_decode(deserializer);
@@ -1257,6 +1281,7 @@ impl SseDecode for crate::core::performance::PerformanceSnapshot {
             receive_bytes_per_second: var_receiveBytesPerSecond,
             send_bytes_per_second: var_sendBytesPerSecond,
             busiest_core_percent: var_busiestCorePercent,
+            core_percents: var_corePercents,
             memory_percent: var_memoryPercent,
             gpus: var_gpus,
             disks: var_disks,
@@ -1711,6 +1736,7 @@ impl flutter_rust_bridge::IntoDart for crate::core::performance::PerformanceSnap
             self.receive_bytes_per_second.into_into_dart().into_dart(),
             self.send_bytes_per_second.into_into_dart().into_dart(),
             self.busiest_core_percent.into_into_dart().into_dart(),
+            self.core_percents.into_into_dart().into_dart(),
             self.memory_percent.into_into_dart().into_dart(),
             self.gpus.into_into_dart().into_dart(),
             self.disks.into_into_dart().into_dart(),
@@ -2107,6 +2133,16 @@ impl SseEncode for Vec<crate::api::spaceman::NodeView> {
     }
 }
 
+impl SseEncode for Vec<Option<f64>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <Option<f64>>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2213,6 +2249,16 @@ impl SseEncode for Option<crate::api::spaceman::NodeView> {
     }
 }
 
+impl SseEncode for Option<Vec<Option<f64>>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <Vec<Option<f64>>>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for crate::core::performance::PerformanceSnapshot {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2228,6 +2274,7 @@ impl SseEncode for crate::core::performance::PerformanceSnapshot {
         <Option<f64>>::sse_encode(self.receive_bytes_per_second, serializer);
         <Option<f64>>::sse_encode(self.send_bytes_per_second, serializer);
         <Option<f64>>::sse_encode(self.busiest_core_percent, serializer);
+        <Option<Vec<Option<f64>>>>::sse_encode(self.core_percents, serializer);
         <Option<f64>>::sse_encode(self.memory_percent, serializer);
         <Vec<crate::core::performance::GpuLoad>>::sse_encode(self.gpus, serializer);
         <Vec<crate::core::performance::DiskLoad>>::sse_encode(self.disks, serializer);

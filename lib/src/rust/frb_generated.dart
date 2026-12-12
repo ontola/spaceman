@@ -1025,6 +1025,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<double?> dco_decode_list_opt_box_autoadd_f_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_opt_box_autoadd_f_64).toList();
+  }
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
@@ -1101,11 +1107,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<double?>? dco_decode_opt_list_opt_box_autoadd_f_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_list_opt_box_autoadd_f_64(raw);
+  }
+
+  @protected
   PerformanceSnapshot dco_decode_performance_snapshot(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return PerformanceSnapshot(
       cpuPercent: dco_decode_opt_box_autoadd_f_64(arr[0]),
       topCpuProcesses: dco_decode_list_cpu_process_load(arr[1]),
@@ -1113,9 +1125,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       receiveBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[3]),
       sendBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[4]),
       busiestCorePercent: dco_decode_opt_box_autoadd_f_64(arr[5]),
-      memoryPercent: dco_decode_opt_box_autoadd_f_64(arr[6]),
-      gpus: dco_decode_list_gpu_load(arr[7]),
-      disks: dco_decode_list_disk_load(arr[8]),
+      corePercents: dco_decode_opt_list_opt_box_autoadd_f_64(arr[6]),
+      memoryPercent: dco_decode_opt_box_autoadd_f_64(arr[7]),
+      gpus: dco_decode_list_gpu_load(arr[8]),
+      disks: dco_decode_list_disk_load(arr[9]),
     );
   }
 
@@ -1510,6 +1523,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<double?> sse_decode_list_opt_box_autoadd_f_64(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <double?>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_opt_box_autoadd_f_64(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
@@ -1642,6 +1669,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<double?>? sse_decode_opt_list_opt_box_autoadd_f_64(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_list_opt_box_autoadd_f_64(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   PerformanceSnapshot sse_decode_performance_snapshot(
     SseDeserializer deserializer,
   ) {
@@ -1654,6 +1694,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     );
     var var_sendBytesPerSecond = sse_decode_opt_box_autoadd_f_64(deserializer);
     var var_busiestCorePercent = sse_decode_opt_box_autoadd_f_64(deserializer);
+    var var_corePercents = sse_decode_opt_list_opt_box_autoadd_f_64(
+      deserializer,
+    );
     var var_memoryPercent = sse_decode_opt_box_autoadd_f_64(deserializer);
     var var_gpus = sse_decode_list_gpu_load(deserializer);
     var var_disks = sse_decode_list_disk_load(deserializer);
@@ -1664,6 +1707,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       receiveBytesPerSecond: var_receiveBytesPerSecond,
       sendBytesPerSecond: var_sendBytesPerSecond,
       busiestCorePercent: var_busiestCorePercent,
+      corePercents: var_corePercents,
       memoryPercent: var_memoryPercent,
       gpus: var_gpus,
       disks: var_disks,
@@ -2088,6 +2132,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_opt_box_autoadd_f_64(
+    List<double?> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_opt_box_autoadd_f_64(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
     SseSerializer serializer,
@@ -2209,6 +2265,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_list_opt_box_autoadd_f_64(
+    List<double?>? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_list_opt_box_autoadd_f_64(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_performance_snapshot(
     PerformanceSnapshot self,
     SseSerializer serializer,
@@ -2220,6 +2289,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_f_64(self.receiveBytesPerSecond, serializer);
     sse_encode_opt_box_autoadd_f_64(self.sendBytesPerSecond, serializer);
     sse_encode_opt_box_autoadd_f_64(self.busiestCorePercent, serializer);
+    sse_encode_opt_list_opt_box_autoadd_f_64(self.corePercents, serializer);
     sse_encode_opt_box_autoadd_f_64(self.memoryPercent, serializer);
     sse_encode_list_gpu_load(self.gpus, serializer);
     sse_encode_list_disk_load(self.disks, serializer);

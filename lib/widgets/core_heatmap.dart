@@ -1,0 +1,140 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' show PointMode;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../process_history.dart';
+
+/// Each lane corresponds to a logical processor's index in the recorded sample.
+class CoreHeatmapPainter extends CustomPainter {
+  CoreHeatmapPainter({
+    required this.frames,
+    required this.coreCount,
+    required this.colors,
+    this.cursorFraction,
+    this.activeCore,
+  });
+
+  final List<ProcessHistoryFrame> frames;
+  final int coreCount;
+  final ColorScheme colors;
+  final double? cursorFraction;
+  final int? activeCore;
+
+  // A chart's frame list is immutable for the lifetime of a time window.
+  // Pointer movement changes only the guide and highlight. Release the geometry
+  // with the window instead of retaining a cache of past process snapshots.
+  static final _geometry = Expando<_HeatmapGeometry>();
+
+  static Color colorFor(ColorScheme colors, double percent) {
+    final idle = Color.alphaBlend(
+      colors.primary.withValues(alpha: .13),
+      colors.surface,
+    );
+    final peak = Color.lerp(colors.primary, colors.onSurface, .44)!;
+    final t = percent.clamp(0, 100) / 100;
+    return t <= .65
+        ? Color.lerp(idle, colors.primary, t / .65)!
+        : Color.lerp(colors.primary, peak, (t - .65) / .35)!;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || frames.isEmpty || coreCount <= 0) return;
+    var geometry = _geometry[frames];
+    if (geometry == null ||
+        geometry.size != size ||
+        geometry.coreCount != coreCount) {
+      geometry = _HeatmapGeometry(frames, coreCount, size);
+      _geometry[frames] = geometry;
+    }
+    final lane = size.height / coreCount;
+    final stroke = Paint()
+      ..strokeWidth = lane >= 4 ? lane - 1 : lane * .95
+      ..isAntiAlias = false;
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    for (final (percent, points) in geometry.segments) {
+      stroke.color = colorFor(colors, percent.toDouble());
+      canvas.drawRawPoints(PointMode.lines, points, stroke);
+    }
+    final core = activeCore;
+    if (core != null && core >= 0 && core < coreCount) {
+      canvas.drawRect(
+        Rect.fromLTWH(0, lane * core, size.width, lane),
+        Paint()..color = colors.onSurface.withValues(alpha: .14),
+      );
+    }
+    if (cursorFraction case final fraction?) {
+      final x = size.width * fraction.clamp(0.0, 1.0);
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, size.height),
+        Paint()
+          ..color = colors.onSurface
+          ..strokeWidth = 1,
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(CoreHeatmapPainter oldDelegate) =>
+      frames != oldDelegate.frames ||
+      coreCount != oldDelegate.coreCount ||
+      colors != oldDelegate.colors ||
+      cursorFraction != oldDelegate.cursorFraction ||
+      activeCore != oldDelegate.activeCore;
+}
+
+class _HeatmapGeometry {
+  _HeatmapGeometry(
+    List<ProcessHistoryFrame> frames,
+    this.coreCount,
+    this.size,
+  ) {
+    final start = frames.first.time.millisecondsSinceEpoch;
+    final span = frames.last.time.millisecondsSinceEpoch - start;
+    final xs = [
+      for (final frame in frames)
+        span == 0
+            ? size.width / 2
+            : size.width * (frame.time.millisecondsSinceEpoch - start) / span,
+    ];
+    final bins = List.generate(101, (_) => <double>[]);
+    for (final (i, frame) in frames.indexed) {
+      final x = xs[i];
+      // The midpoint boundaries match the cursor's nearest-sample lookup.
+      // End a run at the edge of a recording gap, retaining isolated markers.
+      var left = i == 0 || frame.gapBefore ? x - 1.5 : (xs[i - 1] + x) / 2;
+      var right = i + 1 == frames.length || frames[i + 1].gapBefore
+          ? x + 1.5
+          : (x + xs[i + 1]) / 2;
+      if (right - left < 1) {
+        left = x - .5;
+        right = x + .5;
+      }
+      final values = frame.corePercents;
+      for (var c = 0; c < math.min(coreCount, values.length); c++) {
+        final value = values[c];
+        if (value == null || !value.isFinite) continue;
+        final y = (c + .5) * size.height / coreCount;
+        bins[value.clamp(0, 100).round()]
+          ..add(left)
+          ..add(y)
+          ..add(right)
+          ..add(y);
+      }
+    }
+    // One draw call per occupied intensity. Draw peaks last so subpixel
+    // readings remain visible even on narrow, long-range plots.
+    for (final (percent, bin) in bins.indexed) {
+      if (bin.isNotEmpty) segments.add((percent, Float32List.fromList(bin)));
+    }
+  }
+
+  final Size size;
+  final int coreCount;
+  final segments = <(int, Float32List)>[];
+}
