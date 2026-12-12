@@ -23,8 +23,7 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
   final _cursor = HistoryCursorController();
   final _palette = HistoryPalette();
   final _built = <HistoryMetric>{};
-  final _collapsed = <HistoryMetric>{};
-  HistoryMetric? _detail;
+  final _expanded = <HistoryMetric>{};
   bool _byCore = false;
 
   @override
@@ -125,7 +124,7 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
                             return Tooltip(
                               message: _cursor.held
                                   ? 'Return to live readings'
-                                  : 'Hover to compare graphs. Click to hold a reading.',
+                                  : 'Hover to compare readings. Click a row for details.',
                               child: TextButton.icon(
                                 key: const ValueKey('history-clock'),
                                 onPressed: inspected ? _cursor.clear : null,
@@ -158,26 +157,6 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
                       spacing: 16,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        IconButton(
-                          key: const ValueKey('history-density'),
-                          tooltip: _collapsed.isEmpty && _detail == null
-                              ? 'Collapse all graphs'
-                              : 'Show all compact graphs',
-                          visualDensity: VisualDensity.compact,
-                          icon: Icon(
-                            _collapsed.isEmpty && _detail == null
-                                ? Icons.unfold_less
-                                : Icons.unfold_more,
-                          ),
-                          onPressed: () => setState(() {
-                            if (_collapsed.isEmpty && _detail == null) {
-                              _collapsed.addAll(HistoryMetric.values);
-                            } else {
-                              _detail = null;
-                              _collapsed.clear();
-                            }
-                          }),
-                        ),
                         DropdownButton<HistoryScope>(
                           key: const ValueKey('history-grouping'),
                           value: _scope,
@@ -236,7 +215,7 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
       builder: (context, constraints) {
         // Build expensive process histories as they approach the viewport.
         // Once inspected, keep a panel's incremental model and pins alive.
-        final compact = _detail != metric;
+        final compact = !_expanded.contains(metric);
         final estimatedExtent = compact ? 68.0 : 360.0;
         final sliver = context.findRenderObject() as RenderSliver?;
         final extent = sliver?.geometry?.scrollExtent ?? estimatedExtent;
@@ -261,14 +240,12 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
                       onToggleCores: metric == HistoryMetric.cpu
                           ? () => setState(() => _byCore = !_byCore)
                           : null,
-                      collapsed: _collapsed.contains(metric),
-                      onToggleCollapse: () => setState(() {
-                        if (!_collapsed.remove(metric)) _collapsed.add(metric);
-                        if (_detail == metric) _detail = null;
-                      }),
                       onToggleSize: () => setState(() {
-                        _detail = compact ? metric : null;
-                        _collapsed.remove(metric);
+                        if (compact) {
+                          _expanded.add(metric);
+                        } else {
+                          _expanded.remove(metric);
+                        }
                       }),
                       cursorController: _cursor,
                       observeCursor: nearViewport,

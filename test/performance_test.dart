@@ -202,10 +202,16 @@ void main() {
         lessThanOrEqualTo(800),
       );
       expect(find.text('Editor · 3'), findsNWidgets(2));
+      expect(find.byKey(const ValueKey('history-density')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('toggle-chart-visibility')),
+        findsNothing,
+      );
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(find.text('4 logical CPUs'), findsOneWidget);
       expect(find.text('CPU 2'), findsOneWidget);
+      expect(find.byTooltip('Expand CPU'), findsOneWidget);
       final rect = tester.getRect(plot);
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer();
@@ -222,7 +228,8 @@ void main() {
       expect(find.text('CPU 1  —'), findsOneWidget);
       await mouse.removePointer();
       await tester.pump();
-      await tester.tap(find.byTooltip('Expand CPU'));
+      // A click directly on the heatmap opens the detailed graph.
+      await tester.tap(plot, kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
       expect(tester.getSize(cpu).height, greaterThan(200));
       final memoryPlot = find.descendant(
@@ -237,29 +244,43 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('4 logical CPUs'), findsNothing);
       expect(find.byTooltip('Find a process'), findsOneWidget);
-      await tester.tap(find.byTooltip('Minimize CPU'));
+      // Clicks on a detailed plot still hold the reading for all resources.
+      await tester.tapAt(tester.getRect(plot).centerLeft + const Offset(2, 0));
       await tester.pumpAndSettle();
-      expect(tester.getSize(cpu).height, lessThan(80));
-      await tester.tap(find.byTooltip('Collapse CPU'));
-      await tester.pumpAndSettle();
-      expect(plot, findsNothing);
-      expect(memoryPlot, findsOneWidget);
-      expect(tester.getSize(cpu).height, lessThan(48));
+      expect(tester.getSize(cpu).height, greaterThan(200));
       expect(
-        find.descendant(of: cpu, matching: find.text('23%')),
+        find.descendant(of: memory, matching: find.text('32%')),
         findsOneWidget,
       );
-      await tester.tap(find.byTooltip('Show CPU'));
+      await tester.tap(find.text('Live').hitTestable());
       await tester.pumpAndSettle();
+
+      // The compact legend is part of the row and can open a second graph.
+      await tester.tap(
+        find.descendant(of: memory, matching: find.text('Editor · 3')),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(memory).height, greaterThan(200));
+      expect(tester.getSize(cpu).height, greaterThan(200));
+
+      await tester.tap(find.descendant(of: cpu, matching: find.text('CPU')));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(cpu).height, lessThan(80));
       expect(plot, findsOneWidget);
-      await tester.tap(find.byTooltip('Collapse all graphs'));
+      expect(tester.getSize(memory).height, greaterThan(200));
+      await tester.tap(find.byTooltip('Minimize Memory'));
       await tester.pumpAndSettle();
-      expect(plot, findsNothing);
-      expect(memoryPlot, findsNothing);
-      await tester.tap(find.byTooltip('Show all compact graphs'));
-      await tester.pumpAndSettle();
-      expect(plot, findsOneWidget);
+      expect(tester.getSize(memory).height, lessThan(80));
       expect(memoryPlot, findsOneWidget);
+
+      // The padding above the chart also belongs to the tap target.
+      await tester.tapAt(tester.getRect(cpu).topCenter + const Offset(0, 2));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Minimize CPU'), findsOneWidget);
+      await tester.tap(find.byTooltip('Minimize CPU'));
+      await tester.pumpAndSettle();
+      expect(plot.hitTestable(), findsOneWidget);
+      expect(memoryPlot.hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -434,7 +455,7 @@ void main() {
   });
 
   testWidgets(
-    'collapsed resources keep updating across readings and view changes',
+    'tapping a compact label expands a live chart across scope and range changes',
     (tester) async {
       var sample = _snapshot(cpu: 52, core: 80, gpu: 15, busy: 20);
       final monitor = _Monitor(() async => sample);
@@ -442,19 +463,25 @@ void main() {
       final cpu = _panel(HistoryMetric.cpu);
       await tester.tap(find.byKey(const ValueKey('cpu-by-core')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Collapse CPU'));
+      await tester.tap(find.descendant(of: cpu, matching: find.text('CPU')));
       await tester.pumpAndSettle();
       sample = _snapshot(cpu: 19, core: 41, gpu: 10, busy: 14);
       await _tick(tester);
       await _select(tester, 'history-range', 'Last 1 min');
       await _select(tester, 'history-grouping', 'System');
+      expect(find.byTooltip('Minimize CPU'), findsOneWidget);
+      expect(find.text('3 logical CPUs'), findsOneWidget);
+      expect(
+        find.descendant(of: cpu, matching: find.text('41%')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Minimize CPU'));
+      await tester.pumpAndSettle();
       expect(
         find.descendant(of: cpu, matching: find.text('19%')),
         findsOneWidget,
       );
-      expect(find.byTooltip('Show CPU'), findsOneWidget);
-      await tester.tap(find.byTooltip('Show CPU'));
-      await tester.pumpAndSettle();
+      expect(find.byTooltip('Expand CPU'), findsOneWidget);
       expect(find.text('3 logical CPUs'), findsOneWidget);
       expect(find.text('Last 1 min'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('cpu-by-core')));

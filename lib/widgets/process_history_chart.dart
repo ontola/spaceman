@@ -666,8 +666,6 @@ class ProcessHistoryChart extends StatefulWidget {
        scope = null,
        observeCursor = true,
        compact = false,
-       collapsed = false,
-       onToggleCollapse = null,
        byCore = false,
        onToggleSize = null,
        onToggleCores = null;
@@ -679,8 +677,6 @@ class ProcessHistoryChart extends StatefulWidget {
     required HistoryScope this.scope,
     this.observeCursor = true,
     this.compact = false,
-    this.collapsed = false,
-    this.onToggleCollapse,
     this.byCore = false,
     this.onToggleSize,
     this.onToggleCores,
@@ -697,8 +693,6 @@ class ProcessHistoryChart extends StatefulWidget {
   final HistoryScope? scope;
   final bool observeCursor;
   final bool compact;
-  final bool collapsed;
-  final VoidCallback? onToggleCollapse;
   final bool byCore;
   final VoidCallback? onToggleSize;
   final VoidCallback? onToggleCores;
@@ -958,7 +952,6 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
             )
           : _chart.bandAt(i, _cursor!, _cursorY!, _cursorToleranceMs);
     }
-    if (widget.collapsed) return _collapsedRow(i);
     if (widget.compact) return _compactRow(colors, i, band, hasData);
     return Card.outlined(
       margin: EdgeInsets.zero,
@@ -967,89 +960,105 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 12,
-              children: [
-                Text(
-                  widget.metric?.label ??
-                      switch (_scope) {
-                        HistoryScope.system => 'System history',
-                        HistoryScope.applications => 'Application history',
-                        HistoryScope.processes => 'Process history',
-                      },
-                  style: theme.textTheme.titleLarge,
-                ),
-                Wrap(
-                  spacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (widget.metric == null) ...[
-                      ?widget.timeRangeControl,
-                      DropdownButton<HistoryScope>(
-                        key: const ValueKey('history-grouping'),
-                        value: _scope,
-                        isDense: true,
-                        items: [
-                          for (final scope in HistoryScope.values)
-                            DropdownMenuItem(
-                              value: scope,
-                              child: Text(scope.label),
-                            ),
-                        ],
-                        onChanged: (scope) {
-                          if (scope == null) return;
-                          setState(() {
-                            _scope = scope;
-                            _resource = switch ((_system, _resource)) {
-                              (true, _Resource.memory) => _Resource.memoryUsed,
-                              (false, _Resource.memoryUsed) => _Resource.memory,
-                              (false, _Resource.diskActive) => _Resource.read,
-                              _ => _resource,
-                            };
-                            _pin = null;
-                            _pointerY = null;
-                            _refresh();
-                          });
-                        },
+            InkWell(
+              onTap: widget.onToggleSize == null ? null : _toggleDetails,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.onToggleSize != null) _detailIndicator(),
+                      Flexible(
+                        child: Text(
+                          widget.metric?.label ??
+                              switch (_scope) {
+                                HistoryScope.system => 'System history',
+                                HistoryScope.applications =>
+                                  'Application history',
+                                HistoryScope.processes => 'Process history',
+                              },
+                          style: theme.textTheme.titleLarge,
+                        ),
                       ),
-                      DropdownButton<_Resource>(
-                        key: const ValueKey('history-resource'),
-                        value: _resource,
-                        isDense: true,
-                        items: [
-                          for (final r in _Resource.values)
-                            if (_system
-                                ? r != _Resource.memory
-                                : r != _Resource.diskActive &&
-                                      r != _Resource.memoryUsed)
-                              DropdownMenuItem(value: r, child: Text(r.label)),
-                        ],
-                        onChanged: (r) {
-                          if (r != null) {
+                    ],
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (widget.metric == null) ...[
+                        ?widget.timeRangeControl,
+                        DropdownButton<HistoryScope>(
+                          key: const ValueKey('history-grouping'),
+                          value: _scope,
+                          isDense: true,
+                          items: [
+                            for (final scope in HistoryScope.values)
+                              DropdownMenuItem(
+                                value: scope,
+                                child: Text(scope.label),
+                              ),
+                          ],
+                          onChanged: (scope) {
+                            if (scope == null) return;
                             setState(() {
-                              _resource = r;
+                              _scope = scope;
+                              _resource = switch ((_system, _resource)) {
+                                (true, _Resource.memory) =>
+                                  _Resource.memoryUsed,
+                                (false, _Resource.memoryUsed) =>
+                                  _Resource.memory,
+                                (false, _Resource.diskActive) => _Resource.read,
+                                _ => _resource,
+                              };
+                              _pin = null;
                               _pointerY = null;
                               _refresh();
                             });
-                          }
-                        },
-                      ),
+                          },
+                        ),
+                        DropdownButton<_Resource>(
+                          key: const ValueKey('history-resource'),
+                          value: _resource,
+                          isDense: true,
+                          items: [
+                            for (final r in _Resource.values)
+                              if (_system
+                                  ? r != _Resource.memory
+                                  : r != _Resource.diskActive &&
+                                        r != _Resource.memoryUsed)
+                                DropdownMenuItem(
+                                  value: r,
+                                  child: Text(r.label),
+                                ),
+                          ],
+                          onChanged: (r) {
+                            if (r != null) {
+                              setState(() {
+                                _resource = r;
+                                _pointerY = null;
+                                _refresh();
+                              });
+                            }
+                          },
+                        ),
+                      ],
+                      if (widget.onToggleCores != null) _coreToggle(),
+                      if (!_system && !_byCore)
+                        IconButton(
+                          tooltip: _groupApps
+                              ? 'Find an application'
+                              : 'Find a process',
+                          icon: const Icon(Icons.search),
+                          onPressed: _chart.names.isEmpty ? null : _findProcess,
+                        ),
                     ],
-                    if (widget.onToggleCores != null) _coreToggle(),
-                    if (!_system && !_byCore)
-                      IconButton(
-                        tooltip: _groupApps
-                            ? 'Find an application'
-                            : 'Find a process',
-                        icon: const Icon(Icons.search),
-                        onPressed: _chart.names.isEmpty ? null : _findProcess,
-                      ),
-                    if (widget.onToggleSize != null) _sizeToggle(),
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
             if (_byCore)
               _coreScale()
@@ -1144,60 +1153,40 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     );
   }
 
-  Widget _sizeToggle() => IconButton(
-    key: const ValueKey('toggle-chart-size'),
-    tooltip:
-        '${widget.compact ? 'Expand' : 'Minimize'} ${widget.metric!.label}',
-    visualDensity: VisualDensity.compact,
-    icon: Icon(
-      widget.compact ? Icons.open_in_full : Icons.close_fullscreen,
-      size: 17,
-    ),
-    onPressed: widget.onToggleSize,
-  );
+  void _toggleDetails() {
+    if (!_inspection.held) _inspection.clear();
+    widget.onToggleSize!();
+    if (!widget.compact) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.compact) return;
+      final viewport = Scrollable.maybeOf(context);
+      if (viewport == null) return;
+      // Reveal the graph when the selected row was near the bottom of the list.
+      final fits = context.size!.height <= viewport.position.viewportDimension;
+      Scrollable.ensureVisible(
+        context,
+        alignmentPolicy: fits
+            ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+            : ScrollPositionAlignmentPolicy.explicit,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
 
-  Widget _collapseToggle() => SizedBox(
-    width: 30,
-    height: 34,
-    child: IconButton(
-      key: const ValueKey('toggle-chart-visibility'),
-      tooltip:
-          '${widget.collapsed ? 'Show' : 'Collapse'} ${widget.metric!.label}',
-      constraints: const BoxConstraints.tightFor(width: 30, height: 32),
-      padding: EdgeInsets.zero,
-      icon: Icon(
-        widget.collapsed ? Icons.chevron_right : Icons.expand_more,
+  Widget _detailIndicator() => Tooltip(
+    message:
+        '${widget.compact ? 'Expand' : 'Minimize'} ${widget.metric!.label}',
+    child: SizedBox(
+      key: const ValueKey('toggle-chart-size'),
+      width: 30,
+      height: 34,
+      child: Icon(
+        widget.compact ? Icons.chevron_right : Icons.expand_more,
         size: 19,
       ),
-      onPressed: widget.onToggleCollapse,
     ),
   );
-
-  Widget _collapsedRow(int? index) {
-    final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(9),
-      child: InkWell(
-        onTap: widget.onToggleCollapse,
-        child: Padding(
-          padding: const EdgeInsets.only(left: 4, right: 12),
-          child: Row(
-            children: [
-              _collapseToggle(),
-              Expanded(
-                child: Text(
-                  widget.metric!.label,
-                  style: theme.textTheme.titleSmall,
-                ),
-              ),
-              Text(_summary(index), style: theme.textTheme.bodySmall),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
   Widget _coreToggle() {
     final scheme = Theme.of(context).colorScheme;
@@ -1350,14 +1339,15 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     return Material(
       color: scheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(9),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final wide = box.maxWidth >= 700;
-            final label = InkWell(
-              onTap: widget.onToggleCollapse,
-              child: Column(
+      child: InkWell(
+        onTap: widget.onToggleSize == null ? null : _toggleDetails,
+        borderRadius: BorderRadius.circular(9),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(4, 6, 16, 6),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final wide = box.maxWidth >= 696;
+              final label = Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1375,66 +1365,65 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                   const SizedBox(height: 2),
                   total,
                 ],
-              ),
-            );
-            final legend = _legend(
-              colors,
-              index,
-              band,
-              compact: true,
-              narrow: !wide,
-            );
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    _collapseToggle(),
-                    SizedBox(
-                      width: wide ? 142 : math.min(108, box.maxWidth * .32),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                label,
-                                if (!wide && widget.onToggleCores != null)
-                                  _coreToggle(),
-                              ],
-                            ),
-                          ),
-                          if (_byCore && wide && hasData)
-                            SizedBox(
-                              width: 32,
-                              height: _coreHeight,
-                              child: _coreAxis(_coreHeight),
-                            ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(child: plot),
-                    if (wide) ...[
-                      const SizedBox(width: 18),
+              );
+              final legend = _legend(
+                colors,
+                index,
+                band,
+                compact: true,
+                narrow: !wide,
+              );
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      if (widget.onToggleSize != null) _detailIndicator(),
                       SizedBox(
-                        width: 224,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        width: wide ? 142 : math.min(108, box.maxWidth * .32),
+                        child: Row(
                           children: [
-                            if (_byCore && hasData) _coreScale(),
-                            legend,
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  label,
+                                  if (!wide && widget.onToggleCores != null)
+                                    _coreToggle(),
+                                ],
+                              ),
+                            ),
+                            if (_byCore && wide && hasData)
+                              SizedBox(
+                                width: 32,
+                                height: _coreHeight,
+                                child: _coreAxis(_coreHeight),
+                              ),
                           ],
                         ),
                       ),
+                      const SizedBox(width: 8),
+                      Expanded(child: plot),
+                      if (wide) ...[
+                        const SizedBox(width: 18),
+                        SizedBox(
+                          width: 252,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (_byCore && hasData) _coreScale(),
+                              legend,
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
-                    if (widget.onToggleSize != null) _sizeToggle(),
-                  ],
-                ),
-                if (!wide && hasData) ...[if (_byCore) _coreScale(), legend],
-              ],
-            );
-          },
+                  ),
+                  if (!wide && hasData) ...[if (_byCore) _coreScale(), legend],
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -1551,7 +1540,9 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                             return KeyEventResult.handled;
                           },
                           child: MouseRegion(
-                            cursor: SystemMouseCursors.precise,
+                            cursor: widget.compact
+                                ? SystemMouseCursors.click
+                                : SystemMouseCursors.precise,
                             onHover: (event) {
                               if (!_inspection.held) {
                                 inspect(event.localPosition, size);
@@ -1566,14 +1557,16 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                             },
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
-                              onTapDown: (details) {
-                                _focus.requestFocus();
-                                inspect(
-                                  details.localPosition,
-                                  size,
-                                  held: true,
-                                );
-                              },
+                              onTapDown: widget.compact
+                                  ? null
+                                  : (details) {
+                                      _focus.requestFocus();
+                                      inspect(
+                                        details.localPosition,
+                                        size,
+                                        held: true,
+                                      );
+                                    },
                               onHorizontalDragUpdate: (details) {
                                 inspect(
                                   details.localPosition,
@@ -1773,7 +1766,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
               _chart.label(b),
               index == null ? null : _chart.rows[index][b],
               active: b == band,
-              onTap: _chart.bands[b] == null && index != null
+              onTap: !compact && _chart.bands[b] == null && index != null
                   ? () => _findProcess(otherAt: index)
                   : null,
             ),

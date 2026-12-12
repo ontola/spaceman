@@ -71,11 +71,10 @@ class _HelpDialog extends StatelessWidget {
               ),
               para(
                 'In Performance, choose Processes, Applications or System. '
-                'Use the arrow to collapse a graph and the diagonal arrows '
-                'to see details. Choose By core on CPU '
-                'to see a row for each logical CPU. Hover over a graph to '
-                'compare all resources at that time, or click to hold the '
-                'reading while scrolling.',
+                'Click a compact row to expand it and its heading to return '
+                'to the compact graph. By core shows each logical CPU. '
+                'Hover to compare readings across graphs. Click an expanded '
+                'graph to hold the reading while scrolling.',
               ),
               heading('Removing'),
               para(
