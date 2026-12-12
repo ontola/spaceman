@@ -27,9 +27,6 @@ class ScanHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final disk = model.diskSpace;
-    final used = disk != null && disk.total > 0
-        ? (1 - disk.free / disk.total).clamp(0.0, 1.0)
-        : null;
     final progress = model.progress;
     final status =
         model.lastError ??
@@ -37,36 +34,23 @@ class ScanHeader extends StatelessWidget {
             ? 'Scan stopped'
             : null);
 
-    final showMenu = model.drives.length > (canPickFolder ? 0 : 1);
-    final drive = _DriveLabel(model: model, used: used, dropdown: showMenu);
-    final selector = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Flexible(
-          child: showMenu
-              ? _DriveMenu(
-                  model: model,
-                  onPickFolder: canPickFolder ? _pickFolder : null,
-                  child: drive,
-                )
-              : drive,
-        ),
-        if (canPickFolder)
-          IconButton(
-            tooltip: 'Choose folder',
-            onPressed: _pickFolder,
-            icon: const Icon(Icons.folder_open_outlined, size: 21),
-          ),
-      ],
-    );
-
-    final meter = _Usage(model: model, disk: disk, used: used);
+    // Even when drive discovery fails, desktop users can still pick a folder.
+    final showMenu = canPickFolder || model.drives.length > 1;
+    final drive = _DriveLabel(model: model, disk: disk, dropdown: showMenu);
+    final selector = showMenu
+        ? _DriveMenu(
+            model: model,
+            onPickFolder: canPickFolder ? _pickFolder : null,
+            child: drive,
+          )
+        : drive;
+    final details = _ScanDetails(model: model, disk: disk);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       child: LayoutBuilder(
         builder: (context, box) {
           final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-          final inline = box.maxWidth >= 580 * scale.clamp(1.0, 2.0);
+          final inline = box.maxWidth >= 460 * scale.clamp(1.0, 2.0);
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -78,13 +62,9 @@ class ScanHeader extends StatelessWidget {
                       constraints: BoxConstraints(maxWidth: box.maxWidth * .36),
                       child: selector,
                     ),
-                    const SizedBox(width: 14),
-                    Expanded(child: meter),
-                    const SizedBox(
-                      width: 24,
-                      height: 20,
-                      child: VerticalDivider(thickness: 1),
-                    ),
+                    const SizedBox(width: 16),
+                    Expanded(child: details),
+                    const SizedBox(width: 8),
                   ] else
                     Expanded(
                       child: Align(
@@ -134,7 +114,7 @@ class ScanHeader extends StatelessWidget {
               if (!inline)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: meter,
+                  child: details,
                 ),
               if (status != null || model.access == DiskAccess.limited)
                 Padding(
@@ -178,19 +158,19 @@ class ScanHeader extends StatelessWidget {
 class _DriveLabel extends StatelessWidget {
   const _DriveLabel({
     required this.model,
-    required this.used,
+    required this.disk,
     required this.dropdown,
   });
 
   final AppModel model;
-  final double? used;
+  final core.DiskSpace? disk;
   final bool dropdown;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final drive = model.rootDrive;
-    final fraction = used;
+    final space = disk;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
       child: Row(
@@ -211,20 +191,33 @@ class _DriveLabel extends StatelessWidget {
               ),
             ),
           ),
-          if (fraction != null) ...[
+          if (space != null && space.total > 0) ...[
             const SizedBox(width: 8),
-            Text(
-              '${(fraction * 100).round()}%',
-              semanticsLabel: '${(fraction * 100).round()}% of disk used',
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: fraction > .9
-                    ? theme.colorScheme.error
-                    : theme.colorScheme.primary,
-              ),
-            ),
+            _DiskPercent(free: space.free, total: space.total),
           ],
           if (dropdown) const Icon(Icons.arrow_drop_down, size: 20),
         ],
+      ),
+    );
+  }
+}
+
+class _DiskPercent extends StatelessWidget {
+  const _DiskPercent({required this.free, required this.total});
+
+  final int free;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final used = ((total - free) / total).clamp(0.0, 1.0);
+    final label = '${(used * 100).round()}%';
+    return Text(
+      label,
+      semanticsLabel: '$label of disk used',
+      style: theme.textTheme.labelLarge?.copyWith(
+        color: used > .9 ? theme.colorScheme.error : theme.colorScheme.primary,
       ),
     );
   }
@@ -272,7 +265,22 @@ class _DriveMenu extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(d.name),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          d.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (d.total > 0) ...[
+                        const SizedBox(width: 8),
+                        _DiskPercent(free: d.free, total: d.total),
+                      ],
+                    ],
+                  ),
                   Text(
                     '${formatBytes(d.free)} free of ${formatBytes(d.total)}',
                     style: theme.textTheme.bodySmall?.copyWith(
@@ -284,7 +292,7 @@ class _DriveMenu extends StatelessWidget {
             ),
           ),
         if (onPickFolder != null) ...[
-          const Divider(height: 8),
+          if (model.drives.isNotEmpty) const Divider(height: 8),
           MenuItemButton(
             leadingIcon: const Icon(Icons.folder_open_outlined, size: 20),
             onPressed: onPickFolder,
@@ -351,13 +359,12 @@ class _Chip extends StatelessWidget {
   }
 }
 
-/// Keep the meter and its labels together when they move below the controls.
-class _Usage extends StatelessWidget {
-  const _Usage({required this.model, required this.disk, required this.used});
+/// Move the scan details below the controls when space is limited.
+class _ScanDetails extends StatelessWidget {
+  const _ScanDetails({required this.model, required this.disk});
 
   final AppModel model;
   final core.DiskSpace? disk;
-  final double? used;
 
   String? _notScanned() {
     if (model.scanning || model.rootNode == null) return null;
@@ -379,7 +386,9 @@ class _Usage extends StatelessWidget {
     final missing = _notScanned();
     final scanning = model.scanning;
     final label = !scanning
-        ? (used == null ? null : '${formatBytes(space!.free)} free')
+        ? (space == null || space.total <= 0
+              ? null
+              : '${formatBytes(space.free)} free')
         : model.stopping
         ? 'Stopping...'
         : p == null
@@ -387,7 +396,7 @@ class _Usage extends StatelessWidget {
         : 'Scanning · ${formatBytes(p.bytes)}';
     if (label == null && missing == null) return const SizedBox.shrink();
     final summary = [
-      if (space != null && used != null)
+      if (space != null && space.total > 0)
         '${formatBytes(space.total - space.free)} used of ${formatBytes(space.total)}',
       if (!scanning && model.rootNode != null)
         '${formatBytes(model.rootNode!.size)} scanned'
@@ -398,47 +407,23 @@ class _Usage extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) {
         final compact =
-            box.maxWidth < MediaQuery.textScalerOf(context).scale(390);
+            box.maxWidth < 26 * MediaQuery.textScalerOf(context).scale(12);
         return Row(
           children: [
             if (label != null)
-              Expanded(
+              Flexible(
                 child: Tooltip(
                   message: summary,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: LinearProgressIndicator(
-                          value: scanning ? null : used,
-                          minHeight: 6,
-                          borderRadius: BorderRadius.circular(4),
-                          color: !scanning && used! > .9
-                              ? colors.error
-                              : colors.primary,
-                          semanticsLabel: scanning
-                              ? 'Scanning'
-                              : 'Disk space used',
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: box.maxWidth * .65,
-                        ),
-                        child: Text(
-                          label,
-                          style: theme.textTheme.bodySmall,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    label,
+                    style: theme.textTheme.bodySmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-              )
-            else
-              const Spacer(),
+              ),
             if (missing != null) ...[
-              const SizedBox(width: 8),
+              if (label != null) const SizedBox(width: 10),
               Tooltip(
                 message: compact ? missing : 'What wasn’t scanned?',
                 child: InkWell(

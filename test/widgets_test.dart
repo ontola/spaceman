@@ -414,7 +414,7 @@ void main() {
 
       final drive = find.text('D:');
       final percent = find.text('71%');
-      final folder = find.byTooltip('Choose folder');
+      final header = find.byType(ScanHeader);
       final refresh = find.byTooltip('Rescan (right-click for a full rescan)');
       final toggle = find.byTooltip('List');
       expect(drive, findsOneWidget);
@@ -423,14 +423,24 @@ void main() {
         tester.getRect(drive).right,
         lessThanOrEqualTo(tester.getRect(percent).left),
       );
+      expect(find.byTooltip('Choose folder'), findsNothing);
       expect(
-        tester.getRect(percent).right,
-        lessThanOrEqualTo(tester.getRect(folder).left),
+        find.descendant(
+          of: header,
+          matching: find.byIcon(Icons.folder_open_outlined),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: header,
+          matching: find.byType(LinearProgressIndicator),
+        ),
+        findsNothing,
       );
       final y = tester.getCenter(drive).dy;
       for (final item in [
         percent,
-        folder,
         find.text('40.0 MB free'),
         find.text('1 unreadable'),
         refresh,
@@ -445,7 +455,7 @@ void main() {
 
       tester.view.physicalSize = const Size(390, 900);
       await tester.pumpAndSettle();
-      for (final item in [drive, percent, folder, refresh, toggle]) {
+      for (final item in [drive, percent, refresh, toggle]) {
         expect(item.hitTestable(), findsOneWidget);
       }
       model.open(core.idOf(at('Movies')));
@@ -608,6 +618,19 @@ void main() {
       expect(find.byType(UnscannedTile), findsNothing);
     });
 
+    testWidgets('keeps folder selection available without detected drives', (
+      tester,
+    ) async {
+      await start(tester);
+      expect(model.drives, isEmpty);
+      await tester.tap(find.text(core.root));
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(MenuItemButton, 'Choose folder...').hitTestable(),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('picks a drive from the menu', (tester) async {
       final other = Directory('${tmp.path}/usb')..createSync();
       debugDrives = () => [
@@ -627,6 +650,20 @@ void main() {
       expect(find.text('Macintosh HD'), findsOneWidget);
       await tester.tap(find.byIcon(Icons.arrow_drop_down));
       await tester.pumpAndSettle();
+      for (final (name, used) in [('Macintosh HD', '80%'), ('USB', '50%')]) {
+        final item = find.widgetWithText(MenuItemButton, name);
+        final label = find.descendant(of: item, matching: find.text(name));
+        final percent = find.descendant(of: item, matching: find.text(used));
+        expect(percent, findsOneWidget);
+        expect(
+          tester.getRect(percent).left,
+          greaterThan(tester.getRect(label).right),
+        );
+        expect(
+          tester.getCenter(percent).dy,
+          closeTo(tester.getCenter(label).dy, 4),
+        );
+      }
       expect(find.text('32 B free of 64 B'), findsOneWidget);
       expect(find.text('Choose folder...'), findsOneWidget);
       await tester.tap(find.text('USB'));
