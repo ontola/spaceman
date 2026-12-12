@@ -58,12 +58,14 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   row to see its reading. Blank areas indicate missing samples.
   Disk active time is shown per physical disk. The three network graphs show
   combined, received and sent traffic.
-  Hover over a graph to compare all resources at the same time. Click or tap
-  an expanded graph to hold a reading. Each legend ranks contributors
+  Hover over a graph to compare all resources at the same time. Press
+  **Space** to hold that reading across graphs while you scroll. Press
+  **Space** again or **Esc** to resume. Each legend ranks contributors
   over the selected period. Expand a graph to search for a contributor or
   open **Other processes** to see its contributors at the inspected time.
-  Click a process name or right-click its color in a graph to show the file
-  in your file manager, copy its path or PID, or end the process. For an app
+  Click a process name or its color in an expanded graph to reveal the file,
+  copy its path or PID, or end the process. Right-clicking a process in a
+  compact graph opens the same menu without expanding the row. For an app
   with several processes, choose one PID by its usage at the inspected time.
   On Windows and Linux, **End process** asks for confirmation and checks
   that the same process is still running. Unsaved work may be lost.

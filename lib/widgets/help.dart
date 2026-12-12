@@ -37,7 +37,10 @@ class _HelpDialog extends StatelessWidget {
     final keys = [
       ('↑ ↓ ← →', 'Move the focus (in the list, ← goes up, → opens)'),
       ('Enter', 'Open the folder'),
-      ('Space', 'Select or unselect the item under the mouse'),
+      (
+        'Space',
+        'Explore selects the item under the mouse. Performance holds or releases the reading.',
+      ),
       ('Backspace / Delete', 'Select or unselect the focused item'),
       (
         Platform.isMacOS ? 'Esc  Cmd+[  Cmd+↑' : 'Esc  Alt+←  Alt+↑',
@@ -73,12 +76,13 @@ class _HelpDialog extends StatelessWidget {
                 'In Performance, choose Processes, Applications or System. '
                 'Click a compact row to expand it and its heading to return '
                 'to the compact graph. By core shows each logical CPU. '
-                'Hover to compare readings across graphs. Click an expanded '
-                'graph to hold the reading while scrolling.',
+                'Hover to compare readings across graphs. Press Space to '
+                'hold the reading while scrolling. Press Space again to resume.',
               ),
               para(
-                'Click a process name or right-click its color in a graph '
-                'to see file and clipboard actions. '
+                'Click a process name or its color in an expanded graph to '
+                'see file and clipboard actions. You can also right-click '
+                'a process in a compact graph. '
                 'On Windows and Linux, End process asks for confirmation. '
                 'Unsaved work may be lost.',
               ),

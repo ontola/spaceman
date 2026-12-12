@@ -56,6 +56,16 @@ Future<void> showChart(
 
 final plot = find.byKey(const ValueKey('process-history-plot'));
 
+Future<void> _holdFirstReading(WidgetTester tester) async {
+  final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+  await mouse.addPointer();
+  await mouse.moveTo(tester.getRect(plot).centerLeft + const Offset(2, 0));
+  await tester.pump();
+  await tester.sendKeyEvent(LogicalKeyboardKey.space);
+  await mouse.removePointer();
+  await tester.pump();
+}
+
 Future<void> chooseResource(WidgetTester tester, String label) async {
   await tester.tap(find.byKey(const ValueKey('history-resource')));
   await tester.pumpAndSettle();
@@ -87,8 +97,16 @@ void main() {
       await mouse.moveTo(rect.center);
       await tester.pump();
       expect(find.text('No sample in this gap.'), findsOneWidget);
-      await tester.tapAt(rect.centerLeft + const Offset(2, 0));
+      await mouse.moveTo(rect.centerLeft + const Offset(2, 0));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await mouse.moveTo(rect.center);
+      await tester.pump();
+      expect(find.text('11%'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(find.text('22%'), findsOneWidget);
+      await mouse.moveTo(Offset.zero);
       await tester.pump();
       expect(find.text('22%'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -97,6 +115,35 @@ void main() {
       await mouse.removePointer();
     },
   );
+
+  testWidgets('a blank click or a mouse drag never holds the timeline', (
+    tester,
+  ) async {
+    await showChart(tester, [
+      frame(0, [process('Editor', 3, cpu: 11)]),
+      frame(2, [process('Editor', 3, cpu: 22)]),
+    ]);
+    final rect = tester.getRect(plot);
+    final start = rect.centerLeft + const Offset(2, 0);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    for (final drag in [false, true]) {
+      await mouse.moveTo(start);
+      await tester.pump();
+      expect(find.text('11%'), findsOneWidget);
+      await mouse.down(start);
+      if (drag) {
+        await mouse.moveTo(rect.center);
+        await mouse.moveTo(rect.centerRight - const Offset(2, 0));
+      }
+      await mouse.up();
+      await mouse.moveTo(Offset.zero);
+      await tester.pumpAndSettle();
+      expect(find.text('Latest · 12:00:02'), findsOneWidget);
+      expect(find.text('22%'), findsOneWidget);
+    }
+    await mouse.removePointer();
+  });
 
   testWidgets(
     'network retains interface totals when process attribution is unavailable',
@@ -110,8 +157,7 @@ void main() {
       expect(find.text('400 B/s'), findsOneWidget);
       expect(find.text('Browser · 8'), findsOneWidget);
       expect(find.text('—'), findsOneWidget);
-      await tester.tapAt(tester.getRect(plot).centerLeft + const Offset(2, 0));
-      await tester.pump();
+      await _holdFirstReading(tester);
       expect(find.text('100 B/s'), findsOneWidget);
       expect(find.text('300 B/s'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -173,8 +219,7 @@ void main() {
       expect(find.text('Browser'), findsOneWidget);
       expect(find.text('150 B/s'), findsOneWidget);
       expect(find.text('220 B/s'), findsOneWidget);
-      await tester.tapAt(tester.getRect(plot).centerLeft + const Offset(2, 0));
-      await tester.pump();
+      await _holdFirstReading(tester);
       expect(find.text('120 B/s'), findsOneWidget);
     },
   );
@@ -201,8 +246,7 @@ void main() {
         find.text('6%'),
         findsNWidgets(2),
       ); // Worker 3, plus Workers 1 & 2.
-      await tester.tapAt(tester.getRect(plot).centerLeft + const Offset(2, 0));
-      await tester.pump();
+      await _holdFirstReading(tester);
       expect(find.text('3%'), findsNWidgets(2));
     },
   );
@@ -217,8 +261,7 @@ void main() {
         ]),
     ];
     await showChart(tester, frames);
-    await tester.tapAt(tester.getRect(plot).bottomLeft + const Offset(2, -8));
-    await tester.pump();
+    await _holdFirstReading(tester);
     await tester.tap(find.text('Other processes'));
     await tester.pumpAndSettle();
     expect(find.text('CPU · 12:00:00'), findsOneWidget);

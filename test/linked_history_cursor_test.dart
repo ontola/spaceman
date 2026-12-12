@@ -62,6 +62,17 @@ Finder _plot(HistoryMetric metric) => find.descendant(
   matching: find.byKey(const ValueKey('process-history-plot')),
 );
 
+// These frames have one process, so the header and its legend must agree.
+void _expectReading(HistoryMetric metric, String value) {
+  expect(
+    find.descendant(
+      of: find.byKey(ValueKey(metric)),
+      matching: find.text(value),
+    ),
+    findsNWidgets(2),
+  );
+}
+
 void main() {
   testWidgets(
     'a held reading, keyboard steps and Live apply to every timeline',
@@ -84,24 +95,26 @@ void main() {
       await mouse.addPointer();
       await mouse.moveTo(cpu.bottomLeft + const Offset(1, -3));
       await tester.pump();
-      expect(find.text('23%'), findsOneWidget);
-      expect(find.text('10.0 KB/s'), findsOneWidget);
+      _expectReading(HistoryMetric.cpu, '23%');
+      _expectReading(HistoryMetric.diskRead, '10.0 KB/s');
       expect(find.text('Editor · 3  23%'), findsOneWidget);
       expect(find.text('Editor · 3  10.0 KB/s'), findsNothing);
-      await tester.tapAt(cpu.centerLeft + const Offset(1, 0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await mouse.moveTo(disk.centerRight - const Offset(1, 0));
       await tester.pump();
       expect(cursor.held, isTrue);
-      expect(find.text('23%'), findsOneWidget);
-      expect(find.text('10.0 KB/s'), findsOneWidget);
+      _expectReading(HistoryMetric.cpu, '23%');
+      _expectReading(HistoryMetric.diskRead, '10.0 KB/s');
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pump();
-      expect(find.text('37%'), findsOneWidget);
-      expect(find.text('30.0 KB/s'), findsOneWidget);
+      _expectReading(HistoryMetric.cpu, '37%');
+      _expectReading(HistoryMetric.diskRead, '30.0 KB/s');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       expect(find.text('Latest · 12:00:12'), findsNWidgets(2));
-      await tester.tapAt(disk.centerLeft + const Offset(1, 0));
+      await mouse.moveTo(disk.centerLeft + const Offset(1, 0));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pump();
       final cpuLive = find.descendant(
         of: find.byKey(const ValueKey(HistoryMetric.cpu)),
@@ -111,7 +124,9 @@ void main() {
       await tester.pump();
       expect(cursor.timestamp, isNull);
       expect(find.text('Latest · 12:00:12'), findsNWidgets(2));
-      await tester.tapAt(cpu.centerLeft + const Offset(1, 0));
+      await mouse.moveTo(cpu.centerLeft + const Offset(1, 0));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pump();
       await _panels(tester, cursor, frames.skip(1).toList());
       expect(cursor.timestamp, isNull);
@@ -131,16 +146,21 @@ void main() {
       final cursor = HistoryCursorController();
       final frames = [_frame(0, 12, 1000), _frame(2, 45, 6000)];
       await _panels(tester, cursor, frames, diskVisible: false);
-      await tester.tapAt(
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      await mouse.moveTo(
         tester.getRect(_plot(HistoryMetric.cpu)).centerLeft +
             const Offset(1, 0),
       );
       await tester.pump();
-      expect(find.text('12%'), findsOneWidget);
-      expect(find.text('6.0 KB/s'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await mouse.removePointer();
+      await tester.pump();
+      _expectReading(HistoryMetric.cpu, '12%');
+      _expectReading(HistoryMetric.diskRead, '6.0 KB/s');
       await _panels(tester, cursor, frames);
       expect(cursor.held, isTrue);
-      expect(find.text('1.0 KB/s'), findsOneWidget);
+      _expectReading(HistoryMetric.diskRead, '1.0 KB/s');
       expect(find.text('6.0 KB/s'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       cursor.dispose();

@@ -99,7 +99,6 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
                         ListenableBuilder(
                           listenable: _cursor,
                           builder: (context, _) {
-                            final inspected = _cursor.timestamp != null;
                             final ms =
                                 _cursor.sampleTimestamp ?? _cursor.timestamp;
                             final time = ms == null
@@ -110,11 +109,11 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
                                 '${pad(time.hour)}:${pad(time.minute)}:${pad(time.second)}';
                             return Tooltip(
                               message: _cursor.held
-                                  ? 'Return to live readings'
-                                  : 'Hover to compare readings. Click a row for details.',
+                                  ? 'Press Space or click to return to live readings'
+                                  : 'Hover to compare readings. Press Space to hold.',
                               child: TextButton.icon(
                                 key: const ValueKey('history-clock'),
-                                onPressed: inspected ? _cursor.clear : null,
+                                onPressed: _cursor.held ? _cursor.clear : null,
                                 style: TextButton.styleFrom(
                                   visualDensity: VisualDensity.compact,
                                   disabledForegroundColor:
@@ -212,7 +211,7 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
         if (nearViewport) _built.add(metric);
         return SliverToBoxAdapter(
           child: Padding(
-            padding: EdgeInsets.fromLTRB(18, 0, 18, compact ? 4 : 12),
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 4),
             child: RepaintBoundary(
               key: ValueKey('history-panel-${metric.name}'),
               child: _built.contains(metric)

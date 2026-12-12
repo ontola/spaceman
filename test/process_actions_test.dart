@@ -139,6 +139,40 @@ void main() {
   );
 
   testWidgets(
+    'a normal click targets the process at that time without holding the timeline',
+    (tester) async {
+      await _display(tester, [
+        _frame(0, [_process(9021, cpu: 65), _process(9022, id: 'two', cpu: 4)]),
+        _frame(2, [_process(9021, cpu: 4), _process(9022, id: 'two', cpu: 65)]),
+      ], compact: false);
+      final rect = tester.getRect(plot);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      for (final (x, number) in [
+        (rect.left + 2, 9021),
+        (rect.right - 2, 9022),
+      ]) {
+        final point = Offset(x, rect.center.dy);
+        await mouse.moveTo(point);
+        await tester.pump();
+        await mouse.down(point);
+        await tester.pump();
+        expect(find.text('Copy PID'), findsNothing);
+        await mouse.up();
+        await tester.pumpAndSettle();
+        expect(find.text('Editor.exe · PID $number'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await mouse.moveTo(Offset.zero);
+        await tester.pumpAndSettle();
+        expect(find.text('Latest · 00:00:02'), findsOneWidget);
+        expect(find.text('Live').hitTestable(), findsNothing);
+      }
+      await mouse.removePointer();
+      expect(api.ended, isEmpty);
+    },
+  );
+
+  testWidgets(
     'a right click on a band targets the displayed instance and requires confirmation',
     (tester) async {
       await _display(tester, [
@@ -230,8 +264,15 @@ void main() {
         _frame(0, [_process(9021, path: null)], restored: true),
         _frame(2, [_process(9021)]),
       ], compact: false);
-      await tester.tapAt(tester.getRect(plot).centerLeft + const Offset(1, 0));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      await mouse.moveTo(tester.getRect(plot).centerLeft + const Offset(1, 0));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await mouse.removePointer();
       await tester.pumpAndSettle();
+      expect(find.text('00:00:00'), findsNWidgets(2)); // Axis and held legend.
+      expect(find.text('Live').hitTestable(), findsOneWidget);
       await _tap(tester, find.text('Editor.exe · 9021').hitTestable());
       expect(find.text(_path), findsOneWidget);
       expect(_enabled(tester, end), isTrue);

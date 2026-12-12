@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spaceman/process_history.dart';
@@ -75,7 +77,12 @@ void main() {
         tester.getTopLeft(find.text('Z GPU')).dx,
         greaterThan(tester.getRect(plot).right),
       );
-      await tester.tapAt(tester.getRect(plot).centerLeft + const Offset(1, 0));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      await mouse.moveTo(tester.getRect(plot).centerLeft + const Offset(1, 0));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await mouse.removePointer();
       await tester.pump();
       expect(find.text('80%'), findsOneWidget);
       expect(find.text('10%'), findsOneWidget);

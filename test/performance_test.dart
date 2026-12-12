@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spaceman/screens/performance.dart';
@@ -207,6 +208,7 @@ void main() {
       expect(find.text('CPU 2'), findsOneWidget);
       expect(find.byTooltip('Expand CPU'), findsOneWidget);
       final rect = tester.getRect(plot);
+      final compactCoreHeight = tester.getSize(cpu).height;
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer();
       await mouse.moveTo(rect.topLeft + Offset(2, rect.height * .625));
@@ -217,13 +219,31 @@ void main() {
         find.descendant(of: memory, matching: find.text('32%')),
         findsOneWidget,
       );
+      // Holding a compact chart holds all rows. Moving across the heatmap
+      // does not change the reading until Space is pressed again.
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await mouse.moveTo(rect.centerRight - const Offset(4, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('12:00:00'), findsOneWidget);
+      expect(
+        find.descendant(of: memory, matching: find.text('32%')),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await mouse.moveTo(rect.centerRight - const Offset(2, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('12:00:02'), findsOneWidget);
+      expect(
+        find.descendant(of: memory, matching: find.text('49%')),
+        findsOneWidget,
+      );
+      expect(tester.getSize(cpu).height, compactCoreHeight);
       await mouse.moveTo(rect.topLeft + Offset(2, rect.height * .375));
       await tester.pump();
       expect(find.text('CPU 1  —'), findsOneWidget);
-      await mouse.removePointer();
-      await tester.pump();
       // A click directly on the heatmap opens the detailed graph.
-      await tester.tap(plot, kind: PointerDeviceKind.mouse);
+      await mouse.down(rect.center);
+      await mouse.up();
       await tester.pumpAndSettle();
       expect(tester.getSize(cpu).height, greaterThan(200));
       final memoryPlot = find.descendant(
@@ -238,8 +258,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('4 logical CPUs'), findsNothing);
       expect(find.byTooltip('Find a process'), findsOneWidget);
-      // Clicks on a detailed plot still hold the reading for all resources.
-      await tester.tapAt(tester.getRect(plot).centerLeft + const Offset(2, 0));
+      // The same shortcut works on an expanded graph after a mode change.
+      await mouse.moveTo(tester.getRect(plot).centerLeft + const Offset(2, 0));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await mouse.removePointer();
       await tester.pumpAndSettle();
       expect(tester.getSize(cpu).height, greaterThan(200));
       expect(
@@ -267,14 +290,37 @@ void main() {
       expect(tester.getSize(memory).height, lessThan(80));
       expect(memoryPlot, findsOneWidget);
 
-      // The padding above the chart also belongs to the tap target.
-      await tester.tapAt(tester.getRect(cpu).topCenter + const Offset(0, 2));
+      // Opening the panel keeps its title and full-width hover target in place.
+      final heading = find.descendant(of: cpu, matching: find.text('CPU'));
+      final titleBounds = tester.getRect(heading);
+      final closed = tester.getRect(cpu);
+      final edge = closed.topCenter + const Offset(0, 2);
+      await tester.tapAt(edge);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      final openingHeight = tester.getSize(cpu).height;
+      expect(openingHeight, greaterThan(closed.height));
       await tester.pumpAndSettle();
+      expect(tester.getSize(cpu).height, greaterThan(openingHeight));
       expect(find.byTooltip('Minimize CPU'), findsOneWidget);
-      await tester.tap(find.byTooltip('Minimize CPU'));
+      expect(tester.getRect(heading), titleBounds);
+      final target = find.ancestor(of: heading, matching: find.byType(InkWell));
+      expect(tester.getRect(target), closed);
+      await tester.tapAt(edge);
       await tester.pumpAndSettle();
       expect(plot.hitTestable(), findsOneWidget);
       expect(memoryPlot.hitTestable(), findsOneWidget);
+
+      // At the bottom, wait for the full height before revealing the details.
+      tester.view.physicalSize = const Size(1180, 640);
+      await tester.pumpAndSettle();
+      final last = _panel(HistoryMetric.sent);
+      await tester.ensureVisible(last);
+      await tester.pumpAndSettle();
+      await tester.tap(last);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Minimize Network sent'), findsOneWidget);
+      expect(tester.getRect(last).bottom, lessThanOrEqualTo(640));
       expect(tester.takeException(), isNull);
     },
   );
