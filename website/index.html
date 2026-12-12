@@ -1,267 +1,246 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SpaceMan: free up disk space, fast</title>
-<meta name="description" content="SpaceMan is a free, open-source disk space analyzer and cleaner for macOS, Windows, Linux and Android. See where your space goes, clean up safely, and protect what matters.">
-<meta property="og:title" content="SpaceMan: free up disk space, fast">
-<meta property="og:description" content="Free, open-source disk space analyzer and cleaner for macOS, Windows, Linux and Android, with a very fast Rust scanner.">
-<meta property="og:image" content="https://ontola.github.io/spaceman/screenshots/desktop-treemap.png">
-<meta property="og:type" content="website">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="logo.png">
-<style>
-  :root {
-    --bg: #f7f8fc;
-    --surface: #ffffff;
-    --text: #1a1d26;
-    --muted: #5a6072;
-    --line: #e2e5ee;
-    --accent: #3b6fe0;
-    --accent-text: #ffffff;
-    --space: #0e1530;
-    --hero-text: #eef2ff;
-    --hero-muted: #aab4d4;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #10131c;
-      --surface: #181c28;
-      --text: #e8ebf3;
-      --muted: #9aa1b5;
-      --line: #2a3040;
-      --accent: #6f97f0;
-      --accent-text: #0b1020;
-      --space: #070b1a;
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
-  }
-  a { color: var(--accent); }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
-
-  header.hero {
-    background:
-      radial-gradient(1px 1px at 12% 20%, #fff8, transparent),
-      radial-gradient(1px 1px at 78% 12%, #fff9, transparent),
-      radial-gradient(1.5px 1.5px at 40% 70%, #fff6, transparent),
-      radial-gradient(1px 1px at 90% 60%, #fff8, transparent),
-      radial-gradient(1px 1px at 25% 85%, #fff6, transparent),
-      radial-gradient(1.5px 1.5px at 60% 30%, #fff7, transparent),
-      radial-gradient(ellipse at 70% 0%, #2a3f8a 0%, transparent 60%),
-      var(--space);
-    color: var(--hero-text);
-    padding: 28px 0 64px;
-  }
-  nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-  nav .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; color: inherit; text-decoration: none; }
-  nav .brand img { width: 36px; height: 36px; }
-  nav a.gh { color: var(--hero-muted); text-decoration: none; font-size: 15px; }
-  nav a.gh:hover { color: var(--hero-text); }
-
-  .hero-grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 48px; align-items: center; margin-top: 56px; }
-  h1 { font-size: clamp(36px, 5.5vw, 56px); line-height: 1.08; margin: 0 0 18px; letter-spacing: -0.02em; }
-  .lead { color: var(--hero-muted); font-size: 19px; margin: 0 0 28px; max-width: 34ch; }
-  .shot { width: 100%; border-radius: 12px; box-shadow: 0 24px 60px #0008, 0 0 0 1px #ffffff1a; display: block; }
-
-  .downloads { display: flex; flex-wrap: wrap; gap: 10px; }
-  .btn {
-    display: inline-flex; align-items: center; gap: 8px;
-    padding: 11px 18px; border-radius: 10px; font-weight: 600; font-size: 15px;
-    text-decoration: none; border: 1px solid #ffffff33; color: var(--hero-text);
-    background: #ffffff10;
-  }
-  .btn:hover { background: #ffffff20; }
-  .btn.primary { background: #3b6fe0; border-color: #3b6fe0; color: #fff; }
-  .btn.primary:hover { background: #4d7ef0; }
-  .btn small { font-weight: 400; opacity: .75; }
-  .note { color: var(--hero-muted); font-size: 14px; margin-top: 14px; }
-  .note a { color: var(--hero-text); }
-
-  section { padding: 72px 0; }
-  section + section { border-top: 1px solid var(--line); }
-  h2 { font-size: 30px; margin: 0 0 10px; letter-spacing: -0.01em; }
-  .sub { color: var(--muted); margin: 0 0 36px; max-width: 60ch; }
-
-  .features { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
-  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
-  .card h3 { margin: 0 0 8px; font-size: 19px; }
-  .card p { margin: 0; color: var(--muted); font-size: 16px; }
-
-  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-bottom: 28px; }
-  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 22px 24px; }
-  .stat b { display: block; font-size: 36px; letter-spacing: -0.02em; color: var(--accent); }
-  .stat span { color: var(--muted); font-size: 15px; }
-  ul.tech { color: var(--muted); padding-left: 20px; margin: 0; }
-  ul.tech li { margin: 4px 0; }
-
-  .split { display: grid; grid-template-columns: 1fr 260px; gap: 48px; align-items: center; }
-  .split img { width: 100%; border-radius: 22px; border: 1px solid var(--line); }
-
-  table { width: 100%; border-collapse: collapse; font-size: 15px; background: var(--surface); border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
-  th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-  th { font-weight: 600; }
-  tr:last-child td { border-bottom: 0; }
-  td.yes { color: var(--accent); font-weight: 600; }
-  .table-scroll { overflow-x: auto; }
-
-  .faq h3 { font-size: 18px; margin: 28px 0 6px; }
-  .faq p { margin: 0; color: var(--muted); max-width: 70ch; }
-
-  footer { padding: 36px 0 48px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); }
-  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
-
-  @media (max-width: 860px) {
-    .hero-grid, .split { grid-template-columns: 1fr; gap: 36px; }
-    .features, .stats { grid-template-columns: 1fr; }
-    .split img { max-width: 260px; }
-    section { padding: 52px 0; }
-  }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SpaceMan — Disk cleanup and system monitoring</title>
+  <meta name="description" content="Find large folders, clean up your disk and track CPU, GPU, memory, disk and network usage. Free and open source for Windows, macOS, Linux and Android.">
+  <meta property="og:title" content="SpaceMan — Free up space. Spot slowdowns.">
+  <meta property="og:description" content="Explore your disk and review up to 24 hours of local performance history by app and process.">
+  <meta property="og:image" content="https://ontola.github.io/spaceman/screenshots/performance.png">
+  <meta property="og:image:alt" content="SpaceMan Performance showing processor, memory, GPU, disk and network activity">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="logo.png">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="preview.js"></script>
 </head>
 <body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="pulse" viewBox="0 0 24 24"><path d="M1 12h5l4-9 4 18 4-9h5"/></symbol>
+    <symbol id="github" viewBox="0 0 24 24">
+      <path fill="currentColor" stroke="none" d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.23c-3.34.72-4.04-1.42-4.04-1.42-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.08 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.49 1 .11-.78.42-1.31.76-1.61-2.66-.3-5.46-1.33-5.46-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.8 5.62-5.47 5.92.43.37.81 1.1.81 2.22v3.3c0 .32.22.7.83.58A12 12 0 0 0 12 .5Z"/>
+    </symbol>
+  </svg>
 
-<header class="hero">
-  <div class="wrap">
-    <nav>
-      <a class="brand" href="./"><img src="logo.png" alt="">SpaceMan</a>
-      <a class="gh" href="https://github.com/ontola/spaceman">Source on GitHub</a>
-    </nav>
-    <div class="hero-grid">
-      <div>
-        <h1>Free up disk space, fast.</h1>
-        <p class="lead">See where your space goes, clean up what you don't need, and protect what you do. Free and open source.</p>
-        <div class="downloads" id="downloads">
-          <a class="btn" data-os="mac" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-macOS.dmg">macOS <small>.dmg</small></a>
-          <a class="btn" data-os="windows" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-Windows-Setup.exe">Windows <small>.exe</small></a>
-          <a class="btn" data-os="linux" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-Linux-x86_64.AppImage">Linux <small>AppImage</small></a>
-          <a class="btn" data-os="android" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-Android.apk">Android <small>.apk</small></a>
-        </div>
-        <p class="note">Windows portable ZIP and other formats on the <a href="https://github.com/ontola/spaceman/releases">releases page</a>.</p>
-      </div>
-      <img class="shot" src="screenshots/desktop-treemap.png" alt="SpaceMan on macOS showing a treemap of a home folder">
-    </div>
-  </div>
-</header>
-
-<main>
-  <section>
+  <header id="top">
     <div class="wrap">
-      <h2>Find out where your resources go</h2>
-      <p class="sub">SpaceMan shows your disk as a treemap or a sorted list, then points out what you can usually remove without missing it.</p>
-      <div class="features">
-        <div class="card">
-          <h3>Explore</h3>
-          <p>Drill through folders, largest first, as a treemap or a list with sizes and shares. Results appear while the scan is still running.</p>
+      <nav aria-label="Main">
+        <a class="brand" href="#top"><img src="logo.png" width="44" height="44" alt="">SpaceMan</a>
+        <a href="#performance">Performance</a>
+        <a href="#disk">Disk tools</a>
+        <a href="#downloads">Downloads</a>
+        <a href="#faq">FAQ</a>
+        <a class="github" href="https://github.com/ontola/spaceman" aria-label="SpaceMan on GitHub">
+          <svg aria-hidden="true"><use href="#github"/></svg><span>GitHub</span>
+        </a>
+      </nav>
+      <div class="hero">
+        <div class="intro">
+          <h1>Free up space.<br><span>Spot slowdowns.</span></h1>
+          <p>Find the folders filling your drive. Trace CPU, GPU and network spikes back to the apps behind them.</p>
+          <div class="actions">
+            <a class="primary" id="primary" href="#downloads">
+              <svg aria-hidden="true"><use href="#download"/></svg><span>Download SpaceMan</span>
+            </a>
+            <a href="#performance" class="tour-link">Take a tour <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+          </div>
+          <p class="note">Free and open source · <a href="#downloads">All platforms</a></p>
         </div>
-        <div class="card">
-          <h3>Performance</h3>
-          <p>See which processes used your CPU, memory, GPU, disks and network. Follow a process across graphs and review up to 24 hours of local history.</p>
-        </div>
-        <div class="card">
-          <h3>Clean up</h3>
-          <p>Suggestions for caches, build output like <code>node_modules</code> and Rust <code>target</code>, logs, the Trash, old downloads and huge files. Nothing is ticked for you.</p>
-        </div>
-        <div class="card">
-          <h3>Do not touch</h3>
-          <p>Protect any file or folder. Protected items are never suggested and cannot be removed. Everything else goes to the Trash, so it can be undone.</p>
-        </div>
+
+        <figure id="demo" hidden aria-label="Interactive performance preview with sample data">
+          <figcaption>
+            <svg aria-hidden="true"><use href="#pulse"/></svg> Performance
+            <span>Interactive preview</span>
+          </figcaption>
+          <div class="metrics" role="group" aria-label="Choose a resource">
+            <button type="button" aria-pressed="true">CPU</button>
+            <button type="button" aria-pressed="false">Memory</button>
+            <button type="button" aria-pressed="false">GPU</button>
+            <button type="button" aria-pressed="false">Disk</button>
+            <button type="button" aria-pressed="false">Network</button>
+          </div>
+          <div class="chart">
+            <div class="chart-title"><strong id="reading"></strong><span id="measure"></span></div>
+            <div class="plot">
+              <div id="scale" aria-hidden="true"></div>
+              <svg id="traces" viewBox="0 0 600 200" preserveAspectRatio="none" aria-hidden="true"></svg>
+              <div id="cursor" aria-hidden="true"><span></span></div>
+              <input id="time" type="range" min="0" max="150" value="94" aria-label="Inspect sample time" aria-describedby="hint">
+            </div>
+            <div class="ticks" aria-hidden="true"><span>11:20</span><span>11:21</span><span>11:22</span><span>11:23</span><span>11:24</span><span>11:25</span></div>
+          </div>
+          <ul id="legend" aria-label="Apps ranked by usage across five minutes"></ul>
+          <p id="hint">Sample data · Hover, drag or use the arrow keys to explore.</p>
+        </figure>
+        <noscript><img class="shot" src="screenshots/performance.png" alt="Performance preview with sample readings for each resource"></noscript>
       </div>
     </div>
-  </section>
+  </header>
 
-  <section>
+  <main>
+    <section id="performance">
+      <div class="wrap">
+        <p class="eyebrow">Performance monitor</p>
+        <h2>Which app caused that spike?</h2>
+        <p class="sub">Compare CPU, memory, GPU, disk and network activity on one timeline. Look back through up to 24 hours of history stored on your device.</p>
+        <div class="split">
+          <div class="tour" role="group" aria-label="Explore the monitor screenshots">
+            <button type="button" aria-controls="performance-shot" aria-pressed="true">
+              <strong>Compare the same moment</strong>
+              <span>Expand a graph and hover over a spike. Press <kbd>Space</kbd> to hold that time across every graph. The legend ranks apps by usage over the whole period.</span>
+            </button>
+            <button type="button" aria-controls="cores-shot" aria-pressed="false">
+              <strong>Check each CPU core</strong>
+              <span>Choose <b>By core</b> to see a heatmap of logical CPUs. One busy core can stand out even when overall CPU usage looks low.</span>
+            </button>
+            <button type="button" aria-controls="usage-shot" aria-pressed="false">
+              <strong>Follow a process</strong>
+              <span>Choose <b>Follow process</b> to highlight one process across graphs. Open <b>Usage details</b> for averages, peaks and estimated totals, including data sent and received.</span>
+            </button>
+          </div>
+          <div class="screens">
+            <a id="performance-shot" href="screenshots/performance.png" aria-label="Enlarge the Performance overview">
+              <img class="shot" width="980" height="650" src="screenshots/performance.png" alt="Nine compact graphs with the top processes beside each one">
+            </a>
+            <a id="cores-shot" href="screenshots/performance-cores.png" aria-label="Enlarge the CPU heatmap" hidden>
+              <img class="shot" loading="lazy" width="980" height="650" src="screenshots/performance-cores.png" alt="CPU activity over five minutes, with a row for each of twelve logical CPUs">
+            </a>
+            <a id="usage-shot" href="screenshots/performance-usage.png" aria-label="Enlarge process usage details" hidden>
+              <img class="shot" loading="lazy" width="980" height="650" src="screenshots/performance-usage.png" alt="Average, peak and total resource use for a sample browser process">
+            </a>
+          </div>
+        </div>
+        <div class="shortcut">
+          <div class="keys" aria-label="Control plus Alt plus M"><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd></div>
+          <div>
+            <h3>Open the monitor from anywhere on Windows</h3>
+            <p>Use the shortcut in SpaceMan, or turn on <b>Use Ctrl+Alt+M system-wide</b> in Settings to use it from another app. Enable <b>Keep running in the system tray</b> to keep recording after you close the window.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="disk">
+      <div class="wrap">
+        <div class="split">
+          <div>
+            <p class="eyebrow">Disk tools</p>
+            <h2>See where your space goes.</h2>
+            <p>Pick a drive and see how full it is. Open a folder in the treemap or switch to a list sorted by size, even while the scan runs.</p>
+            <h3>Clean up on your terms</h3>
+            <p>Review caches, build folders, old downloads and large files. You choose what to remove. Add a folder to <b>Do not touch</b> to protect everything inside it.</p>
+            <a class="releases" href="screenshots/android-storage.png">See the Android folder list <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+          </div>
+          <a href="screenshots/explore.png" aria-label="Enlarge the disk treemap">
+            <img class="shot" loading="lazy" width="980" height="650" src="screenshots/explore.png" alt="SpaceMan showing disk usage as colored rectangles sized by folder">
+          </a>
+        </div>
+        <div class="stats">
+          <p><strong>0.2 s</strong>Warm scan of a 237,000-file tree</p>
+          <p><strong>5×</strong>Faster than <code>du</code> on the same tree</p>
+          <p><strong>30 ms</strong>Rescan using cached folder sizes</p>
+        </div>
+        <p class="small">The Rust scanner revisits only changed folders. These results come from one test tree. Times vary with your drive and files.</p>
+      </div>
+    </section>
+
+    <section id="downloads">
+      <div class="wrap">
+        <p class="eyebrow">Downloads</p>
+        <h2>Get SpaceMan</h2>
+        <p class="sub">Get the latest stable release for your device. On Windows, you can also <a href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-Windows-Portable.zip">download the portable ZIP</a>.</p>
+        <div class="downloads">
+          <a data-os="windows" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-Windows-Setup.exe">
+            <span>Windows<small>Setup · .exe</small></span><svg aria-hidden="true"><use href="#download"/></svg>
+          </a>
+          <a data-os="mac" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-macOS.dmg">
+            <span>macOS<small>Disk image · .dmg</small></span><svg aria-hidden="true"><use href="#download"/></svg>
+          </a>
+          <a data-os="linux" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-Linux-x86_64.AppImage">
+            <span>Linux<small>x86_64 · AppImage</small></span><svg aria-hidden="true"><use href="#download"/></svg>
+          </a>
+          <a data-os="android" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-Android.apk">
+            <span>Android<small>Direct install · .apk</small></span><svg aria-hidden="true"><use href="#download"/></svg>
+          </a>
+        </div>
+        <a class="releases" href="https://github.com/ontola/spaceman/releases">All releases and other formats <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="wrap faq">
+        <h2>Questions</h2>
+        <div>
+          <details>
+            <summary>What does SpaceMan record?</summary>
+            <p>SpaceMan measures activity while it runs. Choose 15 minutes, 1 hour, 6 hours or 24 hours of local history in Settings. The latest 15 minutes keep individual samples. Older readings use one-minute averages, then five-minute averages after six hours. Gaps mark periods without readings.</p>
+          </details>
+          <details>
+            <summary>Why are GPU readings lines and CPU readings stacked?</summary>
+            <p>Each process uses a share of the same CPU capacity, so those shares add up. On Windows, the GPU graph shows each process’s busiest engine. Different engines can work at the same time, so adding their percentages could give a misleading total.</p>
+          </details>
+          <details>
+            <summary>Can I see network traffic for each process?</summary>
+            <p>Windows and macOS can show per-process network activity when the necessary counters are available. On Linux and Android, you’ll see network totals. GPU and disk readings also depend on your hardware, drivers and permissions.</p>
+          </details>
+          <details>
+            <summary>What can I do with a process?</summary>
+            <p>Click a process in an expanded graph or right-click it in a compact graph. You can follow it, copy its PID, or reveal its file and copy its path when available. On Windows and Linux, you can also end a running process after confirmation. Unsaved work may be lost.</p>
+          </details>
+          <details>
+            <summary>How does background monitoring work on Windows?</summary>
+            <p>Enable both <b>Start with Windows</b> and <b>Keep running in the system tray</b> to start recording at sign-in without scanning your drive. Choose <b>Exit</b> in the tray to stop. After exiting, open <b>SpaceMan Performance</b> from the Start menu or run <code>SpaceMan.exe --performance</code>.</p>
+          </details>
+          <details>
+            <summary>How do I install SpaceMan?</summary>
+            <p>On Windows, run the installer. For the portable version, extract the full ZIP and run <code>SpaceMan.exe</code>. On macOS, open the disk image and drag SpaceMan to Applications. Full Disk Access is optional and lets you scan protected locations such as Mail.</p>
+            <p>On Linux, run <code>chmod +x SpaceMan-Linux-x86_64.AppImage</code> and open the AppImage. A <code>.tar.gz</code> is also available on GitHub.</p>
+            <p>On Android, open the APK and allow installation from that source. Allow access to shared storage to scan for large files, thumbnails and downloads.</p>
+          </details>
+          <details>
+            <summary>How do updates work?</summary>
+            <p>Get the latest stable version from <a href="#downloads">Downloads</a>. On desktop, choose <b>Check for updates</b> in Settings or opt into daily checks. Signed Windows installations for your account can apply verified updates on exit. Other desktop builds link to the release page.</p>
+          </details>
+          <details>
+            <summary>How does the disk scanner count files?</summary>
+            <p>SpaceMan measures space on disk, counts hard links once and skips symbolic links. It groups files smaller than 1 MB into a single entry per folder. To pick up changes to the contents of existing files, right-click Refresh and choose <b>Full rescan</b>.</p>
+          </details>
+          <details>
+            <summary>Can I undo a cleanup?</summary>
+            <p>On desktop, use the Trash or Recycle Bin to restore items you moved there. Permanent deletion and Android cleanup cannot be undone. SpaceMan only removes items you select.</p>
+          </details>
+          <details>
+            <summary>Does my data leave my device?</summary>
+            <p>Your scans and process history stay on your device. Update checks contact GitHub for release information. SpaceMan has no accounts or tracking.</p>
+          </details>
+          <details>
+            <summary>How does SpaceMan compare with other disk tools?</summary>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="Disk tool comparison">
+              <table>
+              <thead><tr><th>Feature</th><th>SpaceMan</th><th>DaisyDisk</th><th>WinDirStat / WizTree</th><th>ncdu / dust</th></tr></thead>
+              <tbody>
+              <tr><td>Price</td><td class="yes">Free</td><td>Paid</td><td>Free</td><td>Free</td></tr>
+              <tr><td>Open source</td><td class="yes">Yes, MIT</td><td>No</td><td>WinDirStat yes, WizTree no</td><td>Yes</td></tr>
+              <tr><td>Platforms</td><td class="yes">macOS, Windows, Linux, Android</td><td>macOS</td><td>Windows</td><td>Terminal</td></tr>
+              <tr><td>Interface</td><td class="yes">Treemap and list</td><td>Sunburst</td><td>Treemap and list</td><td>Text</td></tr>
+              </tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
     <div class="wrap">
-      <h2>Very fast, and it remembers</h2>
-      <p class="sub">The scanner is written in Rust and walks your disk in parallel. Results are cached, so the next start is instant.</p>
-      <div class="stats">
-        <div class="stat"><b>0.2 s</b><span>warm scan of a 237,000 file tree</span></div>
-        <div class="stat"><b>5x</b><span>faster than <code>du</code> on the same tree</span></div>
-        <div class="stat"><b>30 ms</b><span>rescan, reading only folders that changed</span></div>
-      </div>
-      <ul class="tech">
-        <li>Measures real on-disk size, counts hard links once, never follows symlinks.</li>
-        <li>Folds files under 1 MB into one entry per folder, so memory stays small with millions of files.</li>
-        <li>One Rust core and one Flutter app for macOS, Windows, Linux and Android.</li>
-      </ul>
+      <a class="brand" href="#top"><img src="logo.png" width="36" height="36" alt="">SpaceMan</a>
+      <span>Made by <a href="https://ontola.io">Ontola</a> · MIT license</span>
+      <a href="https://github.com/ontola/spaceman">Source on GitHub</a>
     </div>
-  </section>
-
-  <section>
-    <div class="wrap split">
-      <div>
-        <h2>On your phone too</h2>
-        <p class="sub">The Android app scans shared storage, shows which apps take the most space, and finds thumbnails, old downloads and large files you forgot about. Install the APK directly; it is not on Google Play because Play limits the permission it needs.</p>
-      </div>
-      <img src="screenshots/mobile-list.png" alt="SpaceMan on a phone showing a list of folders by size">
-    </div>
-  </section>
-
-  <section>
-    <div class="wrap">
-      <h2>How it compares</h2>
-      <p class="sub">There are good disk tools already. SpaceMan adds cleanup suggestions, a "do not touch" list and a scan cache, on every platform, for free.</p>
-      <div class="table-scroll">
-        <table>
-          <thead><tr><th></th><th>SpaceMan</th><th>DaisyDisk</th><th>WinDirStat / WizTree</th><th>ncdu / dust</th></tr></thead>
-          <tbody>
-            <tr><td>Price</td><td class="yes">Free</td><td>Paid</td><td>Free</td><td>Free</td></tr>
-            <tr><td>Open source</td><td class="yes">Yes, MIT</td><td>No</td><td>WinDirStat yes, WizTree no</td><td>Yes</td></tr>
-            <tr><td>Platforms</td><td class="yes">macOS, Windows, Linux, Android</td><td>macOS</td><td>Windows</td><td>Terminal</td></tr>
-            <tr><td>Interface</td><td class="yes">Treemap and list</td><td>Sunburst</td><td>Treemap and list</td><td>Text</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-
-  <section class="faq">
-    <div class="wrap">
-      <h2>Questions</h2>
-      <h3>Is it safe?</h3>
-      <p>SpaceMan only removes what you select. On desktop, items go to the Trash or Recycle Bin, so you can restore them. Folders apps expect to exist, like caches, are emptied instead of removed.</p>
-      <h3>How do I install on Windows?</h3>
-      <p>Run the setup for your Windows account. You can also extract the portable ZIP from the release and open SpaceMan.exe. In Settings you can choose to start with Windows and keep measuring in the system tray.</p>
-      <h3>How do I update SpaceMan?</h3>
-      <p>Open Settings and choose Check for updates. Daily checks are optional. Signed per-user Windows installations can install verified updates on exit. Other desktop builds link to the release page.</p>
-      <h3>How do I run the Linux version?</h3>
-      <p>Make the AppImage executable (<code>chmod +x SpaceMan-Linux-x86_64.AppImage</code>) and run it. A <code>.tar.gz</code> is also on the releases page.</p>
-      <h3>Why does macOS ask for Full Disk Access?</h3>
-      <p>Only if you want to scan protected places like Mail or Messages. Without it, SpaceMan scans everything else.</p>
-      <h3>Does it send my data anywhere?</h3>
-      <p>Scans, cleanup and process history stay on your device. Update checks contact GitHub for release information. There are no accounts and no tracking.</p>
-    </div>
-  </section>
-</main>
-
-<footer>
-  <div class="wrap">
-    <span>SpaceMan is open source under the MIT license. Made by <a href="https://ontola.io">Ontola</a>.</span>
-    <a href="https://github.com/ontola/spaceman">github.com/ontola/spaceman</a>
-  </div>
-</footer>
-
-<script>
-  // Highlight the download for the visitor's system and put it first.
-  (function () {
-    var ua = navigator.userAgent;
-    var os = /Android/i.test(ua) ? "android"
-      : /Mac/i.test(ua) && !/iPhone|iPad/i.test(ua) ? "mac"
-      : /Win/i.test(ua) ? "windows"
-      : /Linux/i.test(ua) ? "linux" : null;
-    if (!os) return;
-    var box = document.getElementById("downloads");
-    var btn = box.querySelector('[data-os="' + os + '"]');
-    if (!btn) return;
-    btn.classList.add("primary");
-    box.insertBefore(btn, box.firstChild);
-  })();
-</script>
+  </footer>
 </body>
 </html>
