@@ -16,6 +16,7 @@ class ProcessHistoryFrame {
     this.cpuPercent,
     this.busiestCorePercent,
     this.corePercents = const [],
+    this.coreTraceDenied = false,
     this.memoryPercent,
     this.gpus = const [],
     this.disks = const [],
@@ -32,6 +33,7 @@ class ProcessHistoryFrame {
 
   /// Indexed by logical processor. A missing reading keeps its position.
   final List<double?> corePercents;
+  final bool coreTraceDenied;
   final double? memoryPercent;
   final List<GpuLoad> gpus;
   final List<DiskLoad> disks;
@@ -51,6 +53,7 @@ class ProcessHistoryFrame {
       'cpu': cpuPercent,
       'core': busiestCorePercent,
       if (corePercents.isNotEmpty) 'cores': corePercents,
+      if (coreTraceDenied) 'coreTraceDenied': true,
       'memory': memoryPercent,
       'gpus': [
         for (final gpu in gpus) [gpu.name, gpu.busyPercent],
@@ -80,7 +83,13 @@ class ProcessHistoryFrame {
         p.sendBytesPerSecond,
         p.networkBytesPerSecond,
         // Keep executable paths in memory only. appId is a hash.
-        if (p.instanceId != null) p.instanceId,
+        if (p.instanceId != null || p.coreUsage != null) p.instanceId,
+        // A trailing sparse list keeps older tuples readable. An empty
+        // reading means measured idle, an omitted list means unavailable.
+        if (p.coreUsage case final usage?)
+          [
+            for (final c in usage) ...[c.core, c.percent],
+          ],
       ],
   ];
 
@@ -100,6 +109,7 @@ class ProcessHistoryFrame {
       receiveBytesPerSecond: number(row[2]),
       sendBytesPerSecond: number(row[3]),
       cpuPercent: number(system?['cpu']),
+      coreTraceDenied: system?['coreTraceDenied'] == true,
       busiestCorePercent: number(system?['core']),
       corePercents: [
         for (final value in system?['cores'] as List<dynamic>? ?? const [])
@@ -137,12 +147,20 @@ class ProcessHistoryFrame {
               networkBytesPerSecond: number(p[11]),
               // Older samples have no instance ID. A PID can be reused.
               instanceId: p.length > 12 ? p[12] as String? : null,
+              coreUsage: p.length > 13
+                  ? _decodeUsage(p[13] as List<dynamic>)
+                  : null,
             ),
           ),
       ],
     );
   }
 }
+
+List<CoreUsage> _decodeUsage(List<dynamic> pairs) => [
+  for (var i = 0; i < pairs.length; i += 2)
+    CoreUsage(core: pairs[i] as int, percent: (pairs[i + 1] as num).toDouble()),
+];
 
 /// Inactive processes often have identical readings for hours. Share those
 /// records and repeated paths instead of retaining a new copy each time.
@@ -162,7 +180,7 @@ class HistoryProcessPool {
     // Full equality includes instance ID, start time, path and all counters.
     if (prior != null && prior == p) return prior;
     if (_last.length >= 4096) _last.clear();
-    return _last[p.pid] = ProcessResourceLoad(
+    final shared = ProcessResourceLoad(
       name: _share(p.name),
       appId: _share(p.appId),
       instanceId: _optional(p.instanceId),
@@ -170,6 +188,11 @@ class HistoryProcessPool {
       pid: p.pid,
       startedAt: p.startedAt,
       cpuPercent: p.cpuPercent,
+      // The generated process equality compares lists by identity. Reuse
+      // identical sparse samples, especially empty readings from idle apps.
+      coreUsage: listEquals(prior?.coreUsage, p.coreUsage)
+          ? prior?.coreUsage
+          : p.coreUsage,
       memoryBytes: p.memoryBytes,
       gpuPercent: p.gpuPercent,
       readBytesPerSecond: p.readBytesPerSecond,
@@ -178,6 +201,7 @@ class HistoryProcessPool {
       receiveBytesPerSecond: p.receiveBytesPerSecond,
       sendBytesPerSecond: p.sendBytesPerSecond,
     );
+    return _last[p.pid] = prior != null && prior == shared ? prior : shared;
   }
 }
 
@@ -247,6 +271,31 @@ double? _mean<T>(List<T> rows, double? Function(T) read, {int absent = 0}) {
   return count == 0 ? null : total / (count + absent);
 }
 
+/// Each sparse reading covers every core. If a process moved from one core
+/// to another, the time on the first core still averages in its idle samples.
+List<CoreUsage>? _meanCoreUsage(
+  List<ProcessResourceLoad> group,
+  int frameCount,
+) {
+  final totals = <int, double>{};
+  var measured = 0;
+  for (final p in group) {
+    final usage = p.coreUsage;
+    if (usage == null) continue;
+    measured++;
+    for (final c in usage) {
+      totals[c.core] = (totals[c.core] ?? 0) + c.percent;
+    }
+  }
+  if (measured == 0) return null;
+  if (totals.isEmpty) return const [];
+  final count = measured + (frameCount - group.length);
+  return [
+    for (final core in totals.keys.toList()..sort())
+      CoreUsage(core: core, percent: totals[core]! / count),
+  ];
+}
+
 /// Group by process lifetime as well as PID. Unavailable counters
 /// stay unknown. A process absent during part of the window contributes zero
 /// then, so successive processes don't create a fictitious combined peak.
@@ -282,6 +331,7 @@ ProcessHistoryFrame _average(List<ProcessHistoryFrame> frames) {
     ),
     gapBefore: frames.first.gapBefore,
     restored: frames.last.restored,
+    coreTraceDenied: frames.every((f) => f.coreTraceDenied),
     cpuPercent: _mean(frames, (f) => f.cpuPercent),
     memoryPercent: _mean(frames, (f) => f.memoryPercent),
     busiestCorePercent: _mean(frames, (f) => f.busiestCorePercent),
@@ -321,6 +371,7 @@ ProcessHistoryFrame _average(List<ProcessHistoryFrame> frames) {
             instanceId: group.last.instanceId,
             executablePath: group.last.executablePath,
             cpuPercent: processMean(group, (p) => p.cpuPercent),
+            coreUsage: _meanCoreUsage(group, frames.length),
             memoryBytes: processMean(group, (p) => p.memoryBytes),
             gpuPercent: processMean(group, (p) => p.gpuPercent),
             readBytesPerSecond: processMean(group, (p) => p.readBytesPerSecond),

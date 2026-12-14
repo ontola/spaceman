@@ -7,6 +7,28 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+/// CPU time on one logical processor during a sample interval.
+class CoreUsage {
+  /// Zero-based index in PerformanceSnapshot.core_percents.
+  final int core;
+
+  /// Share of this logical processor's wall-clock interval, from 0 to 100.
+  final double percent;
+
+  const CoreUsage({required this.core, required this.percent});
+
+  @override
+  int get hashCode => core.hashCode ^ percent.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CoreUsage &&
+          runtimeType == other.runtimeType &&
+          core == other.core &&
+          percent == other.percent;
+}
+
 class DiskLoad {
   final String name;
   final double? busyPercent;
@@ -67,6 +89,9 @@ class PerformanceSnapshot {
   /// Usage per logical CPU, in processor order. Missing counters keep their slot.
   final List<double?>? corePercents;
 
+  /// True if Windows explicitly refused access to scheduling events.
+  final bool? coreTraceDenied;
+
   /// Percentage of physical memory that is unavailable for new work.
   final double? memoryPercent;
   final List<GpuLoad> gpus;
@@ -79,6 +104,7 @@ class PerformanceSnapshot {
     this.sendBytesPerSecond,
     this.busiestCorePercent,
     this.corePercents,
+    this.coreTraceDenied,
     this.memoryPercent,
     required this.gpus,
     required this.disks,
@@ -92,6 +118,7 @@ class PerformanceSnapshot {
       sendBytesPerSecond.hashCode ^
       busiestCorePercent.hashCode ^
       corePercents.hashCode ^
+      coreTraceDenied.hashCode ^
       memoryPercent.hashCode ^
       gpus.hashCode ^
       disks.hashCode;
@@ -107,6 +134,7 @@ class PerformanceSnapshot {
           sendBytesPerSecond == other.sendBytesPerSecond &&
           busiestCorePercent == other.busiestCorePercent &&
           corePercents == other.corePercents &&
+          coreTraceDenied == other.coreTraceDenied &&
           memoryPercent == other.memoryPercent &&
           gpus == other.gpus &&
           disks == other.disks;
@@ -127,6 +155,9 @@ class ProcessResourceLoad {
 
   /// Share of whole-machine CPU capacity.
   final double? cpuPercent;
+
+  /// Sparse scheduler readings. None when unavailable, empty when idle.
+  final List<CoreUsage>? coreUsage;
   final double? memoryBytes;
   final double? readBytesPerSecond;
   final double? writeBytesPerSecond;
@@ -145,6 +176,7 @@ class ProcessResourceLoad {
     required this.pid,
     required this.startedAt,
     this.cpuPercent,
+    this.coreUsage,
     this.memoryBytes,
     this.readBytesPerSecond,
     this.writeBytesPerSecond,
@@ -163,6 +195,7 @@ class ProcessResourceLoad {
       pid.hashCode ^
       startedAt.hashCode ^
       cpuPercent.hashCode ^
+      coreUsage.hashCode ^
       memoryBytes.hashCode ^
       readBytesPerSecond.hashCode ^
       writeBytesPerSecond.hashCode ^
@@ -183,6 +216,7 @@ class ProcessResourceLoad {
           pid == other.pid &&
           startedAt == other.startedAt &&
           cpuPercent == other.cpuPercent &&
+          coreUsage == other.coreUsage &&
           memoryBytes == other.memoryBytes &&
           readBytesPerSecond == other.readBytesPerSecond &&
           writeBytesPerSecond == other.writeBytesPerSecond &&

@@ -57,9 +57,14 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   and a shared time range from 1 minute to 24 hours.
   Scroll to move through the list. Hold **Ctrl** and scroll over any graph
   to zoom around the time under the pointer.
-  **By core** switches CPU to a heatmap with one row per logical CPU, numbered
-  from zero. The colors show system-wide utilization from 0% to 100%. Hover a
-  row to see its reading. Blank areas indicate missing samples.
+  CPU uses a fixed 0–100% scale for the whole machine. **By core** gives
+  each logical CPU its own 0–100% row, numbered from zero. Height and color
+  show how busy it was. Hover to inspect a reading. Blank areas are gaps.
+  On Windows, **By core** also requests scheduler data while enabled.
+  Click an expanded row or its percentage to see which processes ran on that
+  CPU during the recorded interval. These percentages refer to one logical
+  CPU. When Windows denies access, SpaceMan labels the process list as
+  **All CPUs**. Older readings cannot recover missing per-core process data.
   Disk active time is shown per physical disk. The three network graphs show
   combined, received and sent traffic.
   Hover over a graph to compare all resources at the same time. Press

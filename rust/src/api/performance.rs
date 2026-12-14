@@ -12,8 +12,10 @@ pub fn create_performance_monitor() -> PerformanceMonitor {
 }
 
 impl PerformanceMonitor {
-    pub fn sample(&self) -> PerformanceSnapshot {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).sample()
+    pub fn sample(&self, track_cores: bool) -> PerformanceSnapshot {
+        let mut sampler = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        sampler.set_core_tracking(track_cores);
+        sampler.sample()
     }
 }
 

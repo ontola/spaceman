@@ -70,6 +70,27 @@ void main() {
     },
   );
 
+  test('low utilization fills only the base of its CPU lane', () async {
+    final pixel = await _draw(
+      CoreHeatmapPainter(
+        colors: colors,
+        coreCount: 1,
+        frames: [
+          _frame(0, [25]),
+          _frame(2, [25]),
+        ],
+      ),
+    );
+    expect(
+      pixel(60, 12).toARGB32(),
+      CoreHeatmapPainter.colorFor(colors, 0).toARGB32(),
+    );
+    expect(
+      pixel(60, 36).toARGB32(),
+      CoreHeatmapPainter.colorFor(colors, 25).toARGB32(),
+    );
+  });
+
   test(
     'a narrow plot retains spikes and highlights only the inspected lane',
     () async {

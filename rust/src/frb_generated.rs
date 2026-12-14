@@ -73,6 +73,7 @@ fn wire__crate__api__performance__PerformanceMonitor_sample_impl(
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PerformanceMonitor>,
             >>::sse_decode(&mut deserializer);
+            let api_track_cores = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, ()>((move || {
@@ -90,9 +91,11 @@ fn wire__crate__api__performance__PerformanceMonitor_sample_impl(
                         }
                     }
                     let api_that_guard = api_that_guard.unwrap();
-                    let output_ok = Ok::<_, ()>(
-                        crate::api::performance::PerformanceMonitor::sample(&*api_that_guard),
-                    )?;
+                    let output_ok =
+                        Ok::<_, ()>(crate::api::performance::PerformanceMonitor::sample(
+                            &*api_that_guard,
+                            api_track_cores,
+                        ))?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -956,6 +959,18 @@ impl SseDecode for bool {
     }
 }
 
+impl SseDecode for crate::core::performance::CoreUsage {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_core = <u32>::sse_decode(deserializer);
+        let mut var_percent = <f64>::sse_decode(deserializer);
+        return crate::core::performance::CoreUsage {
+            core: var_core,
+            percent: var_percent,
+        };
+    }
+}
+
 impl SseDecode for crate::api::spaceman::DeleteProgress {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1085,6 +1100,20 @@ impl SseDecode for Vec<String> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<String>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::core::performance::CoreUsage> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::core::performance::CoreUsage>::sse_decode(
+                deserializer,
+            ));
         }
         return ans_;
     }
@@ -1235,6 +1264,17 @@ impl SseDecode for Option<String> {
     }
 }
 
+impl SseDecode for Option<bool> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<bool>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::spaceman::DeleteReport> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1292,6 +1332,19 @@ impl SseDecode for Option<crate::api::spaceman::NodeView> {
     }
 }
 
+impl SseDecode for Option<Vec<crate::core::performance::CoreUsage>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<Vec<crate::core::performance::CoreUsage>>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<Vec<Option<f64>>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1313,6 +1366,7 @@ impl SseDecode for crate::core::performance::PerformanceSnapshot {
         let mut var_sendBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
         let mut var_busiestCorePercent = <Option<f64>>::sse_decode(deserializer);
         let mut var_corePercents = <Option<Vec<Option<f64>>>>::sse_decode(deserializer);
+        let mut var_coreTraceDenied = <Option<bool>>::sse_decode(deserializer);
         let mut var_memoryPercent = <Option<f64>>::sse_decode(deserializer);
         let mut var_gpus = <Vec<crate::core::performance::GpuLoad>>::sse_decode(deserializer);
         let mut var_disks = <Vec<crate::core::performance::DiskLoad>>::sse_decode(deserializer);
@@ -1323,6 +1377,7 @@ impl SseDecode for crate::core::performance::PerformanceSnapshot {
             send_bytes_per_second: var_sendBytesPerSecond,
             busiest_core_percent: var_busiestCorePercent,
             core_percents: var_corePercents,
+            core_trace_denied: var_coreTraceDenied,
             memory_percent: var_memoryPercent,
             gpus: var_gpus,
             disks: var_disks,
@@ -1340,6 +1395,8 @@ impl SseDecode for crate::core::performance::ProcessResourceLoad {
         let mut var_pid = <u32>::sse_decode(deserializer);
         let mut var_startedAt = <i64>::sse_decode(deserializer);
         let mut var_cpuPercent = <Option<f64>>::sse_decode(deserializer);
+        let mut var_coreUsage =
+            <Option<Vec<crate::core::performance::CoreUsage>>>::sse_decode(deserializer);
         let mut var_memoryBytes = <Option<f64>>::sse_decode(deserializer);
         let mut var_readBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
         let mut var_writeBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
@@ -1355,6 +1412,7 @@ impl SseDecode for crate::core::performance::ProcessResourceLoad {
             pid: var_pid,
             started_at: var_startedAt,
             cpu_percent: var_cpuPercent,
+            core_usage: var_coreUsage,
             memory_bytes: var_memoryBytes,
             read_bytes_per_second: var_readBytesPerSecond,
             write_bytes_per_second: var_writeBytesPerSecond,
@@ -1567,6 +1625,27 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<PerformanceMonitor>> for Perfo
 }
 
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::core::performance::CoreUsage {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.core.into_into_dart().into_dart(),
+            self.percent.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::core::performance::CoreUsage
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::core::performance::CoreUsage>
+    for crate::core::performance::CoreUsage
+{
+    fn into_into_dart(self) -> crate::core::performance::CoreUsage {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::spaceman::DeleteProgress {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -1761,6 +1840,7 @@ impl flutter_rust_bridge::IntoDart for crate::core::performance::PerformanceSnap
             self.send_bytes_per_second.into_into_dart().into_dart(),
             self.busiest_core_percent.into_into_dart().into_dart(),
             self.core_percents.into_into_dart().into_dart(),
+            self.core_trace_denied.into_into_dart().into_dart(),
             self.memory_percent.into_into_dart().into_dart(),
             self.gpus.into_into_dart().into_dart(),
             self.disks.into_into_dart().into_dart(),
@@ -1790,6 +1870,7 @@ impl flutter_rust_bridge::IntoDart for crate::core::performance::ProcessResource
             self.pid.into_into_dart().into_dart(),
             self.started_at.into_into_dart().into_dart(),
             self.cpu_percent.into_into_dart().into_dart(),
+            self.core_usage.into_into_dart().into_dart(),
             self.memory_bytes.into_into_dart().into_dart(),
             self.read_bytes_per_second.into_into_dart().into_dart(),
             self.write_bytes_per_second.into_into_dart().into_dart(),
@@ -1996,6 +2077,14 @@ impl SseEncode for bool {
     }
 }
 
+impl SseEncode for crate::core::performance::CoreUsage {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.core, serializer);
+        <f64>::sse_encode(self.percent, serializer);
+    }
+}
+
 impl SseEncode for crate::api::spaceman::DeleteProgress {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2096,6 +2185,16 @@ impl SseEncode for Vec<String> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <String>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::core::performance::CoreUsage> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::core::performance::CoreUsage>::sse_encode(item, serializer);
         }
     }
 }
@@ -2206,6 +2305,16 @@ impl SseEncode for Option<String> {
     }
 }
 
+impl SseEncode for Option<bool> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <bool>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::spaceman::DeleteReport> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2256,6 +2365,16 @@ impl SseEncode for Option<crate::api::spaceman::NodeView> {
     }
 }
 
+impl SseEncode for Option<Vec<crate::core::performance::CoreUsage>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <Vec<crate::core::performance::CoreUsage>>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<Vec<Option<f64>>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2278,6 +2397,7 @@ impl SseEncode for crate::core::performance::PerformanceSnapshot {
         <Option<f64>>::sse_encode(self.send_bytes_per_second, serializer);
         <Option<f64>>::sse_encode(self.busiest_core_percent, serializer);
         <Option<Vec<Option<f64>>>>::sse_encode(self.core_percents, serializer);
+        <Option<bool>>::sse_encode(self.core_trace_denied, serializer);
         <Option<f64>>::sse_encode(self.memory_percent, serializer);
         <Vec<crate::core::performance::GpuLoad>>::sse_encode(self.gpus, serializer);
         <Vec<crate::core::performance::DiskLoad>>::sse_encode(self.disks, serializer);
@@ -2294,6 +2414,7 @@ impl SseEncode for crate::core::performance::ProcessResourceLoad {
         <u32>::sse_encode(self.pid, serializer);
         <i64>::sse_encode(self.started_at, serializer);
         <Option<f64>>::sse_encode(self.cpu_percent, serializer);
+        <Option<Vec<crate::core::performance::CoreUsage>>>::sse_encode(self.core_usage, serializer);
         <Option<f64>>::sse_encode(self.memory_bytes, serializer);
         <Option<f64>>::sse_encode(self.read_bytes_per_second, serializer);
         <Option<f64>>::sse_encode(self.write_bytes_per_second, serializer);

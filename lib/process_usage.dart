@@ -50,7 +50,7 @@ Map<HistoryMetric, ProcessUsage> processUsage(
         : frame.time.difference(last).inMicroseconds / 1e6;
     for (final entry in stats.entries) {
       entry.value._add(
-        process == null ? null : entry.key.value(process),
+        process == null ? null : entry.key.value(process, frame: frame),
         seconds,
       );
     }

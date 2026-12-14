@@ -20,5 +20,5 @@ Future<void> endProcess({required int pid, required String instanceId}) =>
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PerformanceMonitor>>
 abstract class PerformanceMonitor implements RustOpaqueInterface {
-  Future<PerformanceSnapshot> sample();
+  Future<PerformanceSnapshot> sample({required bool trackCores});
 }

@@ -50,6 +50,9 @@ class PerformanceRecorder extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Request the more expensive per-thread accounting only in By core mode.
+  bool trackCores = false;
+
   bool failed = false;
   bool _started = false;
   bool _active = false;
@@ -166,7 +169,7 @@ class PerformanceRecorder extends ChangeNotifier with WidgetsBindingObserver {
       }
       monitor ??= await openMonitor();
       if (session != _session) return;
-      final sample = await monitor.sample();
+      final sample = await monitor.sample(trackCores: trackCores);
       if (session != _session) return;
       final time = now();
       final interrupted =
@@ -185,6 +188,7 @@ class PerformanceRecorder extends ChangeNotifier with WidgetsBindingObserver {
         cpuPercent: sample.cpuPercent,
         busiestCorePercent: sample.busiestCorePercent,
         corePercents: sample.corePercents ?? const [],
+        coreTraceDenied: sample.coreTraceDenied == true,
         memoryPercent: sample.memoryPercent,
         gpus: sample.gpus,
         disks: sample.disks,

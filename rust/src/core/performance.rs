@@ -17,7 +17,11 @@ pub(crate) use process_actions::end_process;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
+mod windows_cores;
+#[cfg(windows)]
 mod windows_process;
+#[cfg(windows)]
+mod windows_trace;
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use linux::Devices;
@@ -38,6 +42,14 @@ pub struct DiskLoad {
     pub write_bytes_per_second: Option<f64>,
 }
 
+/// CPU time on one logical processor during a sample interval.
+pub struct CoreUsage {
+    /// Zero-based index in PerformanceSnapshot.core_percents.
+    pub core: u32,
+    /// Share of this logical processor's wall-clock interval, from 0 to 100.
+    pub percent: f64,
+}
+
 pub struct ProcessResourceLoad {
     /// Executable or app bundle shared by this application's processes.
     pub app_id: String,
@@ -50,6 +62,8 @@ pub struct ProcessResourceLoad {
     pub started_at: i64,
     /// Share of whole-machine CPU capacity.
     pub cpu_percent: Option<f64>,
+    /// Sparse scheduler readings. None when unavailable, empty when idle.
+    pub core_usage: Option<Vec<CoreUsage>>,
     pub memory_bytes: Option<f64>,
     pub read_bytes_per_second: Option<f64>,
     pub write_bytes_per_second: Option<f64>,
@@ -69,6 +83,8 @@ pub struct PerformanceSnapshot {
     pub busiest_core_percent: Option<f64>,
     /// Usage per logical CPU, in processor order. Missing counters keep their slot.
     pub core_percents: Option<Vec<Option<f64>>>,
+    /// True if Windows explicitly refused access to scheduling events.
+    pub core_trace_denied: Option<bool>,
     /// Percentage of physical memory that is unavailable for new work.
     pub memory_percent: Option<f64>,
     pub gpus: Vec<GpuLoad>,
@@ -81,6 +97,8 @@ pub(crate) struct Sampler {
     cpu_baseline: Option<Instant>,
     previous: HashMap<u32, ProcessCounters>,
     network: network::NetworkSampler,
+    #[cfg(windows)]
+    core_tracker: windows_cores::Tracker,
     #[cfg(any(
         windows,
         target_os = "linux",
@@ -91,6 +109,15 @@ pub(crate) struct Sampler {
 }
 
 impl Sampler {
+    /// Scheduler tracing is opt-in. Changing views or disposing this monitor
+    /// releases the trace, including its Windows buffers and reader thread.
+    pub fn set_core_tracking(&mut self, enabled: bool) {
+        #[cfg(windows)]
+        self.core_tracker.set_enabled(enabled);
+        #[cfg(not(windows))]
+        let _ = enabled;
+    }
+
     pub(crate) fn sample(&mut self) -> PerformanceSnapshot {
         #[cfg(any(
             windows,
@@ -116,6 +143,8 @@ impl Sampler {
             .is_none_or(|last| now.duration_since(last) >= MINIMUM_CPU_UPDATE_INTERVAL);
         let mut elapsed = None;
         if refresh_processes {
+            #[cfg(windows)]
+            self.core_tracker.flush();
             self.system.refresh_cpu_usage();
             let refresh = ProcessRefreshKind::nothing()
                 .with_exe(UpdateKind::OnlyIfNotSet)
@@ -166,6 +195,10 @@ impl Sampler {
                 .as_ref()
                 .and_then(|cores| cores.iter().flatten().copied().reduce(f64::max)),
             core_percents,
+            #[cfg(windows)]
+            core_trace_denied: self.core_tracker.access_denied.then_some(true),
+            #[cfg(not(windows))]
+            core_trace_denied: None,
             processes,
             receive_bytes_per_second: net.receive,
             send_bytes_per_second: net.send,
@@ -182,9 +215,9 @@ impl Sampler {
     ) -> Vec<ProcessResourceLoad> {
         let previous = std::mem::take(&mut self.previous);
         let mut loads = Vec::with_capacity(self.system.processes().len());
-        #[cfg(windows)]
-        let mut counters = windows_process::read();
         let cores = self.system.cpus().len();
+        #[cfg(windows)]
+        let (mut counters, mut core_usage) = self.core_tracker.read(cores);
         let seconds = elapsed
             .map(|duration| duration.as_secs_f64())
             .filter(|s| *s > 0.0);
@@ -241,6 +274,12 @@ impl Sampler {
                 pid,
                 started_at: current.started_at,
                 cpu_percent,
+                #[cfg(windows)]
+                core_usage: core_usage
+                    .as_mut()
+                    .map(|usage| usage.remove(&pid).unwrap_or_default()),
+                #[cfg(not(windows))]
+                core_usage: None,
                 gpu_percent,
                 memory_bytes: current.memory.map(|bytes| bytes as f64),
                 read_bytes_per_second: rate(|c| c.read),

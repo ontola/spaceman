@@ -8,12 +8,13 @@ import 'package:spaceman/src/rust/core/performance.dart';
 
 class _Monitor extends Fake implements PerformanceMonitor {
   @override
-  Future<PerformanceSnapshot> sample() async => const PerformanceSnapshot(
-    cpuPercent: 45,
-    processes: [],
-    disks: [],
-    gpus: [],
-  );
+  Future<PerformanceSnapshot> sample({required bool trackCores}) async =>
+      const PerformanceSnapshot(
+        cpuPercent: 45,
+        processes: [],
+        disks: [],
+        gpus: [],
+      );
 
   @override
   void dispose() {}

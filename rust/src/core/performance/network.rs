@@ -32,7 +32,7 @@ impl NetworkSampler {
     pub(super) fn sample(&mut self) -> NetworkSample {
         #[cfg(windows)]
         if self.last_sample.is_none() {
-            self.trace = windows::Trace::start();
+            self.trace = windows::Trace::start().ok();
         }
         self.interfaces.refresh(true);
         let counters = self

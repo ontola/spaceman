@@ -12,7 +12,11 @@ use ntapi::winapi::shared::ntstatus::STATUS_INFO_LENGTH_MISMATCH;
 
 use super::ProcessCounters;
 
-pub(super) fn read() -> HashMap<u32, ProcessCounters> {
+/// Live thread -> (owning process, creation time as Windows FILETIME).
+/// Only build this index when a working scheduler trace needs it.
+pub(super) type Threads = HashMap<u32, (u32, u64)>;
+
+pub(super) fn read(threads: Option<&mut Threads>) -> HashMap<u32, ProcessCounters> {
     let mut buffer = vec![0_u64; 16384];
     loop {
         let mut bytes = 0;
@@ -38,7 +42,7 @@ pub(super) fn read() -> HashMap<u32, ProcessCounters> {
         }
         let data =
             unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), bytes as usize) };
-        return parse(data);
+        return parse(data, threads);
     }
 }
 
@@ -53,7 +57,7 @@ fn u64_at(row: &[u8], offset: usize) -> Option<u64> {
     ))
 }
 
-fn parse(mut data: &[u8]) -> HashMap<u32, ProcessCounters> {
+fn parse(mut data: &[u8], mut owners: Option<&mut Threads>) -> HashMap<u32, ProcessCounters> {
     type Record = SYSTEM_PROCESS_INFORMATION;
     type Extension = SYSTEM_PROCESS_INFORMATION_EXTENSION;
     let mut counters = HashMap::new();
@@ -81,6 +85,21 @@ fn parse(mut data: &[u8]) -> HashMap<u32, ProcessCounters> {
         let Some(birth) = u64_at(row, offset_of!(Record, CreateTime)) else {
             break;
         };
+        if let (Some(owners), Some(rows)) = (
+            owners.as_deref_mut(),
+            row.get(offset_of!(Record, Threads)..ext_offset),
+        ) {
+            type Thread = SYSTEM_THREAD_INFORMATION;
+            for thread in rows.chunks_exact(size_of::<Thread>()) {
+                let tid = u32_at(thread, offset_of!(Thread, ClientId.UniqueThread));
+                let created = u64_at(thread, offset_of!(Thread, CreateTime));
+                if let (Some(tid), Some(created)) = (tid, created) {
+                    if tid != 0 && created > 0 && created >= birth {
+                        owners.insert(tid, (pid, created));
+                    }
+                }
+            }
+        }
         let cpu_ms = u64_at(row, offset_of!(Record, KernelTime))
             .zip(u64_at(row, offset_of!(Record, UserTime)))
             .map(|(kernel, user)| kernel.saturating_add(user) / 10_000);
@@ -150,10 +169,20 @@ mod tests {
             extension + offset_of!(PROCESS_DISK_COUNTERS, BytesRead),
             &75_u64.to_ne_bytes(),
         );
-        let counters = parse(&row);
+        let thread = offset_of!(Record, Threads);
+        let tid = thread + offset_of!(SYSTEM_THREAD_INFORMATION, ClientId.UniqueThread);
+        put(&mut row, tid, &42_u32.to_ne_bytes());
+        put(
+            &mut row,
+            thread + offset_of!(SYSTEM_THREAD_INFORMATION, CreateTime),
+            &5678_u64.to_ne_bytes(),
+        );
+        let mut owners = Threads::new();
+        let counters = parse(&row, Some(&mut owners));
+        assert_eq!(owners[&42], (34, 5678));
         assert_eq!(counters[&34].read, Some(75));
         row.truncate(extension);
-        assert_eq!(parse(&row)[&34].read, None);
-        assert!(parse(&row[..6]).is_empty());
+        assert_eq!(parse(&row, None)[&34].read, None);
+        assert!(parse(&row[..6], None).is_empty());
     }
 }

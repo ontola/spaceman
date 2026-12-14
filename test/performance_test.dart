@@ -18,7 +18,7 @@ class _Monitor extends Fake implements PerformanceMonitor {
   bool disposed = false;
 
   @override
-  Future<PerformanceSnapshot> sample() {
+  Future<PerformanceSnapshot> sample({required bool trackCores}) {
     if (disposed) throw StateError('Sampled a disposed monitor');
     calls++;
     return read();
@@ -205,6 +205,7 @@ void main() {
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(find.text('4 logical CPUs'), findsOneWidget);
+      expect(recorder.trackCores, isTrue);
       expect(find.text('CPU 2'), findsOneWidget);
       expect(find.byTooltip('Expand CPU'), findsOneWidget);
       final rect = tester.getRect(plot);
@@ -257,6 +258,7 @@ void main() {
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(find.text('4 logical CPUs'), findsNothing);
+      expect(recorder.trackCores, isFalse);
       expect(find.byTooltip('Find a process'), findsOneWidget);
       // The same shortcut works on an expanded graph after a mode change.
       await mouse.moveTo(tester.getRect(plot).centerLeft + const Offset(2, 0));

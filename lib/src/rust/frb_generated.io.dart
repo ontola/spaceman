@@ -63,6 +63,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw);
+
+  @protected
   DeleteReport dco_decode_box_autoadd_delete_report(dynamic raw);
 
   @protected
@@ -76,6 +79,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NodeView dco_decode_box_autoadd_node_view(dynamic raw);
+
+  @protected
+  CoreUsage dco_decode_core_usage(dynamic raw);
 
   @protected
   DeleteProgress dco_decode_delete_progress(dynamic raw);
@@ -111,6 +117,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
+  List<CoreUsage> dco_decode_list_core_usage(dynamic raw);
+
+  @protected
   List<DiskLoad> dco_decode_list_disk_load(dynamic raw);
 
   @protected
@@ -141,6 +150,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
+
+  @protected
   DeleteReport? dco_decode_opt_box_autoadd_delete_report(dynamic raw);
 
   @protected
@@ -154,6 +166,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NodeView? dco_decode_opt_box_autoadd_node_view(dynamic raw);
+
+  @protected
+  List<CoreUsage>? dco_decode_opt_list_core_usage(dynamic raw);
 
   @protected
   List<double?>? dco_decode_opt_list_opt_box_autoadd_f_64(dynamic raw);
@@ -229,6 +244,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
   DeleteReport sse_decode_box_autoadd_delete_report(
     SseDeserializer deserializer,
   );
@@ -244,6 +262,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NodeView sse_decode_box_autoadd_node_view(SseDeserializer deserializer);
+
+  @protected
+  CoreUsage sse_decode_core_usage(SseDeserializer deserializer);
 
   @protected
   DeleteProgress sse_decode_delete_progress(SseDeserializer deserializer);
@@ -277,6 +298,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<CoreUsage> sse_decode_list_core_usage(SseDeserializer deserializer);
 
   @protected
   List<DiskLoad> sse_decode_list_disk_load(SseDeserializer deserializer);
@@ -317,6 +341,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
   DeleteReport? sse_decode_opt_box_autoadd_delete_report(
     SseDeserializer deserializer,
   );
@@ -334,6 +361,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NodeView? sse_decode_opt_box_autoadd_node_view(SseDeserializer deserializer);
+
+  @protected
+  List<CoreUsage>? sse_decode_opt_list_core_usage(SseDeserializer deserializer);
 
   @protected
   List<double?>? sse_decode_opt_list_opt_box_autoadd_f_64(
@@ -425,6 +455,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_delete_report(
     DeleteReport self,
     SseSerializer serializer,
@@ -450,6 +483,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     NodeView self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_core_usage(CoreUsage self, SseSerializer serializer);
 
   @protected
   void sse_encode_delete_progress(
@@ -486,6 +522,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_core_usage(
+    List<CoreUsage> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_disk_load(List<DiskLoad> self, SseSerializer serializer);
@@ -533,6 +575,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_delete_report(
     DeleteReport? self,
     SseSerializer serializer,
@@ -556,6 +601,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_node_view(
     NodeView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_list_core_usage(
+    List<CoreUsage>? self,
     SseSerializer serializer,
   );
 

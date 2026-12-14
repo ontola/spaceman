@@ -292,6 +292,7 @@ void main() {
     await tester.tap(find.text('Live'));
     await tester.pumpAndSettle();
     expect(find.text('Latest · 12:00:04'), findsOneWidget);
-    expect(find.text('6%'), findsOneWidget);
+    // The sample totals 108% across processes, so the pinned 6% scales to 5.6%.
+    expect(find.text('5.6%'), findsOneWidget);
   });
 }

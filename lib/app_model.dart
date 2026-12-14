@@ -203,6 +203,7 @@ class AppModel extends ChangeNotifier {
       tab = preferences.tab;
     }
     performance.retention = Duration(minutes: preferences.retentionMinutes);
+    performance.trackCores = preferences.byCore;
     _prepared = true;
   }
 

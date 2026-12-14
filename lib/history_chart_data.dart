@@ -29,17 +29,35 @@ enum HistoryMetric {
 
   bool get isNetwork => this == network || this == received || this == sent;
 
-  double? value(ProcessResourceLoad p) => switch (this) {
-    cpu => p.cpuPercent,
-    memory => p.memoryBytes,
-    diskRead => p.readBytesPerSecond,
-    diskWrite => p.writeBytesPerSecond,
-    network => p.networkBytesPerSecond,
-    received => p.receiveBytesPerSecond,
-    sent => p.sendBytesPerSecond,
-    gpu => p.gpuPercent,
-    diskActive => null,
-  };
+  // CPU counters use slightly different sampling intervals. When the
+  // process shares exceed capacity, fit them proportionally to the measured
+  // total (or 100% if unavailable). Cache once per immutable frame so picks,
+  // rankings and stacked areas all use the same readings.
+  static final _cpuFactors = Expando<double>();
+
+  static double _cpuFactor(ProcessHistoryFrame frame) {
+    var sum = 0.0;
+    for (final p in frame.processes) {
+      sum += p.cpuPercent ?? 0;
+    }
+    if (sum <= 100) return 1;
+    return (frame.cpuPercent?.clamp(0, 100) ?? 100) / sum;
+  }
+
+  double? value(ProcessResourceLoad p, {ProcessHistoryFrame? frame}) =>
+      switch (this) {
+        cpu when frame != null && p.cpuPercent != null =>
+          p.cpuPercent! * (_cpuFactors[frame] ??= _cpuFactor(frame)),
+        cpu => p.cpuPercent,
+        memory => p.memoryBytes,
+        diskRead => p.readBytesPerSecond,
+        diskWrite => p.writeBytesPerSecond,
+        network => p.networkBytesPerSecond,
+        received => p.receiveBytesPerSecond,
+        sent => p.sendBytesPerSecond,
+        gpu => p.gpuPercent,
+        diskActive => null,
+      };
 
   double? interfaceTotal(ProcessHistoryFrame f) => switch (this) {
     network => switch ((f.receiveBytesPerSecond, f.sendBytesPerSecond)) {
@@ -62,6 +80,7 @@ enum HistoryMetric {
 
   String format(double? v, {bool system = false}) {
     if (v == null) return '—';
+    if (this == cpu) v = v.clamp(0.0, 100.0);
     if (isPercentage(system: system)) {
       return '${v.toStringAsFixed(v % 1 == 0 ? 0 : 1)}%';
     }
@@ -312,6 +331,7 @@ class HistoryChartData {
   }
 
   double _scale(double peak) {
+    if (metric == HistoryMetric.cpu) return 100;
     final base = metric.isPercentage(system: system) ? 100.0 : 1.0;
     if (peak <= base) {
       return base;
@@ -342,7 +362,7 @@ class HistoryChartData {
         p.name.isEmpty ? 'Process ${p.pid}' : p.name,
       );
       score.present += direction;
-      final v = metric.value(p);
+      final v = metric.value(p, frame: f);
       if (v != null) {
         score.measured += direction;
         if (groupApps && metric == HistoryMetric.gpu) {
@@ -361,7 +381,7 @@ class HistoryChartData {
   Map<HistorySeriesKey, double> _measuredValues(ProcessHistoryFrame frame) {
     final values = <HistorySeriesKey, double>{};
     for (final process in frame.processes) {
-      final value = metric.value(process);
+      final value = metric.value(process, frame: frame);
       if (value == null) continue;
       final key = _identity(process, groupApps);
       values[key] = metric.combine(values[key] ?? 0, value);
@@ -427,7 +447,7 @@ class HistoryChartData {
   ) {
     final values = List<double?>.filled(bands.length, null);
     for (final p in f.processes) {
-      final v = metric.value(p);
+      final v = metric.value(p, frame: f);
       if (v == null) continue;
       final i = indices[_identity(p, groupApps)] ?? (bands.length - 1);
       // Any measured process outside the leading bands belongs to Other.

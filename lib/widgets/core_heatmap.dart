@@ -29,7 +29,7 @@ class CoreHeatmapPainter extends CustomPainter {
 
   static Color colorFor(ColorScheme colors, double percent) {
     final idle = Color.alphaBlend(
-      colors.primary.withValues(alpha: .13),
+      colors.primary.withValues(alpha: .045),
       colors.surface,
     );
     final peak = Color.lerp(colors.primary, colors.onSurface, .44)!;
@@ -50,14 +50,28 @@ class CoreHeatmapPainter extends CustomPainter {
       _geometry[frames] = geometry;
     }
     final lane = size.height / coreCount;
-    final stroke = Paint()
-      ..strokeWidth = lane >= 4 ? lane - 1 : lane * .95
-      ..isAntiAlias = false;
+    final height = lane >= 4 ? lane - 1 : lane * .95;
+    final stroke = Paint()..isAntiAlias = false;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
-    for (final (percent, points) in geometry.segments) {
-      stroke.color = colorFor(colors, percent.toDouble());
+    // Keep an idle track distinct from missing data. Height shows actual
+    // utilization in each lane, so a light load never looks like a full bar.
+    stroke
+      ..strokeWidth = height
+      ..color = colorFor(colors, 0);
+    for (final (_, points) in geometry.segments) {
       canvas.drawRawPoints(PointMode.lines, points, stroke);
+    }
+    for (final (percent, points) in geometry.segments) {
+      if (percent == 0) continue;
+      final fill = math.min(height, math.max(1.0, height * percent / 100));
+      stroke
+        ..strokeWidth = fill
+        ..color = colorFor(colors, percent.toDouble());
+      canvas.save();
+      canvas.translate(0, (height - fill) / 2);
+      canvas.drawRawPoints(PointMode.lines, points, stroke);
+      canvas.restore();
     }
     final core = activeCore;
     if (core != null && core >= 0 && core < coreCount) {

@@ -36,6 +36,7 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
 
   void _save(void Function() update) {
     setState(update);
+    widget.recorder.trackCores = _byCore;
     unawaited(_view.save());
   }
 

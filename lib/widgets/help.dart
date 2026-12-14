@@ -80,7 +80,9 @@ class _HelpDialog extends StatelessWidget {
               para(
                 'In Performance, choose Processes, Applications or System. '
                 'Click a compact row to expand it and its heading to return '
-                'to the compact graph. By core shows each logical CPU. '
+                'to the compact graph. By core shows each logical CPU on a '
+                '0–100% scale. Hover for its load. Click an expanded CPU row '
+                'to see process usage when Windows provides it. '
                 'Hover to compare readings across graphs. Press Space to '
                 'hold the reading while scrolling. Press Space again to resume. '
                 'Scroll to move through the list. Hold Ctrl and scroll over '
