@@ -90,7 +90,7 @@ fn parse(mut data: &[u8], mut owners: Option<&mut Threads>) -> HashMap<u32, Proc
             row.get(offset_of!(Record, Threads)..ext_offset),
         ) {
             type Thread = SYSTEM_THREAD_INFORMATION;
-            for thread in rows.chunks_exact(size_of::<Thread>()) {
+            for thread in rows.as_chunks::<{ size_of::<Thread>() }>().0 {
                 let tid = u32_at(thread, offset_of!(Thread, ClientId.UniqueThread));
                 let created = u64_at(thread, offset_of!(Thread, CreateTime));
                 if let (Some(tid), Some(created)) = (tid, created) {
