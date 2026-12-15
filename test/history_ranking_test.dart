@@ -57,7 +57,7 @@ void main() {
         (12, 0.0, 2.0),
       ])
         frame(second, [
-          for (var i = 0; i < 5; i++) process('Worker', i + 10, cpu: 12),
+          for (var i = 0; i < 5; i++) process('Worker $i', i + 10, cpu: 12),
           process('Burst', 1, cpu: burst),
           process('Steady', 2, cpu: steady),
         ]),
