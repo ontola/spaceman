@@ -86,7 +86,9 @@ class _HelpDialog extends StatelessWidget {
                 'Hover to compare readings across graphs. Press Space to '
                 'hold the reading while scrolling. Press Space again to resume. '
                 'Scroll to move through the list. Hold Ctrl and scroll over '
-                'any graph to zoom around the pointer. Live jumps to the latest sample.',
+                'any graph to zoom around the pointer. Live jumps to the latest sample. '
+                'In Processes, many processes of one program, such as the '
+                'compiler jobs of a build, share one band and one entry in Other.',
               ),
               para(
                 'Click a process name or its color in an expanded graph to '
@@ -94,7 +96,7 @@ class _HelpDialog extends StatelessWidget {
                 'a process in a compact graph. Follow process highlights the same '
                 'process across graphs. Usage details shows averages, peaks and '
                 'totals for the selected period. '
-                'On Windows and Linux, End process asks for confirmation. '
+                'On macOS, Windows and Linux, End process asks for confirmation. '
                 'Unsaved work may be lost.',
               ),
               heading('Removing'),

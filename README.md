@@ -72,6 +72,9 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   **Space** again or **Esc** to resume. Each legend ranks contributors
   over the selected period. Expand a graph to search for a contributor or
   open **Other processes** to see its contributors at the inspected time.
+  In **Processes**, three or more processes of the same program with no
+  dominant one, such as the compiler jobs of a build, share one band
+  (for example `rustc · 16 processes`) and one entry in **Other processes**.
   Click a process name or its color in an expanded graph to reveal the file,
   copy its path or PID, or end the process. Right-clicking a process in a
   compact graph opens the same menu without expanding the row. For an app
@@ -79,7 +82,7 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   **Follow process** highlights that process instance across graphs, even
   outside the top six. **Usage details** shows time-weighted averages,
   recorded peaks and estimated totals over the visible interval.
-  On Windows and Linux, **End process** asks for confirmation and checks
+  On macOS, Windows and Linux, **End process** asks for confirmation and checks
   that the same process is still running. Unsaved work may be lost.
   SpaceMan caches recent samples across restarts without executable paths.
   Gaps show when SpaceMan was closed or the computer was asleep. The

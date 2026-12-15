@@ -133,11 +133,20 @@ HistorySeriesKey _systemSeries(String name) =>
 HistorySeriesKey processKey(ProcessResourceLoad p) =>
     (app: p.appId, pid: p.pid, started: p.startedAt, instance: p.instanceId);
 
-HistorySeriesKey _identity(ProcessResourceLoad p, bool groupApps) => groupApps
-    ? (app: p.appId, pid: -1, started: 0, instance: null)
-    : processKey(p);
+/// Every process of one executable or app bundle.
+HistorySeriesKey _appKey(String app) =>
+    (app: app, pid: -1, started: 0, instance: null);
 
-typedef HistoryCandidate = ({HistorySeriesKey key, String name, double? value});
+HistorySeriesKey _identity(ProcessResourceLoad p, bool groupApps) =>
+    groupApps ? _appKey(p.appId) : processKey(p);
+
+/// [count] is the number of processes a cluster holds, otherwise 1.
+typedef HistoryCandidate = ({
+  HistorySeriesKey key,
+  String name,
+  double? value,
+  int count,
+});
 
 /// A common time axis for every graph and the clock above them.
 extension HistoryTimeAxis on List<ProcessHistoryFrame> {
@@ -176,6 +185,9 @@ class _Score {
   double sum = 0;
   double area = 0;
   int intervals = 0;
+
+  /// For a cluster: the samples each member process appears in.
+  final members = <HistorySeriesKey, int>{};
 
   void addInterval(double left, double right, double seconds, int direction) {
     intervals += direction;
@@ -236,7 +248,11 @@ class HistoryChartData {
     for (final e in _scores.entries) {
       names[e.key] = e.value.name;
     }
-    final ranked = _scores.keys.where((p) => _scores[p]!.measured > 0).toList()
+    bool single(HistorySeriesKey k) => !_clusters || !_isCluster(k);
+    final measured = _scores.keys
+        .where((k) => _scores[k]!.measured > 0)
+        .toList();
+    final ranked = measured.where((k) => single(k) || _eligible(k)).toList()
       ..sort(_compareUsage);
     hasSeriesData = ranked.isNotEmpty;
     // Retain a local search pin alongside the shared process selection.
@@ -244,17 +260,33 @@ class HistoryChartData {
       if (pin != null && names.containsKey(pin)) pin,
       if (followed != null && (_scores[followed]?.measured ?? 0) > 0) followed,
     };
-    final visible = [
-      ...selected,
-      ...ranked
-          .where((key) => !selected.contains(key))
-          .take(6 - selected.length),
-    ];
+    final visible = [...selected];
+    final clustered = {
+      for (final k in selected)
+        if (!single(k)) k.app,
+    };
+    final separate = <String>{};
+    for (final key in ranked) {
+      if (visible.length >= 6) break;
+      if (selected.contains(key)) continue;
+      if (single(key)) {
+        // Its cluster already holds this process.
+        if (_clusters && clustered.contains(key.app)) continue;
+        separate.add(key.app);
+      } else {
+        // A larger process of this executable was shown on its own first.
+        if (separate.contains(key.app)) continue;
+        clustered.add(key.app);
+      }
+      visible.add(key);
+    }
     // A band keeps its vertical order when processes change rank.
     visible.sort(_compareProcesses);
     bands.addAll(visible);
     final indices = {for (final (i, p) in visible.indexed) p: i};
-    if (ranked.any((k) => !indices.containsKey(k))) bands.add(null);
+    if (measured.where(single).any((k) => _bandOf(k, indices) == null)) {
+      bands.add(null);
+    }
 
     final reuseRows = prior != null && listEquals(prior.bands, bands);
     var peak = 0.0;
@@ -356,13 +388,26 @@ class HistoryChartData {
 
   void _score(ProcessHistoryFrame f, int direction) {
     final peaks = <HistorySeriesKey, double>{};
+    final clusters = <HistorySeriesKey, double?>{};
     for (final p in f.processes) {
       final key = _identity(p, groupApps);
-      final score = _scores[key] ??= _Score(
-        p.name.isEmpty ? 'Process ${p.pid}' : p.name,
-      );
+      final name = p.name.isEmpty ? 'Process ${p.pid}' : p.name;
+      final score = _scores[key] ??= _Score(name);
       score.present += direction;
       final v = metric.value(p, frame: f);
+      if (_clusters) {
+        final cluster = _appKey(p.appId);
+        final members = (_scores[cluster] ??= _Score(name)).members;
+        final n = (members[key] ?? 0) + direction;
+        if (n == 0) {
+          members.remove(key);
+        } else {
+          members[key] = n;
+        }
+        clusters[cluster] = v == null
+            ? clusters[cluster]
+            : metric.combine(clusters[cluster] ?? 0, v);
+      }
       if (v != null) {
         score.measured += direction;
         if (groupApps && metric == HistoryMetric.gpu) {
@@ -376,15 +421,53 @@ class HistoryChartData {
     for (final e in peaks.entries) {
       _scores[e.key]?.sum += direction * e.value;
     }
+    for (final MapEntry(:key, :value) in clusters.entries) {
+      final score = _scores[key]!;
+      score.present += direction;
+      if (value != null) {
+        score.measured += direction;
+        score.sum += direction * value;
+      }
+      if (score.present == 0) _scores.remove(key);
+    }
   }
 
-  Map<HistorySeriesKey, double> _measuredValues(ProcessHistoryFrame frame) {
+  /// In the Processes view, short-lived processes of one executable, such as
+  /// the compiler jobs of a build, can also be shown as a single cluster.
+  bool get _clusters => !groupApps && !system;
+
+  static bool _isCluster(HistorySeriesKey key) => key.pid == -1;
+  static const _clusterMinimum = 3;
+
+  /// A cluster is offered when it has at least three processes and none of
+  /// them accounts for half of its usage. A dominant process stays on its own.
+  bool _eligible(HistorySeriesKey key) {
+    final score = _scores[key];
+    if (score == null ||
+        score.members.length < _clusterMinimum ||
+        score.measured == 0) {
+      return false;
+    }
+    double weight(_Score s) => score.area > 0 ? s.area : s.sum;
+    final total = weight(score);
+    return total > 0 &&
+        score.members.keys.every(
+          (m) => weight(_scores[m] ?? _Score('')) < total * .5,
+        );
+  }
+
+  Map<HistorySeriesKey, double> _measuredValues(
+    ProcessHistoryFrame frame, {
+    bool clusters = false,
+  }) {
     final values = <HistorySeriesKey, double>{};
+    void add(HistorySeriesKey key, double value) =>
+        values[key] = metric.combine(values[key] ?? 0, value);
     for (final process in frame.processes) {
       final value = metric.value(process, frame: frame);
       if (value == null) continue;
-      final key = _identity(process, groupApps);
-      values[key] = metric.combine(values[key] ?? 0, value);
+      add(_identity(process, groupApps), value);
+      if (clusters && _clusters) add(_appKey(process.appId), value);
     }
     return values;
   }
@@ -401,8 +484,8 @@ class HistoryChartData {
       if (identical(retained[right], left)) continue;
       final leftValues = identical(left, previousRight)
           ? previousValues!
-          : _measuredValues(left);
-      final rightValues = _measuredValues(right);
+          : _measuredValues(left, clusters: true);
+      final rightValues = _measuredValues(right, clusters: true);
       final seconds = right.time.difference(left.time).inMicroseconds / 1e6;
       for (final e in rightValues.entries) {
         final before = leftValues[e.key];
@@ -449,12 +532,19 @@ class HistoryChartData {
     for (final p in f.processes) {
       final v = metric.value(p, frame: f);
       if (v == null) continue;
-      final i = indices[_identity(p, groupApps)] ?? (bands.length - 1);
+      final i = _bandOf(_identity(p, groupApps), indices) ?? (bands.length - 1);
       // Any measured process outside the leading bands belongs to Other.
       values[i] = metric.combine(values[i] ?? 0, v);
     }
     return values;
   }
+
+  /// A process shown on its own wins over its cluster.
+  int? _bandOf(HistorySeriesKey key, Map<HistorySeriesKey, int> indices) =>
+      indices[key] ?? (_clusters ? indices[_appKey(key.app)] : null);
+
+  /// Processes in a cluster within the current window.
+  int clusterSize(HistorySeriesKey key) => _scores[key]?.members.length ?? 0;
 
   final List<ProcessHistoryFrame> frames;
   final HistoryMetric metric;
@@ -497,7 +587,9 @@ class HistoryChartData {
   }
 
   String seriesName(HistorySeriesKey p) {
-    return groupApps || system ? names[p]! : '${names[p]} · ${p.pid}';
+    if (groupApps || system) return names[p]!;
+    if (_isCluster(p)) return '${names[p]} · ${clusterSize(p)} processes';
+    return '${names[p]} · ${p.pid}';
   }
 
   /// Capture the order and readings together. A live update can reuse the
@@ -506,27 +598,79 @@ class HistoryChartData {
     final values = index == null
         ? <HistorySeriesKey, double>{}
         : _measuredValues(frames[index]);
-    final keys = otherOnly
-        ? values.keys.where((key) => !bands.contains(key)).toList()
-        : names.keys.toList();
     if (otherOnly) {
-      keys.sort((a, b) {
-        final byValue = values[b]!.compareTo(values[a]!);
-        return byValue == 0 ? _compareProcesses(a, b) : byValue;
+      final indices = {for (final (i, k) in bands.indexed) ?k: i};
+      // Cluster what remains, so that a build's many compiler processes
+      // read as one entry instead of a page of small ones.
+      final rest = <String, List<HistorySeriesKey>>{};
+      for (final key in values.keys) {
+        if (_bandOf(key, indices) == null) {
+          (rest[key.app] ??= []).add(key);
+        }
+      }
+      final entries = <HistoryCandidate>[
+        for (final keys in rest.values)
+          if (keys.length < _clusterMinimum || !_clusters)
+            for (final key in keys)
+              (key: key, name: names[key]!, value: values[key], count: 1)
+          else
+            (
+              key: _appKey(keys.first.app),
+              name: names[_appKey(keys.first.app)] ?? names[keys.first]!,
+              value: keys.map((k) => values[k]!).reduce(metric.combine),
+              count: keys.length,
+            ),
+      ];
+      entries.sort((a, b) {
+        final byValue = b.value!.compareTo(a.value!);
+        return byValue == 0 ? _compareProcesses(a.key, b.key) : byValue;
       });
-    } else {
-      keys.sort(_compareUsage);
+      return entries;
     }
+    final keys =
+        names.keys
+            .where(
+              (k) =>
+                  !_clusters ||
+                  !_isCluster(k) ||
+                  clusterSize(k) >= _clusterMinimum,
+            )
+            .toList()
+          ..sort(_compareUsage);
     return [
-      for (final key in keys) (key: key, name: names[key]!, value: values[key]),
+      for (final key in keys)
+        (
+          key: key,
+          name: names[key]!,
+          value: _clusters && _isCluster(key)
+              ? _clusterValue(values, key)
+              : values[key],
+          count: _clusters && _isCluster(key) ? clusterSize(key) : 1,
+        ),
     ];
+  }
+
+  double? _clusterValue(
+    Map<HistorySeriesKey, double> values,
+    HistorySeriesKey key,
+  ) {
+    final readings = [
+      for (final e in values.entries)
+        if (e.key.app == key.app) e.value,
+    ];
+    return readings.isEmpty ? null : readings.reduce(metric.combine);
   }
 
   /// A legend can include a process that has exited. Use its last recorded
   /// instance and never substitute a different process with the same PID.
   List<ProcessResourceLoad> processesFor(HistorySeriesKey key, int? index) {
-    List<ProcessResourceLoad> members(ProcessHistoryFrame frame) =>
-        frame.processes.where((p) => _identity(p, groupApps) == key).toList();
+    final cluster = _clusters && _isCluster(key);
+    List<ProcessResourceLoad> members(ProcessHistoryFrame frame) => frame
+        .processes
+        .where(
+          (p) => cluster ? p.appId == key.app : _identity(p, groupApps) == key,
+        )
+        .toList();
     var matches = index == null
         ? <ProcessResourceLoad>[]
         : members(frames[index]);

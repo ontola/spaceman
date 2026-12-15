@@ -1439,7 +1439,11 @@ class _ProcessPickerState extends State<_ProcessPicker> {
                             ),
                             subtitle: widget.chart.groupApps
                                 ? null
-                                : Text('PID ${e.key.pid}'),
+                                : Text(
+                                    e.count > 1
+                                        ? '${e.count} processes'
+                                        : 'PID ${e.key.pid}',
+                                  ),
                             onTap: () => Navigator.pop(context, e.key),
                           ),
                         );

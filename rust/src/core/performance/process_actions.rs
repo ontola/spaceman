@@ -16,7 +16,11 @@ pub(super) fn instance_id(pid: u32, counters: &ProcessCounters) -> Option<String
     return linux::identity(pid)
         .filter(|(_, start)| *start == counters.started_at)
         .map(|(id, _)| id);
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    return macos::identity(pid)
+        .filter(|(_, start)| *start == counters.started_at)
+        .map(|(id, _)| id);
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     None
 }
 
@@ -30,7 +34,9 @@ pub(crate) fn end_process(pid: u32, instance_id: &str) -> Result<()> {
     return end_windows(pid, instance_id);
     #[cfg(target_os = "linux")]
     return linux::end(pid, instance_id);
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    return macos::end(pid, instance_id);
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     anyhow::bail!("Ending processes is unavailable on this platform.")
 }
 
@@ -184,7 +190,70 @@ mod linux {
     }
 }
 
-#[cfg(all(test, any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+mod macos {
+    use anyhow::{ensure, Result};
+    use std::ffi::CStr;
+
+    /// Processes that end the user's session or desktop when they quit.
+    const PROTECTED: &[&str] = &["loginwindow", "WindowServer", "launchd"];
+
+    fn info(pid: u32) -> Option<libc::proc_bsdinfo> {
+        let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
+        let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+        let read = unsafe {
+            libc::proc_pidinfo(
+                pid as libc::c_int,
+                libc::PROC_PIDTBSDINFO,
+                0,
+                info.as_mut_ptr().cast(),
+                size,
+            )
+        };
+        (read == size).then(|| unsafe { info.assume_init() })
+    }
+
+    /// Only the user's own, non-root processes are selectable. The start time
+    /// includes microseconds, so a reused PID gets a different identity.
+    pub(super) fn identity(pid: u32) -> Option<(String, i64)> {
+        let info = info(pid)?;
+        if info.pbi_uid == 0 || info.pbi_uid != unsafe { libc::geteuid() } {
+            return None;
+        }
+        let name = unsafe { CStr::from_ptr(info.pbi_comm.as_ptr()) };
+        if PROTECTED.iter().any(|p| name.to_bytes() == p.as_bytes()) {
+            return None;
+        }
+        let seconds = info.pbi_start_tvsec as i64;
+        if seconds <= 0 {
+            return None;
+        }
+        Some((
+            format!("macos:{pid}:{seconds}:{}", info.pbi_start_tvusec),
+            seconds,
+        ))
+    }
+
+    pub(super) fn end(pid: u32, expected: &str) -> Result<()> {
+        // macOS has no process handles for signals. Verify the identity right
+        // before signalling, so the window for PID reuse is microseconds.
+        ensure!(
+            identity(pid).is_some_and(|(id, _)| id == expected),
+            "The selected process is no longer running or cannot be verified."
+        );
+        if unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) } != 0 {
+            let error = std::io::Error::last_os_error();
+            anyhow::bail!(match error.raw_os_error() {
+                Some(libc::EPERM) => "macOS did not allow SpaceMan to end this process.".into(),
+                Some(libc::ESRCH) => "The process has already exited.".into(),
+                _ => format!("macOS could not end the process: {error}"),
+            });
+        }
+        Ok(())
+    }
+}
+
+#[cfg(all(test, any(windows, target_os = "linux", target_os = "macos")))]
 mod tests {
     use super::*;
     use crate::core::performance::Sampler;

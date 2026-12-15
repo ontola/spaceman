@@ -249,17 +249,17 @@ void main() {
       final a = frame(0, [process('Departed', 1, cpu: 80)]);
       final b = frame(2, [
         for (var i = 1; i <= 8; i++)
-          process('Worker', i, started: 200, cpu: i.toDouble()),
+          process('Worker $i', i, started: 200, cpu: i.toDouble()),
       ]);
       final c = frame(4, [
         for (var i = 1; i <= 8; i++)
-          process('Worker', i, started: 200, cpu: 2.0 * i),
+          process('Worker $i', i, started: 200, cpu: 2.0 * i),
       ]);
       await showChart(tester, [a, b]);
       expect(find.text('Departed · 1'), findsOneWidget);
       await showChart(tester, [b, c]);
       expect(find.text('Departed · 1'), findsNothing);
-      expect(find.text('Worker · 8'), findsOneWidget);
+      expect(find.text('Worker 8 · 8'), findsOneWidget);
       expect(find.text('Other processes'), findsOneWidget);
       expect(
         find.text('6%'),
