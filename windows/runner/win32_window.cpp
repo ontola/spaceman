@@ -238,6 +238,21 @@ Win32Window* Win32Window::GetThisFromHandle(HWND const window) noexcept {
       GetWindowLongPtr(window, GWLP_USERDATA));
 }
 
+void Win32Window::RefreshChildContent(bool force) {
+  if (!child_content_ || !window_handle_) return;
+  RECT frame = GetClientArea();
+  const int width = frame.right - frame.left;
+  const int height = frame.bottom - frame.top;
+  if (width <= 1 || height <= 0) return;
+  constexpr UINT flags = SWP_NOZORDER | SWP_NOACTIVATE;
+  if (force) {
+    SetWindowPos(child_content_, nullptr, frame.left, frame.top, width - 1,
+                 height, flags);
+  }
+  SetWindowPos(child_content_, nullptr, frame.left, frame.top, width, height,
+               flags);
+}
+
 void Win32Window::SetChildContent(HWND content) {
   child_content_ = content;
   SetParent(content, window_handle_);
