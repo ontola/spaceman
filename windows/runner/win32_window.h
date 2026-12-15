@@ -45,6 +45,11 @@ class Win32Window {
   // Inserts |content| into the window tree.
   void SetChildContent(HWND content);
 
+  // Sizes the child content to the client area again. With |force| the child
+  // briefly gets another size, so it receives a size change even when its
+  // stored size already matches and rebuilds its rendering surface.
+  void RefreshChildContent(bool force);
+
   // Returns the backing Window handle to enable clients to set icon and other
   // window properties. Returns nullptr if the window has been destroyed.
   HWND GetHandle();

@@ -24,9 +24,17 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  // Resizes the Flutter view to the window and asks for a new frame, after
+  // the window was shown again or the display changed while it was hidden.
+  void RefreshView();
+
+  // Schedules RefreshView for messages that can leave the view stale.
+  void ObserveVisibility(HWND hwnd, UINT message, WPARAM wparam);
+
   // The project to run.
   flutter::DartProject project_;
   const bool background_;
+  bool minimized_ = false;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
