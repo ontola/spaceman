@@ -19,11 +19,13 @@ use super::{DiskLoad, GpuLoad};
 pub(super) struct Devices {
     query: Option<Query>,
     pub(super) process_gpu: HashMap<u32, f64>,
+    pub(super) process_gpu_memory: HashMap<u32, u64>,
 }
 
 impl Devices {
     pub(super) fn sample(&mut self) -> (Vec<GpuLoad>, Vec<DiskLoad>) {
         self.process_gpu.clear();
+        self.process_gpu_memory.clear();
         if self.query.is_none() {
             self.query = Query::open();
         }
@@ -39,8 +41,19 @@ impl Devices {
             return Default::default();
         }
 
-        let (gpus, process_gpu) = gpu_loads(values(query.gpu), &query.adapter_names);
+        let (mut gpus, process_gpu) = gpu_loads(values(query.gpu), &query.adapter_names);
         self.process_gpu = process_gpu;
+        let memory = |counters: [PDH_HCOUNTER; 2]| counters.into_iter().flat_map(values);
+        let (adapters, processes) = gpu_memory(
+            memory(query.adapter_memory),
+            memory(query.process_memory),
+            &query.adapter_names,
+        );
+        self.process_gpu_memory = processes;
+        for gpu in &mut gpus {
+            gpu.load.memory_bytes = adapters.get(&gpu.key).map(|&bytes| bytes as f64);
+        }
+        let gpus = gpus.into_iter().map(|gpu| gpu.load).collect();
         let mut disks = BTreeMap::new();
         for (counter, metric) in [(query.idle, 0), (query.read, 1), (query.write, 2)] {
             for (name, value) in values(counter) {
@@ -65,6 +78,9 @@ impl Devices {
 struct Query {
     handle: PDH_HQUERY,
     gpu: PDH_HCOUNTER,
+    /// Dedicated and shared usage, like Task Manager's "GPU memory".
+    adapter_memory: [PDH_HCOUNTER; 2],
+    process_memory: [PDH_HCOUNTER; 2],
     idle: PDH_HCOUNTER,
     read: PDH_HCOUNTER,
     write: PDH_HCOUNTER,
@@ -93,6 +109,14 @@ impl Query {
         Some(Self {
             handle,
             gpu: add(w!(r"\GPU Engine(*)\Utilization Percentage")),
+            adapter_memory: [
+                add(w!(r"\GPU Adapter Memory(*)\Dedicated Usage")),
+                add(w!(r"\GPU Adapter Memory(*)\Shared Usage")),
+            ],
+            process_memory: [
+                add(w!(r"\GPU Process Memory(*)\Dedicated Usage")),
+                add(w!(r"\GPU Process Memory(*)\Shared Usage")),
+            ],
             idle: add(w!(r"\PhysicalDisk(*)\% Idle Time")),
             read: add(w!(r"\PhysicalDisk(*)\Disk Read Bytes/sec")),
             write: add(w!(r"\PhysicalDisk(*)\Disk Write Bytes/sec")),
@@ -184,7 +208,7 @@ fn adapter_names() -> BTreeMap<u64, Option<String>> {
 fn gpu_loads(
     counters: Vec<(String, Option<f64>)>,
     names: &BTreeMap<u64, Option<String>>,
-) -> (Vec<GpuLoad>, HashMap<u32, f64>) {
+) -> (Vec<KeyedGpu>, HashMap<u32, f64>) {
     let mut processes = HashMap::<u32, f64>::new();
     let mut adapters = BTreeMap::<_, BTreeMap<u32, f64>>::new();
     for (name, value) in counters {
@@ -210,9 +234,13 @@ fn gpu_loads(
             if physical != 0 {
                 name.push_str(&format!(" · device {physical}"));
             }
-            GpuLoad {
-                name,
-                busy_percent: engines.into_values().reduce(f64::max).map(|p| p.min(100.0)),
+            KeyedGpu {
+                key: (luid, physical),
+                load: GpuLoad {
+                    name,
+                    busy_percent: engines.into_values().reduce(f64::max).map(|p| p.min(100.0)),
+                    memory_bytes: None,
+                },
             }
         })
         .collect();
@@ -224,14 +252,61 @@ fn engine_id(instance: &str) -> Option<(u32, u64, u32, u32)> {
     let (luid, rest) = adapter.split_once("_phys_")?;
     let (physical, rest) = rest.split_once("_eng_")?;
     let (engine, _) = rest.split_once("_engtype_")?;
-    let (high, low) = luid.split_once('_')?;
-    let hex = |s: &str| u32::from_str_radix(s.strip_prefix("0x")?, 16).ok();
     Some((
         pid.strip_prefix("pid_")?.parse().ok()?,
-        ((hex(high)? as u64) << 32) | hex(low)? as u64,
+        parse_luid(luid)?,
         physical.parse().ok()?,
         engine.parse().ok()?,
     ))
+}
+
+fn parse_luid(luid: &str) -> Option<u64> {
+    let (high, low) = luid.split_once('_')?;
+    let hex = |s: &str| u32::from_str_radix(s.strip_prefix("0x")?, 16).ok();
+    Some(((hex(high)? as u64) << 32) | hex(low)? as u64)
+}
+
+/// Parses "luid_0x…_0x…_phys_N", optionally preceded by "pid_P_".
+fn memory_id(instance: &str) -> Option<(Option<u32>, u64, u32)> {
+    let (pid, adapter) = match instance.split_once("_luid_") {
+        Some((pid, adapter)) => (Some(pid.strip_prefix("pid_")?.parse().ok()?), adapter),
+        None => (None, instance.strip_prefix("luid_")?),
+    };
+    let (luid, physical) = adapter.split_once("_phys_")?;
+    Some((pid, parse_luid(luid)?, physical.parse().ok()?))
+}
+
+/// A GPU load before its memory reading is attached, keyed like PDH instances.
+struct KeyedGpu {
+    key: (u64, u32),
+    load: GpuLoad,
+}
+
+// Memory counters are levels in bytes. A process can hold memory on several
+// adapters, and dedicated and shared usage are separate instances to add up.
+fn gpu_memory(
+    adapters: impl Iterator<Item = (String, Option<f64>)>,
+    processes: impl Iterator<Item = (String, Option<f64>)>,
+    names: &BTreeMap<u64, Option<String>>,
+) -> (BTreeMap<(u64, u32), u64>, HashMap<u32, u64>) {
+    let hardware = |luid| !matches!(names.get(&luid), Some(None));
+    let mut by_adapter = BTreeMap::new();
+    for (name, value) in adapters {
+        if let (Some((None, luid, physical)), Some(value)) = (memory_id(&name), value) {
+            if hardware(luid) {
+                *by_adapter.entry((luid, physical)).or_default() += value as u64;
+            }
+        }
+    }
+    let mut by_process = HashMap::new();
+    for (name, value) in processes {
+        if let (Some((Some(pid), luid, _)), Some(value)) = (memory_id(&name), value) {
+            if hardware(luid) && pid != 0 {
+                *by_process.entry(pid).or_default() += value as u64;
+            }
+        }
+    }
+    (by_adapter, by_process)
 }
 
 #[cfg(test)]
@@ -257,8 +332,36 @@ mod tests {
         assert_eq!(processes.get(&1), Some(&55.0));
         assert_eq!(processes.get(&2), Some(&30.0));
         assert_eq!(gpus.len(), 2);
-        assert_eq!(gpus[0].name, "GPU 0 · Test");
-        assert_eq!(gpus[0].busy_percent, Some(85.0));
-        assert_eq!(gpus[1].busy_percent, None);
+        assert_eq!(gpus[0].key, (10, 0));
+        assert_eq!(gpus[0].load.name, "GPU 0 · Test");
+        assert_eq!(gpus[0].load.busy_percent, Some(85.0));
+        assert_eq!(gpus[1].load.busy_percent, None);
+    }
+
+    #[test]
+    fn adds_dedicated_and_shared_memory_per_adapter_and_process() {
+        let adapter = |luid: u32| format!("luid_0x00000000_0x{luid:08x}_phys_0");
+        let process = |pid, luid: u32| format!("pid_{pid}_{}", adapter(luid));
+        let (adapters, processes) = gpu_memory(
+            vec![
+                (adapter(10), Some(1000.0)),
+                (adapter(10), Some(24.0)),
+                (adapter(12), Some(500.0)),
+                (adapter(11), None),
+            ]
+            .into_iter(),
+            vec![
+                (process(1, 10), Some(300.0)),
+                (process(1, 10), Some(12.0)),
+                (process(1, 11), Some(8.0)),
+                (process(2, 12), Some(400.0)),
+                (process(0, 10), Some(99.0)),
+                ("pid_x_luid_0x0_0x0_phys_0".into(), Some(5.0)),
+            ]
+            .into_iter(),
+            &BTreeMap::from([(10, Some("GPU 0 · Test".into())), (12, None)]),
+        );
+        assert_eq!(adapters, BTreeMap::from([((10, 0), 1024)]));
+        assert_eq!(processes, HashMap::from([(1, 320)]));
     }
 }

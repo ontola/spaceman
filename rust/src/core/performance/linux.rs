@@ -3,6 +3,9 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
+#[cfg(target_os = "linux")]
+use nvml_wrapper::enums::device::UsedGpuMemory;
+
 use super::{DiskLoad, GpuLoad};
 
 #[derive(Default)]
@@ -14,6 +17,8 @@ pub(super) struct Devices {
     last_gpu_sample_us: Option<u64>,
     #[cfg(target_os = "linux")]
     pub(super) process_gpu: HashMap<u32, f64>,
+    #[cfg(target_os = "linux")]
+    pub(super) process_gpu_memory: HashMap<u32, u64>,
 }
 
 struct DiskCounters {
@@ -60,6 +65,7 @@ impl Devices {
         #[cfg(target_os = "linux")]
         let previous_timestamp = {
             self.process_gpu.clear();
+            self.process_gpu_memory.clear();
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .ok()
@@ -95,6 +101,22 @@ impl Devices {
                         }
                     }
                 }
+                // A process using both graphics and compute appears in both
+                // lists with the same allocation, so take the larger reading.
+                let mut memory = HashMap::<u32, u64>::new();
+                let running = [
+                    device.running_graphics_processes(),
+                    device.running_compute_processes(),
+                ];
+                for process in running.into_iter().flatten().flatten() {
+                    if let UsedGpuMemory::Used(bytes) = process.used_gpu_memory {
+                        let used = memory.entry(process.pid).or_default();
+                        *used = (*used).max(bytes);
+                    }
+                }
+                for (pid, bytes) in memory {
+                    *self.process_gpu_memory.entry(pid).or_default() += bytes;
+                }
                 let pci = device.pci_info().ok().map(|pci| pci_key(&pci.bus_id));
                 let key = pci.unwrap_or_else(|| format!("NVIDIA {index}"));
                 let model = device.name().unwrap_or_else(|_| "NVIDIA GPU".into());
@@ -104,8 +126,20 @@ impl Devices {
                     .map(|r| f64::from(r.gpu))
                     .filter(|v| *v <= 100.0);
                 let busy_percent = load.or_else(|| gpus.get(&key)?.busy_percent);
+                let memory_bytes = device
+                    .memory_info()
+                    .ok()
+                    .map(|m| m.used as f64)
+                    .or_else(|| gpus.get(&key)?.memory_bytes);
                 let name = format!("{model} ({key})");
-                gpus.insert(key, GpuLoad { name, busy_percent });
+                gpus.insert(
+                    key,
+                    GpuLoad {
+                        name,
+                        busy_percent,
+                        memory_bytes,
+                    },
+                );
             }
         }
         let mut gpus: Vec<_> = gpus.into_values().collect();
@@ -179,11 +213,17 @@ fn drm_gpus(root: &Path) -> BTreeMap<String, GpuLoad> {
             .ok()
             .and_then(|s| s.trim().parse::<f64>().ok())
             .filter(|v| (0.0..=100.0).contains(v));
+        // amdgpu reports VRAM in use. Other drivers expose no such file.
+        let memory_bytes = fs::read_to_string(device.join("mem_info_vram_used"))
+            .ok()
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .map(|bytes| bytes as f64);
         gpus.insert(
             key,
             GpuLoad {
                 name: format!("{model} ({card})"),
                 busy_percent,
+                memory_bytes,
             },
         );
     }
@@ -250,10 +290,14 @@ mod tests {
             fs::create_dir_all(&device).unwrap();
             fs::write(device.join("gpu_busy_percent"), percent).unwrap();
         }
+        let card0 = root.path().join("card0").join("device");
+        fs::write(card0.join("mem_info_vram_used"), "1048576\n").unwrap();
         let gpus = drm_gpus(root.path());
         assert_eq!(gpus.len(), 2);
         assert_eq!(gpus["card0"].busy_percent, Some(33.0));
         assert_eq!(gpus["card1"].busy_percent, None);
+        assert_eq!(gpus["card0"].memory_bytes, Some(1048576.0));
+        assert_eq!(gpus["card1"].memory_bytes, None);
         assert_eq!(pci_key("00000000:0A:00.0"), "0000:0a:00.0");
     }
 }

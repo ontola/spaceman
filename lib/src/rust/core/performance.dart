@@ -64,10 +64,15 @@ class GpuLoad {
   final String name;
   final double? busyPercent;
 
-  const GpuLoad({required this.name, this.busyPercent});
+  /// Video memory in use on this GPU. On unified-memory systems this is the
+  /// share of system memory that the GPU driver has allocated.
+  final double? memoryBytes;
+
+  const GpuLoad({required this.name, this.busyPercent, this.memoryBytes});
 
   @override
-  int get hashCode => name.hashCode ^ busyPercent.hashCode;
+  int get hashCode =>
+      name.hashCode ^ busyPercent.hashCode ^ memoryBytes.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -75,7 +80,8 @@ class GpuLoad {
       other is GpuLoad &&
           runtimeType == other.runtimeType &&
           name == other.name &&
-          busyPercent == other.busyPercent;
+          busyPercent == other.busyPercent &&
+          memoryBytes == other.memoryBytes;
 }
 
 /// Each missing value denotes a counter still warming up or unavailable.
@@ -163,6 +169,9 @@ class ProcessResourceLoad {
   final double? writeBytesPerSecond;
   final double? gpuPercent;
 
+  /// Dedicated video memory committed by this process, summed over GPUs.
+  final double? gpuMemoryBytes;
+
   /// Total attributed traffic, including on systems that only expose a combined counter.
   final double? networkBytesPerSecond;
   final double? receiveBytesPerSecond;
@@ -181,6 +190,7 @@ class ProcessResourceLoad {
     this.readBytesPerSecond,
     this.writeBytesPerSecond,
     this.gpuPercent,
+    this.gpuMemoryBytes,
     this.networkBytesPerSecond,
     this.receiveBytesPerSecond,
     this.sendBytesPerSecond,
@@ -200,6 +210,7 @@ class ProcessResourceLoad {
       readBytesPerSecond.hashCode ^
       writeBytesPerSecond.hashCode ^
       gpuPercent.hashCode ^
+      gpuMemoryBytes.hashCode ^
       networkBytesPerSecond.hashCode ^
       receiveBytesPerSecond.hashCode ^
       sendBytesPerSecond.hashCode;
@@ -221,6 +232,7 @@ class ProcessResourceLoad {
           readBytesPerSecond == other.readBytesPerSecond &&
           writeBytesPerSecond == other.writeBytesPerSecond &&
           gpuPercent == other.gpuPercent &&
+          gpuMemoryBytes == other.gpuMemoryBytes &&
           networkBytesPerSecond == other.networkBytesPerSecond &&
           receiveBytesPerSecond == other.receiveBytesPerSecond &&
           sendBytesPerSecond == other.sendBytesPerSecond;

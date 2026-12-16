@@ -1072,9 +1072,11 @@ impl SseDecode for crate::core::performance::GpuLoad {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_busyPercent = <Option<f64>>::sse_decode(deserializer);
+        let mut var_memoryBytes = <Option<f64>>::sse_decode(deserializer);
         return crate::core::performance::GpuLoad {
             name: var_name,
             busy_percent: var_busyPercent,
+            memory_bytes: var_memoryBytes,
         };
     }
 }
@@ -1401,6 +1403,7 @@ impl SseDecode for crate::core::performance::ProcessResourceLoad {
         let mut var_readBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
         let mut var_writeBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
         let mut var_gpuPercent = <Option<f64>>::sse_decode(deserializer);
+        let mut var_gpuMemoryBytes = <Option<f64>>::sse_decode(deserializer);
         let mut var_networkBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
         let mut var_receiveBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
         let mut var_sendBytesPerSecond = <Option<f64>>::sse_decode(deserializer);
@@ -1417,6 +1420,7 @@ impl SseDecode for crate::core::performance::ProcessResourceLoad {
             read_bytes_per_second: var_readBytesPerSecond,
             write_bytes_per_second: var_writeBytesPerSecond,
             gpu_percent: var_gpuPercent,
+            gpu_memory_bytes: var_gpuMemoryBytes,
             network_bytes_per_second: var_networkBytesPerSecond,
             receive_bytes_per_second: var_receiveBytesPerSecond,
             send_bytes_per_second: var_sendBytesPerSecond,
@@ -1786,6 +1790,7 @@ impl flutter_rust_bridge::IntoDart for crate::core::performance::GpuLoad {
         [
             self.name.into_into_dart().into_dart(),
             self.busy_percent.into_into_dart().into_dart(),
+            self.memory_bytes.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -1875,6 +1880,7 @@ impl flutter_rust_bridge::IntoDart for crate::core::performance::ProcessResource
             self.read_bytes_per_second.into_into_dart().into_dart(),
             self.write_bytes_per_second.into_into_dart().into_dart(),
             self.gpu_percent.into_into_dart().into_dart(),
+            self.gpu_memory_bytes.into_into_dart().into_dart(),
             self.network_bytes_per_second.into_into_dart().into_dart(),
             self.receive_bytes_per_second.into_into_dart().into_dart(),
             self.send_bytes_per_second.into_into_dart().into_dart(),
@@ -2162,6 +2168,7 @@ impl SseEncode for crate::core::performance::GpuLoad {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.name, serializer);
         <Option<f64>>::sse_encode(self.busy_percent, serializer);
+        <Option<f64>>::sse_encode(self.memory_bytes, serializer);
     }
 }
 
@@ -2419,6 +2426,7 @@ impl SseEncode for crate::core::performance::ProcessResourceLoad {
         <Option<f64>>::sse_encode(self.read_bytes_per_second, serializer);
         <Option<f64>>::sse_encode(self.write_bytes_per_second, serializer);
         <Option<f64>>::sse_encode(self.gpu_percent, serializer);
+        <Option<f64>>::sse_encode(self.gpu_memory_bytes, serializer);
         <Option<f64>>::sse_encode(self.network_bytes_per_second, serializer);
         <Option<f64>>::sse_encode(self.receive_bytes_per_second, serializer);
         <Option<f64>>::sse_encode(self.send_bytes_per_second, serializer);

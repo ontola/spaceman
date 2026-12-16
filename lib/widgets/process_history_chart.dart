@@ -529,6 +529,10 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       (HistoryMetric.cpu, _) when _system =>
         'Overall CPU and busiest core utilization',
       (HistoryMetric.gpu, _) when _system => 'Utilization per GPU',
+      (HistoryMetric.gpuMemory, _) when _system =>
+        'Video memory in use per GPU',
+      (HistoryMetric.gpuMemory, _) when Platform.isWindows =>
+        'Dedicated and shared GPU memory',
       (HistoryMetric.diskRead || HistoryMetric.diskWrite, _) when _system =>
         'Transfer rate per disk',
       (HistoryMetric.network || HistoryMetric.received || HistoryMetric.sent, _)

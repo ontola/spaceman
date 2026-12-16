@@ -110,20 +110,29 @@ impl Devices {
                 .map(|s| s.to_string())
                 .or_else(|| service.name())
                 .unwrap_or_else(|| "GPU".into());
-            let busy_percent = service
-                .dictionary("PerformanceStatistics")
-                .and_then(|stats| {
-                    ["Device Utilization %", "GPU Activity(%)"]
-                        .iter()
-                        .find_map(|key| {
-                            number(&stats, key)?
-                                .to_f64()
-                                .filter(|v| (0.0..=100.0).contains(v))
-                        })
-                });
+            let stats = service.dictionary("PerformanceStatistics");
+            // Discrete GPUs report VRAM. Apple silicon shares system memory
+            // and reports what the GPU driver has in use.
+            let memory_bytes = stats.as_ref().and_then(|stats| {
+                ["vramUsedBytes", "In use system memory"]
+                    .iter()
+                    .find_map(|key| number(stats, key)?.to_i64())
+                    .filter(|bytes| *bytes >= 0)
+                    .map(|bytes| bytes as f64)
+            });
+            let busy_percent = stats.as_ref().and_then(|stats| {
+                ["Device Utilization %", "GPU Activity(%)"]
+                    .iter()
+                    .find_map(|key| {
+                        number(stats, key)?
+                            .to_f64()
+                            .filter(|v| (0.0..=100.0).contains(v))
+                    })
+            });
             gpus.push(GpuLoad {
                 name: format!("{model} ({id:x})"),
                 busy_percent,
+                memory_bytes,
             });
         }
         gpus.sort_by(|a, b| a.name.cmp(&b.name));
