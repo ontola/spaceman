@@ -65,7 +65,9 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   CPU during the recorded interval. These percentages refer to one logical
   CPU. When Windows denies access, SpaceMan labels the process list as
   **All CPUs**. Older readings cannot recover missing per-core process data.
-  Disk active time is shown per physical disk. The three network graphs show
+  Disk active time is shown per physical disk. macOS has no such counter, so
+  there it is an estimate that reads too high for many parallel requests.
+  macOS reports GPU memory for the whole GPU only, not per process. The three network graphs show
   combined, received and sent traffic.
   Hover over a graph to compare all resources at the same time. Press
   **Space** to hold that reading across graphs while you scroll. Press

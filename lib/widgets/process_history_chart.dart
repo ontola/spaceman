@@ -122,9 +122,7 @@ class ProcessHistoryChart extends StatefulWidget {
     this.historical = false,
     this.cursorController,
     this.palette,
-  }) : assert(
-         metric != HistoryMetric.diskActive || scope == HistoryScope.system,
-       );
+  }) : assert(!metric.systemOnly || scope == HistoryScope.system);
 
   final HistoryMetric metric;
   final HistoryScope scope;
@@ -529,6 +527,10 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       (HistoryMetric.cpu, _) when _system =>
         'Overall CPU and busiest core utilization',
       (HistoryMetric.gpu, _) when _system => 'Utilization per GPU',
+      (HistoryMetric.diskActive, _) when Platform.isMacOS =>
+        'Estimated from the time per request · parallel requests read too high',
+      (HistoryMetric.gpuMemory, _) when Platform.isMacOS =>
+        'Memory in use per GPU · macOS does not report it per process',
       (HistoryMetric.gpuMemory, _) when _system =>
         'Video memory in use per GPU',
       (HistoryMetric.gpuMemory, _) when Platform.isWindows =>
