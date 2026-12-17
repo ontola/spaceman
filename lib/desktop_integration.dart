@@ -1,16 +1,21 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// Windows shell integration is optional. Other platforms and test runners
-/// without the host channel always launch with a visible window.
+/// Shell integration (the Windows tray, the macOS menu bar) is optional.
+/// Other platforms and test runners without the host channel always launch
+/// with a visible window.
 class DesktopIntegration {
   static const _channel = MethodChannel('spaceman/desktop');
+
+  static bool get _hasTray =>
+      defaultTargetPlatform == TargetPlatform.windows ||
+      defaultTargetPlatform == TargetPlatform.macOS;
 
   Future<bool> initialize({
     required bool tray,
     required VoidCallback onOpenPerformance,
   }) async {
-    if (defaultTargetPlatform != TargetPlatform.windows) return false;
+    if (!_hasTray) return false;
     _channel.setMethodCallHandler((call) async {
       if (call.method != 'openPerformance') throw MissingPluginException();
       onOpenPerformance();
@@ -35,12 +40,13 @@ class DesktopIntegration {
     }
   }
 
-  /// Only a user action should change the startup registration.
+  /// Only a user action should change the startup registration. macOS has
+  /// no startup option and ignores [startWithWindows].
   Future<void> configure({
     required bool tray,
     required bool startWithWindows,
   }) async {
-    if (defaultTargetPlatform != TargetPlatform.windows) return;
+    if (!_hasTray) return;
     await _channel.invokeMethod<void>('configure', {
       'tray': tray,
       'startWithWindows': startWithWindows,

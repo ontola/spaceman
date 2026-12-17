@@ -108,6 +108,10 @@ The gear opens settings. SpaceMan remembers the last tab and graph layout.
 You can disable this and shorten local history from 24 hours to 6 hours,
 1 hour or 15 minutes.
 
+On macOS, **Show in menu bar** adds a SpaceMan icon to the menu bar. Closing
+the window then keeps monitoring without a Dock icon. Use the menu bar icon
+to open SpaceMan or Performance again, or to **Quit**.
+
 On Windows, **Keep running in the system tray** keeps monitoring when you
 minimize or close the window. Click the tray icon for Performance or
 right-click for **Exit**. Enable **Start with Windows** as well to start

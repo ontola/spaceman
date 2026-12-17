@@ -68,7 +68,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       }
       await prefs.save();
     } on Exception {
-      _error = 'Windows could not apply the change. Please try again.';
+      _error = Platform.isMacOS
+          ? 'macOS could not apply the change. Please try again.'
+          : 'Windows could not apply the change. Please try again.';
     } finally {
       if (mounted) setState(() => _savingDesktop = false);
     }
@@ -169,6 +171,18 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       setState(() => prefs.rememberView = value);
                       unawaited(prefs.save());
                     }, 'Reopen the last tab and restore graph settings.'),
+                    if (Platform.isMacOS) ...[
+                      toggle(
+                        'Show in menu bar',
+                        prefs.tray,
+                        _savingDesktop
+                            ? null
+                            : (value) => _desktop(tray: value),
+                        'Close the window to keep recording. Choose Quit in the menu bar icon to quit.',
+                      ),
+                      if (_error case final message?)
+                        Text(message, style: TextStyle(color: colors.error)),
+                    ],
                     if (Platform.isWindows) ...[
                       toggle(
                         'Start with Windows',

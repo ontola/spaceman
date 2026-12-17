@@ -77,4 +77,31 @@ void main() {
     );
     expect(background, isFalse);
   }, variant: windows);
+
+  testWidgets(
+    'the macOS menu bar icon uses the same channel',
+    (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return call.method == 'initialize' ? false : null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final desktop = DesktopIntegration();
+      final background = await desktop.initialize(
+        tray: true,
+        onOpenPerformance: () {},
+      );
+      expect(background, isFalse);
+      expect(calls.single.arguments, isTrue);
+      await desktop.configure(tray: false, startWithWindows: false);
+      expect(calls.last.method, 'configure');
+      expect(calls.last.arguments, {'tray': false, 'startWithWindows': false});
+      // The global shortcut stays Windows only.
+      expect(await desktop.setMonitorShortcut(true), isFalse);
+      expect(calls, hasLength(2));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
 }
