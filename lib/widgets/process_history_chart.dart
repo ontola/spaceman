@@ -122,7 +122,9 @@ class ProcessHistoryChart extends StatefulWidget {
     this.historical = false,
     this.cursorController,
     this.palette,
-  }) : assert(!metric.systemOnly || scope == HistoryScope.system);
+  }) : assert(
+         metric != HistoryMetric.diskActive || scope == HistoryScope.system,
+       );
 
   final HistoryMetric metric;
   final HistoryScope scope;
