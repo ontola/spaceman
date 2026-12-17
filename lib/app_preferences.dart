@@ -15,7 +15,7 @@ class AppPreferences {
   bool tray = false;
   bool startWithWindows = false;
   bool globalMonitorShortcut = false;
-  bool autoUpdates = false;
+  bool autoUpdates = true;
   bool rememberView = true;
   int retentionMinutes = 1440;
   int tab = 0;
@@ -37,7 +37,7 @@ class AppPreferences {
       tray = json['tray'] == true;
       startWithWindows = json['startWithWindows'] == true;
       globalMonitorShortcut = json['globalMonitorShortcut'] == true;
-      autoUpdates = json['autoUpdates'] == true;
+      autoUpdates = json['autoUpdates'] != false;
       lastCheck = DateTime.tryParse(json['lastCheck'].toString());
       rememberView = json['rememberView'] != false;
       final retention = json['retentionMinutes'];

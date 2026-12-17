@@ -17,6 +17,7 @@ import 'widgets/help.dart';
 import 'widgets/logo.dart';
 import 'widgets/scan_header.dart';
 import 'widgets/selection_bar.dart';
+import 'widgets/update_banner.dart';
 import 'widgets/settings.dart';
 
 Future<void> main(List<String> arguments) async {
@@ -136,6 +137,7 @@ class _HomePageState extends State<HomePage> {
                 final wide = constraints.maxWidth >= 720;
                 final body = Column(
                   children: [
+                    UpdateBanner(model: model),
                     if (model.tab != AppModel.performanceTab) ...[
                       ScanHeader(model: model, showSettings: !wide),
                       const Divider(height: 1),
