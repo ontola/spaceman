@@ -144,7 +144,19 @@ on Windows. Other desktop builds can open the release page for a manual update.
   memory stays small even for millions of files. The tree stays in Rust; the
   UI only asks for the rows it shows.
 
-## Alternative to
+## Feedback and privacy
+
+- **Feedback**: in SpaceMan, open Settings and choose **Send feedback**. The
+  form shows what is sent along: app version, system and the open screen.
+  Public bug reports and ideas are welcome as
+  [GitHub issues](https://github.com/ontola/spaceman/issues). Report
+  security problems through **Send feedback**, not in a public issue.
+- **Crash reports** are off by default. Turn on **Send crash reports** in
+  Settings to send errors to Ontola's Sentry. File and folder names are
+  removed before anything is sent.
+- Scans, file names and process history never leave your device. See the
+  [privacy section](https://ontola.github.io/spaceman/#privacy) of the website.
+
 
 - [dua](https://github.com/Byron/dua-cli) / [dust](https://github.com/bootandy/dust):
   fast Rust disk usage tools for the terminal. SpaceMan has the same kind of
@@ -196,6 +208,11 @@ rust_builder/       cargokit glue that builds the Rust crate per platform
 
 Requirements: Flutter (stable), Rust (stable). On macOS also Xcode; on
 Windows Visual Studio with the "Desktop development with C++" workload.
+
+A debug build installs as `io.ontola.spaceman.debug` and shows as
+"SpaceMan (debug)" on Android and iOS, so it sits next to a released copy.
+Debug builds report to Sentry's `development` environment, and only feedback
+or crash reports you send yourself.
 
 ```sh
 flutter run -d macos           # builds the Rust crate automatically
@@ -290,6 +307,11 @@ git tag v0.1.0 && git push origin v0.1.0
 
 CI builds macOS, Windows, Linux and Android and publishes them as release `v0.1.0`,
 which the download buttons above then point at.
+
+After a release, install it from the website's download button on at least
+one platform, check that it starts and reports the new version under
+Settings, and note any problem in the release notes. How the project is run
+(hosting, feedback, error reports) is in [docs/operations.md](docs/operations.md).
 
 ## Ideas
 

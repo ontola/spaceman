@@ -383,6 +383,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				APP_DISPLAY_NAME = SpaceMan;
 				PRODUCT_BUNDLE_IDENTIFIER = io.ontola.spaceman;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
@@ -564,7 +565,8 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = io.ontola.spaceman;
+				APP_DISPLAY_NAME = "SpaceMan (debug)";
+				PRODUCT_BUNDLE_IDENTIFIER = io.ontola.spaceman.debug;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -586,6 +588,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				APP_DISPLAY_NAME = SpaceMan;
 				PRODUCT_BUNDLE_IDENTIFIER = io.ontola.spaceman;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";

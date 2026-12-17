@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_model.dart';
 import '../app_preferences.dart';
+import '../diagnostics.dart';
 import '../platform.dart';
+import 'feedback.dart';
 import 'help.dart';
 
 class SettingsButton extends StatelessWidget {
@@ -75,6 +77,12 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       if (mounted) setState(() => _savingDesktop = false);
     }
   }
+
+  static Future<void> _notSent({
+    required String message,
+    String? contact,
+    required Map<String, String> context,
+  }) => Future.error(const FeedbackNotSent());
 
   Future<void> _retention(int? value) async {
     if (value == null || value == prefs.retentionMinutes) return;
@@ -242,6 +250,32 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       'Stored on this device. After 15 minutes, older readings are averaged to save space.',
                     ),
                     const SizedBox(height: 12),
+                    const Divider(),
+                    heading('Feedback'),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: FilledButton.tonalIcon(
+                        onPressed: () => showFeedback(
+                          context,
+                          send: model.diagnostics?.sendFeedback ?? _notSent,
+                          details: feedbackContext(
+                            version: updates.version,
+                            screen: model.screenName,
+                          ),
+                        ),
+                        icon: const Icon(Icons.feedback_outlined, size: 18),
+                        label: const Text('Send feedback'),
+                      ),
+                    ),
+                    toggle(
+                      'Send crash reports',
+                      prefs.crashReports,
+                      (value) {
+                        setState(() => prefs.crashReports = value);
+                        unawaited(prefs.save());
+                      },
+                      'Send errors to Ontola to fix them. File and folder names are removed first.',
+                    ),
                     const Divider(),
                     heading('Updates'),
                     ListenableBuilder(

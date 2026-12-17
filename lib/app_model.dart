@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'app_preferences.dart';
 import 'app_updates.dart';
 import 'desktop_integration.dart';
+import 'diagnostics.dart';
 import 'drives.dart';
 import 'paths.dart';
 import 'performance_recorder.dart';
@@ -57,6 +58,9 @@ class AppModel extends ChangeNotifier {
   final preferences = AppPreferences();
   final DesktopIntegration desktop;
   final AppUpdates updates;
+
+  /// Set by the app entry point; tests and previews send nothing.
+  Diagnostics? diagnostics;
   Timer? _updateTimer;
   AppLifecycleListener? _exitListener;
   bool _prepared = false;
@@ -133,6 +137,15 @@ class AppModel extends ChangeNotifier {
 
   static const performanceTab = 3;
   static const appsTab = 4;
+
+  /// The open tab, by its label, for feedback.
+  String get screenName => switch (tab) {
+    0 => 'Explore',
+    1 => 'Clean up',
+    2 => 'Do not touch',
+    performanceTab => 'Performance',
+    _ => 'Apps',
+  };
 
   /// Android: whether SpaceMan may read app sizes (usage access), unknown
   /// until checked.

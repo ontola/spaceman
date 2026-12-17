@@ -16,6 +16,7 @@ class AppPreferences {
   bool startWithWindows = false;
   bool globalMonitorShortcut = false;
   bool autoUpdates = false;
+  bool crashReports = false;
   bool rememberView = true;
   int retentionMinutes = 1440;
   int tab = 0;
@@ -38,6 +39,7 @@ class AppPreferences {
       startWithWindows = json['startWithWindows'] == true;
       globalMonitorShortcut = json['globalMonitorShortcut'] == true;
       autoUpdates = json['autoUpdates'] == true;
+      crashReports = json['crashReports'] == true;
       lastCheck = DateTime.tryParse(json['lastCheck'].toString());
       rememberView = json['rememberView'] != false;
       final retention = json['retentionMinutes'];
@@ -81,6 +83,7 @@ class AppPreferences {
       'startWithWindows': startWithWindows,
       'globalMonitorShortcut': globalMonitorShortcut,
       'autoUpdates': autoUpdates,
+      'crashReports': crashReports,
       'lastCheck': lastCheck?.toUtc().toIso8601String(),
       'retentionMinutes': retentionMinutes,
       'rememberView': rememberView,

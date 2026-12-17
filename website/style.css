@@ -187,6 +187,8 @@ summary::-webkit-details-marker { display: none }
 summary::after { content: "+"; color: var(--blue); font-size: 25px; line-height: 1; font-weight: 400 }
 [open] summary::after { content: "−" }
 details p { padding-bottom: 18px }
+details ul { padding: 0 0 14px 20px }
+details li { padding-bottom: 6px }
 .table-scroll { overflow-x: auto; margin-bottom: 20px }
 table { border-collapse: collapse; font-size: 14px }
 th, td { padding: 10px; border: 1px solid var(--rule); text-align: left }
