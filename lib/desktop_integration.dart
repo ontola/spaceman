@@ -52,4 +52,27 @@ class DesktopIntegration {
       'startWithWindows': startWithWindows,
     });
   }
+
+  /// Shows [percent] and a graph of [history] (oldest first, 0 to 100)
+  /// next to the macOS menu bar icon, or only the icon when [percent] is
+  /// null.
+  Future<void> setMenuBarStatus({
+    String? title,
+    double? percent,
+    List<double> history = const [],
+  }) async {
+    if (defaultTargetPlatform != TargetPlatform.macOS) return;
+    try {
+      await _channel.invokeMethod<void>(
+        'setStatus',
+        percent == null
+            ? null
+            : {'title': title, 'percent': percent, 'history': history},
+      );
+    } on MissingPluginException {
+      // Older hosts and tests have no menu bar.
+    } on PlatformException {
+      // The graph is decoration; never let it break monitoring.
+    }
+  }
 }

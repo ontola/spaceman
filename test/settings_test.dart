@@ -45,6 +45,15 @@ class _Desktop implements DesktopIntegration {
     this.tray = tray;
     startup = startWithWindows;
   }
+
+  final statuses = <(String?, double?, List<double>)>[];
+
+  @override
+  Future<void> setMenuBarStatus({
+    String? title,
+    double? percent,
+    List<double> history = const [],
+  }) async => statuses.add((title, percent, history));
 }
 
 void main() {
@@ -97,6 +106,45 @@ void main() {
     expect(reset.tray, isTrue);
     expect(reset.globalMonitorShortcut, isTrue);
     expect(reset.retentionMinutes, 360);
+  });
+
+  test('the menu bar shows the chosen metric from live readings only', () {
+    final desktop = _Desktop();
+    final model = AppModel(desktop: desktop);
+    final start = DateTime(2026, 12, 17, 12);
+    model.performance.frames.addAll([
+      ProcessHistoryFrame(
+        time: start,
+        processes: const [],
+        cpuPercent: 90,
+        restored: true,
+      ),
+      for (var i = 1; i <= 40; i++)
+        ProcessHistoryFrame(
+          time: start.add(Duration(seconds: 2 * i)),
+          processes: const [],
+          cpuPercent: i.toDouble(),
+          memoryPercent: 50,
+        ),
+    ]);
+    model.updateMenuBar();
+    expect(desktop.statuses.single, (null, null, const <double>[]));
+
+    model.preferences.tray = true;
+    model.setMenuBarMetric(MenuBarMetric.cpu);
+    final (title, percent, history) = desktop.statuses.last;
+    expect(title, 'CPU');
+    expect(percent, 40);
+    expect(history, hasLength(AppModel.menuBarSamples));
+    expect(history.first, 11);
+    expect(history.last, 40);
+
+    // Nothing new to show: no message to the host.
+    model.updateMenuBar();
+    expect(desktop.statuses, hasLength(2));
+    model.setMenuBarMetric(MenuBarMetric.memory);
+    expect(desktop.statuses.last.$1, 'Memory');
+    expect(desktop.statuses.last.$2, 50);
   });
 
   test('damaged or obsolete settings do not prevent launch', () async {

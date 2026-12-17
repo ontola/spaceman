@@ -67,6 +67,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         );
         prefs.tray = tray ?? prefs.tray;
         prefs.startWithWindows = startup ?? prefs.startWithWindows;
+        model.updateMenuBar(force: true);
       }
       await prefs.save();
     } on Exception {
@@ -187,6 +188,41 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                             ? null
                             : (value) => _desktop(tray: value),
                         'Close the window to keep recording. Choose Quit in the menu bar icon to quit.',
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Menu bar shows',
+                              style: prefs.tray
+                                  ? null
+                                  : TextStyle(color: theme.disabledColor),
+                            ),
+                          ),
+                          DropdownButton<MenuBarMetric>(
+                            key: const ValueKey('menu-bar-metric'),
+                            value: prefs.menuBarMetric,
+                            onChanged: prefs.tray
+                                ? (value) {
+                                    if (value == null) return;
+                                    setState(
+                                      () => model.setMenuBarMetric(value),
+                                    );
+                                  }
+                                : null,
+                            items: [
+                              for (final m in MenuBarMetric.values)
+                                DropdownMenuItem(
+                                  value: m,
+                                  child: Text(
+                                    m == MenuBarMetric.icon
+                                        ? 'Icon only'
+                                        : '${m.label} graph',
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
                       ),
                       if (_error case final message?)
                         Text(message, style: TextStyle(color: colors.error)),

@@ -14,6 +14,7 @@ import 'desktop_integration.dart';
 import 'diagnostics.dart';
 import 'drives.dart';
 import 'paths.dart';
+import 'process_history.dart';
 import 'performance_recorder.dart';
 import 'platform.dart';
 import 'src/rust/api/spaceman.dart' as core;
@@ -251,6 +252,7 @@ class AppModel extends ChangeNotifier {
       tray: preferences.tray,
       onOpenPerformance: openMonitor,
     );
+    performance.addListener(updateMenuBar);
     if (background || openPerformance) tab = performanceTab;
     if (preferences.globalMonitorShortcut) {
       monitorShortcutActive = await desktop.setMonitorShortcut(true);
@@ -284,6 +286,53 @@ class AppModel extends ChangeNotifier {
     await updates.check(
       download: preferences.autoUpdates && updates.automaticSupported,
     );
+  }
+
+  DateTime? _menuBarFrame;
+  MenuBarMetric? _menuBarShown;
+
+  /// Sends the chosen metric to the menu bar after each new reading.
+  void updateMenuBar({bool force = false}) {
+    if (force) _menuBarShown = null;
+    final metric = preferences.tray
+        ? preferences.menuBarMetric
+        : MenuBarMetric.icon;
+    final last = performance.frames.lastOrNull;
+    if (metric == _menuBarShown && last?.time == _menuBarFrame) return;
+    _menuBarShown = metric;
+    _menuBarFrame = last?.time;
+    if (metric == MenuBarMetric.icon) {
+      unawaited(desktop.setMenuBarStatus());
+      return;
+    }
+    double? value(ProcessHistoryFrame f) => switch (metric) {
+      MenuBarMetric.cpu => f.cpuPercent,
+      MenuBarMetric.memory => f.memoryPercent,
+      MenuBarMetric.icon => null,
+    };
+    // About a minute of live readings, since the last gap.
+    final history = <double>[];
+    for (final frame in performance.frames.reversed) {
+      if (history.length == menuBarSamples || frame.restored) break;
+      history.add((value(frame) ?? 0).clamp(0, 100).toDouble());
+      if (frame.gapBefore) break;
+    }
+    final percent = last == null || last.restored ? null : value(last);
+    unawaited(
+      desktop.setMenuBarStatus(
+        title: metric.label,
+        percent: percent ?? 0,
+        history: history.reversed.toList(),
+      ),
+    );
+  }
+
+  static const menuBarSamples = 30;
+
+  void setMenuBarMetric(MenuBarMetric metric) {
+    preferences.menuBarMetric = metric;
+    unawaited(preferences.save());
+    updateMenuBar();
   }
 
   void setAutoUpdates(bool enabled) {

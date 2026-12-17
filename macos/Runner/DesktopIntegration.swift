@@ -44,6 +44,13 @@ final class DesktopIntegration: NSObject {
       }
       setStatusItem(tray)
       result(nil)
+    case "setStatus":
+      let status = call.arguments as? [String: Any]
+      showStatus(
+        title: status?["title"] as? String,
+        percent: (status?["percent"] as? NSNumber)?.doubleValue,
+        history: (status?["history"] as? [NSNumber])?.map(\.doubleValue) ?? [])
+      result(nil)
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -57,11 +64,28 @@ final class DesktopIntegration: NSObject {
       if !window.isVisible { open(performance: false) }
       return
     }
-    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    item.button?.image = Self.icon()
-    item.button?.toolTip = "SpaceMan"
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    item.button?.imagePosition = .imageLeading
     item.menu = menu()
     statusItem = item
+    showStatus(title: nil, percent: nil, history: [])
+  }
+
+  /// The logo, or a live graph with the current percentage of a metric.
+  private func showStatus(title: String?, percent: Double?, history: [Double]) {
+    guard let button = statusItem?.button else { return }
+    guard let percent else {
+      button.image = Self.icon()
+      button.title = ""
+      button.toolTip = "SpaceMan"
+      return
+    }
+    let value = "\(Int(percent.rounded()))%"
+    button.image = Self.graph(history)
+    button.attributedTitle = NSAttributedString(
+      string: value,
+      attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)])
+    button.toolTip = "SpaceMan · \(title ?? "") \(value)"
   }
 
   private func menu() -> NSMenu {
@@ -99,26 +123,63 @@ final class DesktopIntegration: NSObject {
   }
 
   /// A template image, so macOS tints it for light, dark and highlighted
-  /// menu bars: the helmet with the treemap visor of the logo.
+  /// menu bars: the logo's astronaut, a helmet with ear pieces on a collar
+  /// and the treemap in the visor.
   private static func icon() -> NSImage {
     let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+      guard let context = NSGraphicsContext.current else { return false }
       NSColor.black.set()
-      let helmet = NSBezierPath(ovalIn: NSRect(x: 1.5, y: 1.5, width: 15, height: 15))
-      helmet.lineWidth = 1.5
-      helmet.stroke()
-      // Visor tiles: one large on the left, two stacked on the right.
-      let tiles = [
-        NSRect(x: 4.5, y: 5, width: 4.5, height: 8),
-        NSRect(x: 10, y: 9.5, width: 3.5, height: 3.5),
-        NSRect(x: 10, y: 5, width: 3.5, height: 3.5),
-      ]
-      for tile in tiles {
-        NSBezierPath(roundedRect: tile, xRadius: 1, yRadius: 1).fill()
+      func rect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat) {
+        NSBezierPath(roundedRect: NSRect(x: x, y: y, width: w, height: h), xRadius: r, yRadius: r)
+          .fill()
       }
+      // Ear pieces, then the helmet, cut flat just above the collar.
+      rect(0.6, 7.6, 2.2, 4.6, 1)
+      rect(15.2, 7.6, 2.2, 4.6, 1)
+      NSGraphicsContext.saveGraphicsState()
+      NSRect(x: 0, y: 4.4, width: 18, height: 14).clip()
+      NSBezierPath(ovalIn: NSRect(x: 2, y: 3.2, width: 14, height: 14.4)).fill()
+      NSGraphicsContext.restoreGraphicsState()
+      rect(3.2, 0.4, 11.6, 3.2, 1.5)
+      // The visor is see-through, with the treemap tiles inside.
+      context.compositingOperation = .clear
+      rect(4.2, 6.4, 9.6, 7.6, 2.6)
+      context.compositingOperation = .sourceOver
+      rect(5.3, 7.5, 3.8, 5.4, 0.9)
+      rect(9.9, 10.3, 2.8, 2.6, 0.7)
+      rect(9.9, 7.5, 2.8, 2.0, 0.6)
       return true
     }
     image.isTemplate = true
     image.accessibilityDescription = "SpaceMan"
+    return image
+  }
+
+  /// A small area graph of [history], 0 to 100, oldest on the left.
+  private static func graph(_ history: [Double]) -> NSImage {
+    let size = NSSize(width: 26, height: 18)
+    let image = NSImage(size: size, flipped: false) { _ in
+      let frame = NSRect(x: 0.5, y: 2.5, width: 25, height: 13)
+      NSColor.black.withAlphaComponent(0.35).setStroke()
+      let border = NSBezierPath(roundedRect: frame, xRadius: 2.5, yRadius: 2.5)
+      border.lineWidth = 1
+      border.stroke()
+      guard history.count > 1 else { return true }
+      let inner = frame.insetBy(dx: 1.5, dy: 1.5)
+      let step = inner.width / CGFloat(history.count - 1)
+      let area = NSBezierPath()
+      area.move(to: NSPoint(x: inner.minX, y: inner.minY))
+      for (i, value) in history.enumerated() {
+        let y = inner.minY + inner.height * CGFloat(min(max(value, 0), 100) / 100)
+        area.line(to: NSPoint(x: inner.minX + step * CGFloat(i), y: y))
+      }
+      area.line(to: NSPoint(x: inner.maxX, y: inner.minY))
+      area.close()
+      NSColor.black.setFill()
+      area.fill()
+      return true
+    }
+    image.isTemplate = true
     return image
   }
 }

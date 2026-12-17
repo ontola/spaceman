@@ -109,7 +109,8 @@ You can disable this and shorten local history from 24 hours to 6 hours,
 1 hour or 15 minutes.
 
 On macOS, **Show in menu bar** adds a SpaceMan icon to the menu bar. Closing
-the window then keeps monitoring without a Dock icon. Use the menu bar icon
+the window then keeps monitoring without a Dock icon. Choose **Menu bar shows**
+CPU or Memory for a live graph with the current percentage instead of the icon. Use the menu bar icon
 to open SpaceMan or Performance again, or to **Quit**.
 
 On Windows, **Keep running in the system tray** keeps monitoring when you
