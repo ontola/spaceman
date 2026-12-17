@@ -36,6 +36,8 @@ Sentry project [`ontola/spaceman`](https://ontola.sentry.io/projects/spaceman/)
   replaced by `<path>`. Stack frames outside Dart packages keep only their
   file name. The system version goes along; breadcrumbs, host name, device
   details, language and time zone do not.
+- Sentry adds an approximate location (city) derived from the IP address. The
+  app does not send it and cannot prevent it; the privacy text mentions it.
 - Release `spaceman@<version>`, environment `production` for release builds
   and `development` for debug builds. Dart stack traces are readable because
   builds are not obfuscated.
