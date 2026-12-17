@@ -96,6 +96,14 @@ class _FeedbackDialogState extends State<_FeedbackDialog> {
               autofocus: true,
               minLines: 4,
               maxLines: 8,
+              // Sentry cuts off messages over 4096 characters.
+              maxLength: 3800,
+              buildCounter: (
+                _, {
+                required currentLength,
+                required isFocused,
+                maxLength,
+              }) => null,
               decoration: const InputDecoration(
                 labelText: 'What went wrong, or what would help?',
                 border: OutlineInputBorder(),
@@ -104,6 +112,13 @@ class _FeedbackDialogState extends State<_FeedbackDialog> {
             const SizedBox(height: 12),
             TextField(
               controller: _contact,
+              maxLength: 254,
+              buildCounter: (
+                _, {
+                required currentLength,
+                required isFocused,
+                maxLength,
+              }) => null,
               decoration: const InputDecoration(
                 labelText: 'Email (optional, if you want a reply)',
                 border: OutlineInputBorder(),

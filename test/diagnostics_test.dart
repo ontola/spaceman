@@ -1,10 +1,96 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sentry/sentry.dart';
 import 'package:spaceman/diagnostics.dart';
 import 'package:spaceman/widgets/feedback.dart';
 
+class _Outbox implements Transport {
+  final events = <Map<String, dynamic>>[];
+  bool online = true;
+
+  @override
+  Future<SentryId?> send(SentryEnvelope envelope) async {
+    if (!online) return SentryId.empty();
+    for (final item in envelope.items) {
+      if (item.header.type == 'client_report') continue;
+      final data = await item.dataFactory();
+      events.add(jsonDecode(utf8.decode(data)) as Map<String, dynamic>);
+    }
+    return envelope.header.eventId;
+  }
+}
+
 void main() {
+  test('feedback is sent with crash reports off, errors are not', () async {
+    final outbox = _Outbox();
+    var crashReports = false;
+    final diagnostics = Diagnostics(
+      version: '1.2.3',
+      crashReports: () => crashReports,
+      configure: (options) => options.transport = outbox,
+    );
+    final flutterOnError = FlutterError.onError;
+    final platformOnError = PlatformDispatcher.instance.onError;
+    addTearDown(() async {
+      FlutterError.onError = flutterOnError;
+      PlatformDispatcher.instance.onError = platformOnError;
+      await Sentry.close();
+    });
+    await diagnostics.start();
+    expect(outbox.events, isEmpty);
+
+    final context = feedbackContext(version: '1.2.3', screen: 'Explore');
+    await diagnostics.sendFeedback(message: 'Nice', context: context);
+    final feedback = outbox.events.single;
+    expect(feedback['tags'], context);
+    // Nothing about the device, language or time zone goes along unseen.
+    final contexts = feedback['contexts'] as Map;
+    expect(contexts.keys, unorderedEquals(['feedback', 'trace']));
+    expect((contexts['feedback'] as Map)['message'], 'Nice');
+
+    outbox.events.clear();
+    await Sentry.captureException(Exception('off'));
+    expect(outbox.events, isEmpty);
+
+    crashReports = true;
+    await Sentry.captureException(Exception('Cannot open /Users/ann/My plan'));
+    final error = outbox.events.single;
+    expect(jsonEncode(error), isNot(contains('plan')));
+    expect((error['contexts'] as Map).keys, isNot(contains('culture')));
+    expect((error['contexts'] as Map).keys, contains('os'));
+
+    outbox.online = false;
+    await expectLater(
+      diagnostics.sendFeedback(message: 'Nice', context: context),
+      throwsA(isA<FeedbackNotSent>()),
+    );
+  });
+
+  test('names with spaces or quotes do not slip through', () {
+    for (final (text, clean) in [
+      ('Cannot open /Users/ann/My plans.txt', 'Cannot open <path>'),
+      (
+        "Deletion failed, path = '/Users/ann/Ann's plans.txt' "
+            '(OS Error: Permission denied, errno = 13)',
+        "Deletion failed, path = '<path>' "
+            '(OS Error: Permission denied, errno = 13)',
+      ),
+      (r'Access denied: C:\My Docs\Tax 2026.pdf', 'Access denied: <path>'),
+      (r'Access denied: \\nas\My Docs\a.pdf', 'Access denied: <path>'),
+      ('At file:///Users/ann/a%20b.txt', 'At <path>'),
+      ('Not found: ~/My plans.txt', 'Not found: <path>'),
+      (
+        'FormatException: Bad JSON\n{"name": "secret"}',
+        'FormatException: Bad JSON',
+      ),
+    ]) {
+      expect(scrubText(text), clean);
+    }
+  });
+
   test('error reports never carry file paths', () {
     expect(
       scrubText(

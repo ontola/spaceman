@@ -31,9 +31,11 @@ Sentry project [`ontola/spaceman`](https://ontola.sentry.io/projects/spaceman/)
 - **Feedback** from Settings, Send feedback: the message, an optional email
   and the context shown in the form (app version, operating system, open
   screen). Nothing else.
-- **Crash reports** only when the user turns them on in Settings. Paths in
-  error messages are replaced by `<path>`, stack frames outside Dart packages
-  keep only their file name, and breadcrumbs and the host name are not sent.
+- **Crash reports** only when the user turns them on in Settings. Only the
+  first line of an error message is kept, with everything from a path onwards
+  replaced by `<path>`. Stack frames outside Dart packages keep only their
+  file name. The system version goes along; breadcrumbs, host name, device
+  details, language and time zone do not.
 - Release `spaceman@<version>`, environment `production` for release builds
   and `development` for debug builds. Dart stack traces are readable because
   builds are not obfuscated.
