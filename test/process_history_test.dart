@@ -31,16 +31,24 @@ void main() {
         readBytesPerSecond: 0,
         networkBytesPerSecond: 10000,
       );
+      // GPU memory follows the optional instance and core fields.
+      const game = ProcessResourceLoad(
+        appId: 'app-b',
+        name: 'Game',
+        pid: 41,
+        startedAt: 124,
+        gpuMemoryBytes: 2147483648,
+      );
       final recent = ProcessHistoryFrame(
         time: now,
         gapBefore: true,
-        processes: const [process],
+        processes: const [process, game],
         cpuPercent: 0,
         busiestCorePercent: 41.5,
         corePercents: const [0, null, 41.5, 12.25],
         memoryPercent: 65,
         gpus: const [
-          GpuLoad(name: 'Discrete', busyPercent: 16),
+          GpuLoad(name: 'Discrete', busyPercent: 16, memoryBytes: 3e9),
           GpuLoad(name: 'Integrated'),
         ],
         disks: const [
@@ -67,7 +75,7 @@ void main() {
       await file.writeAsBytes([0, 0, 0, 100, 1, 2], mode: FileMode.append);
       final restored = await ProcessHistoryArchive(directory).restore(now);
       expect(restored, hasLength(1));
-      expect(restored.single.processes.single, process);
+      expect(restored.single.processes, [process, game]);
       expect(restored.single.time, now);
       expect(restored.single.restored, isTrue);
       expect(restored.single.cpuPercent, 0);
