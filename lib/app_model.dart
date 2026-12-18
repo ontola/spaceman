@@ -13,6 +13,7 @@ import 'app_updates.dart';
 import 'desktop_integration.dart';
 import 'diagnostics.dart';
 import 'drives.dart';
+import 'format.dart';
 import 'paths.dart';
 import 'process_history.dart';
 import 'performance_recorder.dart';
@@ -263,11 +264,11 @@ class AppModel extends ChangeNotifier {
     final background = await desktop.initialize(
       tray: preferences.tray,
       onOpenPerformance: openMonitor,
-      onNextMenuBarMetric: () => setMenuBarMetric(
-        preferences.menuBarMetric == MenuBarMetric.cpu
-            ? MenuBarMetric.memory
-            : MenuBarMetric.cpu,
-      ),
+      onMenuBarMetric: (name) {
+        for (final m in MenuBarMetric.values) {
+          if (m.name == name) setMenuBarMetric(m);
+        }
+      },
     );
     performance.addListener(updateMenuBar);
     if (background || openPerformance) tab = performanceTab;
@@ -338,29 +339,56 @@ class AppModel extends ChangeNotifier {
     _menuBarShown = metric;
     _menuBarFrame = last?.time;
     if (metric == MenuBarMetric.icon) {
-      unawaited(desktop.setMenuBarStatus());
+      unawaited(desktop.setMenuBarStatus(metric: metric.name));
       return;
     }
-    double? value(ProcessHistoryFrame f) => switch (metric) {
-      MenuBarMetric.cpu => f.cpuPercent,
-      MenuBarMetric.memory => f.memoryPercent,
-      MenuBarMetric.icon => null,
-    };
     // About a minute of live readings, since the last gap.
-    final history = <double>[];
+    final frames = <ProcessHistoryFrame>[];
     for (final frame in performance.frames.reversed) {
-      if (history.length == menuBarSamples || frame.restored) break;
-      history.add((value(frame) ?? 0).clamp(0, 100).toDouble());
+      if (frames.length == menuBarSamples || frame.restored) break;
+      frames.add(frame);
       if (frame.gapBefore) break;
     }
-    final percent = last == null || last.restored ? null : value(last);
+    final values = [
+      for (final f in frames.reversed) menuBarValue(metric, f) ?? 0,
+    ];
+    final current = frames.isEmpty ? 0.0 : values.last;
+    // Network has no fixed maximum: scale to the busiest moment, at least
+    // 1 MB/s, so an idle connection stays a flat line.
+    final scale = metric == MenuBarMetric.network
+        ? values.fold(1e6, math.max)
+        : 100.0;
     unawaited(
       desktop.setMenuBarStatus(
+        metric: metric.name,
         title: metric.label,
-        percent: percent ?? 0,
-        history: history.reversed.toList(),
+        label: metric == MenuBarMetric.network
+            ? '${formatBytes(current.round())}/s'
+            : '${current.round()}%',
+        history: [for (final v in values) (v / scale * 100).clamp(0, 100)],
       ),
     );
+  }
+
+  /// The reading of [metric] in [frame]: a percentage, or bytes per second
+  /// for the network. The busiest GPU or disk counts.
+  static double? menuBarValue(MenuBarMetric metric, ProcessHistoryFrame f) {
+    double? busiest(Iterable<double?> values) {
+      final known = values.nonNulls;
+      return known.isEmpty ? null : known.reduce(math.max);
+    }
+
+    return switch (metric) {
+      MenuBarMetric.cpu => f.cpuPercent,
+      MenuBarMetric.gpu => busiest(f.gpus.map((g) => g.busyPercent)),
+      MenuBarMetric.memory => f.memoryPercent,
+      MenuBarMetric.disk => busiest(f.disks.map((d) => d.busyPercent)),
+      MenuBarMetric.network =>
+        f.receiveBytesPerSecond == null && f.sendBytesPerSecond == null
+            ? null
+            : (f.receiveBytesPerSecond ?? 0) + (f.sendBytesPerSecond ?? 0),
+      MenuBarMetric.icon => null,
+    };
   }
 
   static const menuBarSamples = 30;

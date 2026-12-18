@@ -14,15 +14,15 @@ class DesktopIntegration {
   Future<bool> initialize({
     required bool tray,
     required VoidCallback onOpenPerformance,
-    VoidCallback? onNextMenuBarMetric,
+    ValueChanged<String>? onMenuBarMetric,
   }) async {
     if (!_hasTray) return false;
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
         case 'openPerformance':
           onOpenPerformance();
-        case 'nextMenuBarMetric' when onNextMenuBarMetric != null:
-          onNextMenuBarMetric();
+        case 'setMenuBarMetric' when onMenuBarMetric != null:
+          onMenuBarMetric(call.arguments as String);
         default:
           throw MissingPluginException();
       }
@@ -60,22 +60,23 @@ class DesktopIntegration {
     });
   }
 
-  /// Shows [percent] and a graph of [history] (oldest first, 0 to 100)
-  /// next to the macOS menu bar icon, or only the icon when [percent] is
-  /// null.
+  /// Shows [label] and a graph of [history] (oldest first, 0 to 100) in
+  /// the macOS menu bar, or only the icon when [label] is null. [metric]
+  /// is checked in the icon's menu.
   Future<void> setMenuBarStatus({
+    required String metric,
     String? title,
-    double? percent,
+    String? label,
     List<double> history = const [],
   }) async {
     if (defaultTargetPlatform != TargetPlatform.macOS) return;
     try {
-      await _channel.invokeMethod<void>(
-        'setStatus',
-        percent == null
-            ? null
-            : {'title': title, 'percent': percent, 'history': history},
-      );
+      await _channel.invokeMethod<void>('setStatus', {
+        'metric': metric,
+        'title': title,
+        'label': label,
+        'history': history,
+      });
     } on MissingPluginException {
       // Older hosts and tests have no menu bar.
     } on PlatformException {

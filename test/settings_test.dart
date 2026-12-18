@@ -12,12 +12,13 @@ import 'package:spaceman/desktop_integration.dart';
 import 'package:spaceman/history_chart_data.dart';
 import 'package:spaceman/main.dart';
 import 'package:spaceman/process_history.dart';
+import 'package:spaceman/src/rust/core/performance.dart';
 
 import 'support/fake_core.dart';
 
 class _Desktop implements DesktopIntegration {
   VoidCallback? openPerformance;
-  VoidCallback? nextMenuBarMetric;
+  ValueChanged<String>? menuBarMetric;
   bool tray = false;
   bool startup = false;
   bool shortcutAvailable = true;
@@ -33,10 +34,10 @@ class _Desktop implements DesktopIntegration {
   Future<bool> initialize({
     required bool tray,
     required VoidCallback onOpenPerformance,
-    VoidCallback? onNextMenuBarMetric,
+    ValueChanged<String>? onMenuBarMetric,
   }) async {
     openPerformance = onOpenPerformance;
-    nextMenuBarMetric = onNextMenuBarMetric;
+    menuBarMetric = onMenuBarMetric;
     return tray;
   }
 
@@ -49,14 +50,15 @@ class _Desktop implements DesktopIntegration {
     startup = startWithWindows;
   }
 
-  final statuses = <(String?, double?, List<double>)>[];
+  final statuses = <(String, String?, List<double>)>[];
 
   @override
   Future<void> setMenuBarStatus({
+    required String metric,
     String? title,
-    double? percent,
+    String? label,
     List<double> history = const [],
-  }) async => statuses.add((title, percent, history));
+  }) async => statuses.add((metric, label, history));
 }
 
 void main() {
@@ -128,16 +130,22 @@ void main() {
           processes: const [],
           cpuPercent: i.toDouble(),
           memoryPercent: 50,
+          receiveBytesPerSecond: i * 100000,
+          sendBytesPerSecond: 0,
+          gpus: [
+            GpuLoad(name: 'a', busyPercent: 10),
+            GpuLoad(name: 'b', busyPercent: 30),
+          ],
         ),
     ]);
     model.updateMenuBar();
-    expect(desktop.statuses.single, (null, null, const <double>[]));
+    expect(desktop.statuses.single, ('icon', null, const <double>[]));
 
     model.preferences.tray = true;
     model.setMenuBarMetric(MenuBarMetric.cpu);
-    final (title, percent, history) = desktop.statuses.last;
-    expect(title, 'CPU');
-    expect(percent, 40);
+    final (metric, label, history) = desktop.statuses.last;
+    expect(metric, 'cpu');
+    expect(label, '40%');
     expect(history, hasLength(AppModel.menuBarSamples));
     expect(history.first, 11);
     expect(history.last, 40);
@@ -146,21 +154,30 @@ void main() {
     model.updateMenuBar();
     expect(desktop.statuses, hasLength(2));
     model.setMenuBarMetric(MenuBarMetric.memory);
-    expect(desktop.statuses.last.$1, 'Memory');
-    expect(desktop.statuses.last.$2, 50);
+    expect(desktop.statuses.last.$2, '50%');
+    model.setMenuBarMetric(MenuBarMetric.gpu);
+    expect(desktop.statuses.last.$2, '30%');
+    model.setMenuBarMetric(MenuBarMetric.network);
+    expect(desktop.statuses.last.$2, '4.0 MB/s');
+    expect(desktop.statuses.last.$3.last, 100);
+    expect(desktop.statuses.last.$3.first, closeTo(27.5, 0.01));
   });
 
-  test('CPU is the default graph and a right-click switches graphs', () async {
-    final desktop = _Desktop();
-    final model = AppModel(desktop: desktop);
-    expect(model.preferences.menuBarMetric, MenuBarMetric.cpu);
-    model.preferences.tray = true;
-    await model.startDesktop();
-    desktop.nextMenuBarMetric!();
-    expect(model.preferences.menuBarMetric, MenuBarMetric.memory);
-    desktop.nextMenuBarMetric!();
-    expect(model.preferences.menuBarMetric, MenuBarMetric.cpu);
-  });
+  test(
+    'CPU is the default graph and the menu bar menu picks another',
+    () async {
+      final desktop = _Desktop();
+      final model = AppModel(desktop: desktop);
+      expect(model.preferences.menuBarMetric, MenuBarMetric.cpu);
+      model.preferences.tray = true;
+      await model.startDesktop();
+      desktop.menuBarMetric!('disk');
+      expect(model.preferences.menuBarMetric, MenuBarMetric.disk);
+      expect(desktop.statuses.last.$1, 'disk');
+      desktop.menuBarMetric!('unknown');
+      expect(model.preferences.menuBarMetric, MenuBarMetric.disk);
+    },
+  );
 
   test('damaged or obsolete settings do not prevent launch', () async {
     final file = File('${support.path}/preferences.json');

@@ -10,6 +10,12 @@ final class DesktopIntegration: NSObject {
   private let window: NSWindow
   private let channel: FlutterMethodChannel
   private var statusItem: NSStatusItem?
+  /// What the menu bar shows, as named in Dart's MenuBarMetric.
+  private var metric = "cpu"
+  private static let metrics = [
+    ("cpu", "CPU"), ("gpu", "GPU"), ("memory", "Memory"), ("disk", "Disk"),
+    ("network", "Network"), ("icon", "Icon only"),
+  ]
 
   var keepsRunning: Bool { statusItem != nil }
 
@@ -46,9 +52,10 @@ final class DesktopIntegration: NSObject {
       result(nil)
     case "setStatus":
       let status = call.arguments as? [String: Any]
+      metric = status?["metric"] as? String ?? metric
       showStatus(
         title: status?["title"] as? String,
-        percent: (status?["percent"] as? NSNumber)?.doubleValue,
+        label: status?["label"] as? String,
         history: (status?["history"] as? [NSNumber])?.map(\.doubleValue) ?? [])
       result(nil)
     default:
@@ -66,25 +73,23 @@ final class DesktopIntegration: NSObject {
     }
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     item.button?.imagePosition = .imageLeading
-    // Click opens Performance, right-click switches between the CPU and
-    // memory graph, and Control- or Option-click shows the menu.
+    // Click opens Performance; right-click or Control-click shows the menu.
     item.button?.target = self
     item.button?.action = #selector(statusItemClicked)
     item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
     statusItem = item
-    showStatus(title: nil, percent: nil, history: [])
+    showStatus(title: nil, label: nil, history: [])
   }
 
   /// The logo, or a live graph with the current percentage of a metric.
-  private func showStatus(title: String?, percent: Double?, history: [Double]) {
+  private func showStatus(title: String?, label: String?, history: [Double]) {
     guard let button = statusItem?.button else { return }
-    guard let percent else {
+    guard let value = label else {
       button.image = Self.icon()
       button.title = ""
       button.toolTip = "SpaceMan"
       return
     }
-    let value = "\(Int(percent.rounded()))%"
     button.image = Self.graph(history)
     button.attributedTitle = NSAttributedString(
       string: value,
@@ -102,21 +107,36 @@ final class DesktopIntegration: NSObject {
     menu.addItem(open)
     menu.addItem(performance)
     menu.addItem(.separator())
+    let heading = NSMenuItem(title: "Show in Menu Bar", action: nil, keyEquivalent: "")
+    heading.isEnabled = false
+    menu.addItem(heading)
+    for (id, title) in Self.metrics {
+      let item = NSMenuItem(title: title, action: #selector(chooseMetric), keyEquivalent: "")
+      item.target = self
+      item.representedObject = id
+      item.state = id == metric ? .on : .off
+      item.indentationLevel = 1
+      menu.addItem(item)
+    }
+    menu.addItem(.separator())
     menu.addItem(quit)
     return menu
+  }
+
+  @objc private func chooseMetric(_ sender: NSMenuItem) {
+    guard let id = sender.representedObject as? String else { return }
+    metric = id
+    channel.invokeMethod("setMenuBarMetric", arguments: id)
   }
 
   @objc private func statusItemClicked() {
     guard let item = statusItem, let button = item.button else { return }
     let event = NSApp.currentEvent
-    let flags = event?.modifierFlags ?? []
-    if flags.contains(.control) || flags.contains(.option) {
+    if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
       // A menu set only for this click, so a plain click stays a click.
       item.menu = menu()
       button.performClick(nil)
       item.menu = nil
-    } else if event?.type == .rightMouseUp {
-      channel.invokeMethod("nextMenuBarMetric", arguments: nil)
     } else {
       open(performance: true)
     }

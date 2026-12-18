@@ -11,9 +11,12 @@ String historyDuration(int minutes) =>
 
 /// What the macOS menu bar icon shows: the logo, or a live graph.
 enum MenuBarMetric {
-  icon('Icon'),
   cpu('CPU'),
-  memory('Memory');
+  gpu('GPU'),
+  memory('Memory'),
+  disk('Disk'),
+  network('Network'),
+  icon('Icon');
 
   const MenuBarMetric(this.label);
   final String label;
