@@ -261,26 +261,38 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                             ),
                             if (canOpenUrl)
                               toggle(
-                                'Check automatically',
+                                updates.automaticSupported
+                                    ? 'Update automatically'
+                                    : 'Check automatically',
                                 prefs.autoUpdates,
                                 (value) {
                                   setState(() => model.setAutoUpdates(value));
                                 },
                                 updates.automaticSupported
-                                    ? 'Check GitHub daily and install verified updates on exit. Signed installations only.'
-                                    : 'Check GitHub daily for stable releases.',
+                                    ? 'Download new versions in the background and install them when SpaceMan restarts.'
+                                    : 'Check GitHub for new versions.',
                               ),
                             if (updates.busy) const LinearProgressIndicator(),
                             if (updates.ready) ...[
                               detail(
-                                'Version $version is ready and will install when SpaceMan exits.',
+                                'Version $version is ready. It installs when SpaceMan restarts or quits.',
                               ),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: TextButton(
-                                  onPressed: updates.cancelInstall,
-                                  child: const Text('Remind me later'),
-                                ),
+                              Wrap(
+                                spacing: 8,
+                                children: [
+                                  FilledButton.icon(
+                                    onPressed: model.updateNow,
+                                    icon: const Icon(
+                                      Icons.restart_alt,
+                                      size: 18,
+                                    ),
+                                    label: const Text('Restart to update'),
+                                  ),
+                                  TextButton(
+                                    onPressed: updates.cancelInstall,
+                                    child: const Text('Not now'),
+                                  ),
+                                ],
                               ),
                             ] else ...[
                               if (updates.status case final message?)
@@ -290,15 +302,24 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                                   canOpenUrl)
                                 Align(
                                   alignment: Alignment.centerLeft,
-                                  child: FilledButton.tonalIcon(
-                                    onPressed: () =>
-                                        openUrl(updates.downloadUrl),
-                                    icon: const Icon(
-                                      Icons.open_in_new,
-                                      size: 16,
-                                    ),
-                                    label: Text('View release $version'),
-                                  ),
+                                  child: updates.automaticSupported
+                                      ? FilledButton.icon(
+                                          onPressed: model.updateNow,
+                                          icon: const Icon(
+                                            Icons.system_update_alt,
+                                            size: 18,
+                                          ),
+                                          label: Text('Update to $version'),
+                                        )
+                                      : FilledButton.tonalIcon(
+                                          onPressed: () =>
+                                              openUrl(updates.downloadUrl),
+                                          icon: const Icon(
+                                            Icons.open_in_new,
+                                            size: 16,
+                                          ),
+                                          label: Text('Download $version'),
+                                        ),
                                 ),
                             ],
                           ],
