@@ -9,7 +9,11 @@ import 'package:sentry/sentry.dart';
 /// Send or a crash happens with crash reports on. Paths never leave the
 /// device: they are replaced by `<path>` before an error report is sent.
 class Diagnostics {
-  Diagnostics({required this.version, required this.crashReports});
+  Diagnostics({
+    required this.version,
+    required this.crashReports,
+    @visibleForTesting this.configure,
+  });
 
   static const _dsn =
       'https://25a024c307a3383a1e1e34483a87f784@o1378995.ingest.us.sentry.io/4512617547431936';
@@ -18,6 +22,9 @@ class Diagnostics {
 
   /// Read for every error, so the setting applies right away.
   bool Function() crashReports;
+
+  /// Lets tests catch what would be sent.
+  final void Function(SentryOptions options)? configure;
   bool _started = false;
 
   Future<void> start() async {
@@ -30,7 +37,11 @@ class Diagnostics {
         ..sendDefaultPii = false
         // Breadcrumbs could hold paths or process names.
         ..maxBreadcrumbs = 0
-        ..beforeSend = (event, hint) => crashReports() ? scrub(event) : null;
+        ..beforeSend = ((event, hint) => crashReports() ? scrub(event) : null)
+        // Without this, feedback goes through beforeSend and is dropped
+        // while crash reports are off.
+        ..beforeSendFeedback = (event, hint) => stripContexts(event);
+      configure?.call(options);
     });
     _started = true;
     final flutterOnError = FlutterError.onError;
@@ -90,31 +101,36 @@ Map<String, String> feedbackContext({
   'screen': screen,
 };
 
-final _home =
-    Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
-
-// Absolute Unix or Windows paths, file URLs and home-relative paths. URLs
-// such as https://… and package:… URIs are left alone.
+// An absolute Unix or Windows path, a file URL or a home-relative path. File
+// names can hold spaces and quotes, so there is no safe end to look for: the
+// rest of the line goes too, except the system error Dart adds. URLs such as
+// https://… and package:… URIs are left alone.
 final _path = RegExp(
-  r'''(file://)?(?<![\w:/.\\~-])(?:[A-Za-z]:[\\/]|\\\\|/|~[\\/])[^\s'"`,;()\[\]{}]*''',
+  r"""(?:file:|(?<![\w:/.\\~-])(?:[A-Za-z]:[\\/]|\\\\|/|~[\\/])).*?(?=['"`]?\s*(?:\(OS Error|$))""",
 );
 
-final _quotedPath = RegExp(
-  r'''(['"`])(?:file://)?(?:[A-Za-z]:[\\/]|\\\\|/|~[\\/])[^'"`\n]*\1''',
-);
+/// Removes file paths from [text], which can name the user and their files.
+/// Only the first line is kept: later lines can quote data, such as the
+/// source of a [FormatException].
+String scrubText(String text) =>
+    text.split('\n').first.trimRight().replaceAll(_path, '<path>');
 
-/// Replaces file paths in [text], which can name the user and their files.
-String scrubText(String text) {
-  var result = text;
-  final home = _home;
-  if (home != null && home.length > 1) result = result.replaceAll(home, '~');
-  // Quoted paths, as in FileSystemException, may contain spaces.
-  result = result.replaceAllMapped(_quotedPath, (m) => '${m[1]}<path>${m[1]}');
-  return result.replaceAll(_path, '<path>');
+/// The SDK adds details about the device, language and time zone. Feedback
+/// only carries what the form shows.
+SentryEvent stripContexts(SentryEvent event, {bool keepSystem = false}) {
+  final contexts = event.contexts;
+  event.serverName = null;
+  event.contexts = Contexts(
+    feedback: contexts.feedback,
+    trace: contexts.trace,
+    operatingSystem: keepSystem ? contexts.operatingSystem : null,
+    runtimes: keepSystem ? contexts.runtimes : null,
+  );
+  return event;
 }
 
 SentryEvent scrub(SentryEvent event) {
-  event.serverName = null;
+  stripContexts(event, keepSystem: true);
   final message = event.message;
   if (message != null) {
     event.message = SentryMessage(scrubText(message.formatted));

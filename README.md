@@ -154,10 +154,11 @@ on Windows. Other desktop builds can open the release page for a manual update.
   security problems through **Send feedback**, not in a public issue.
 - **Crash reports** are off by default. Turn on **Send crash reports** in
   Settings to send errors to Ontola's Sentry. File and folder names are
-  removed before anything is sent.
+  removed before anything is sent. They include the version of your system.
 - Scans, file names and process history never leave your device. See the
   [privacy section](https://ontola.github.io/spaceman/#privacy) of the website.
 
+## Alternatives
 
 - [dua](https://github.com/Byron/dua-cli) / [dust](https://github.com/bootandy/dust):
   fast Rust disk usage tools for the terminal. SpaceMan has the same kind of
