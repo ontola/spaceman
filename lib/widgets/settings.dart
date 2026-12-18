@@ -21,12 +21,27 @@ class SettingsButton extends StatelessWidget {
         isLabelVisible: model.updates.availableVersion != null,
         child: const Icon(Icons.settings_outlined),
       ),
-      onPressed: () => showDialog<void>(
-        context: context,
-        builder: (_) => _SettingsDialog(model: model),
-      ),
+      onPressed: () => openSettings(model),
     ),
   );
+}
+
+/// Whether settings are open, per app.
+final _settingsOpen = Expando<bool>();
+
+/// Opens the settings, unless they are open already (Cmd+, twice).
+Future<void> openSettings(AppModel model) async {
+  final context = model.navigatorKey.currentContext;
+  if (_settingsOpen[model] == true || context == null) return;
+  _settingsOpen[model] = true;
+  try {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _SettingsDialog(model: model),
+    );
+  } finally {
+    _settingsOpen[model] = null;
+  }
 }
 
 class _SettingsDialog extends StatefulWidget {

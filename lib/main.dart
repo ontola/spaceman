@@ -48,6 +48,14 @@ class SpaceManApp extends StatelessWidget {
       navigatorKey: model.navigatorKey,
       builder: (context, child) => CallbackShortcuts(
         bindings: {
+          // On macOS the menu bar below handles Cmd+, itself.
+          if (defaultTargetPlatform != TargetPlatform.macOS)
+            const SingleActivator(
+              LogicalKeyboardKey.comma,
+              control: true,
+              includeRepeats: false,
+            ): () =>
+                openSettings(model),
           if (defaultTargetPlatform == TargetPlatform.windows)
             const SingleActivator(
               LogicalKeyboardKey.keyM,
@@ -56,7 +64,9 @@ class SpaceManApp extends StatelessWidget {
               includeRepeats: false,
             ): model.openMonitor,
         },
-        child: child!,
+        child: defaultTargetPlatform == TargetPlatform.macOS
+            ? _MacMenuBar(model: model, child: child!)
+            : child!,
       ),
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: seedColor, useMaterial3: true),
@@ -68,6 +78,80 @@ class SpaceManApp extends StatelessWidget {
       home: HomePage(model: model),
     );
   }
+}
+
+/// The macOS menu bar: the standard app and window menus, with Settings...
+/// on Cmd+, as Mac apps have it.
+class _MacMenuBar extends StatelessWidget {
+  const _MacMenuBar({required this.model, required this.child});
+
+  final AppModel model;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => PlatformMenuBar(
+    menus: [
+      PlatformMenu(
+        label: 'SpaceMan',
+        menus: [
+          if (PlatformProvidedMenuItem.hasMenu(
+            PlatformProvidedMenuItemType.about,
+          ))
+            const PlatformProvidedMenuItem(
+              type: PlatformProvidedMenuItemType.about,
+            ),
+          PlatformMenuItemGroup(
+            members: [
+              PlatformMenuItem(
+                label: 'Settings…',
+                shortcut: const SingleActivator(
+                  LogicalKeyboardKey.comma,
+                  meta: true,
+                ),
+                onSelected: () => openSettings(model),
+              ),
+            ],
+          ),
+          const PlatformMenuItemGroup(
+            members: [
+              PlatformProvidedMenuItem(
+                type: PlatformProvidedMenuItemType.servicesSubmenu,
+              ),
+            ],
+          ),
+          const PlatformMenuItemGroup(
+            members: [
+              PlatformProvidedMenuItem(type: PlatformProvidedMenuItemType.hide),
+              PlatformProvidedMenuItem(
+                type: PlatformProvidedMenuItemType.hideOtherApplications,
+              ),
+              PlatformProvidedMenuItem(
+                type: PlatformProvidedMenuItemType.showAllApplications,
+              ),
+            ],
+          ),
+          const PlatformProvidedMenuItem(
+            type: PlatformProvidedMenuItemType.quit,
+          ),
+        ],
+      ),
+      const PlatformMenu(
+        label: 'Window',
+        menus: [
+          PlatformProvidedMenuItem(
+            type: PlatformProvidedMenuItemType.minimizeWindow,
+          ),
+          PlatformProvidedMenuItem(
+            type: PlatformProvidedMenuItemType.zoomWindow,
+          ),
+          PlatformProvidedMenuItem(
+            type: PlatformProvidedMenuItemType.toggleFullScreen,
+          ),
+        ],
+      ),
+    ],
+    child: child,
+  );
 }
 
 class HomePage extends StatefulWidget {
