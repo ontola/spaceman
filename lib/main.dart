@@ -16,6 +16,7 @@ import 'widgets/fly_to.dart';
 import 'widgets/help.dart';
 import 'widgets/logo.dart';
 import 'widgets/scan_header.dart';
+import 'widgets/delete_status_bar.dart';
 import 'widgets/selection_bar.dart';
 import 'widgets/settings.dart';
 
@@ -142,6 +143,7 @@ class _HomePageState extends State<HomePage> {
                     ],
                     Expanded(child: page),
                     if (model.tab < 2) SelectionBar(model: model),
+                    DeleteStatusBar(model: model),
                   ],
                 );
                 if (!wide) {
