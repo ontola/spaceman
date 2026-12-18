@@ -280,6 +280,37 @@ void main() {
       expect(model.selection.keys, ['${core.root}/b']);
     });
 
+    test('removals run one by one in the background and can stop', () async {
+      await initAndScan();
+      final a = core.node('${core.root}/a');
+      final b = core.node('${core.root}/b');
+      model.setSelected(a, true);
+      model.setSelected(b, true);
+      core.deleteGate = Completer();
+      final first = model.queueDelete([a]);
+      final second = model.queueDelete([b]);
+      await pumpEventQueue();
+      // Both wait or run; the selection is free for what comes next.
+      expect(model.deletes, [first, second]);
+      expect(core.deleted, [a.path]);
+      expect(model.selection, isEmpty);
+      expect(model.canRemove(a), isFalse);
+      expect(model.canRemove(core.node('${core.root}/a/one.bin')), isFalse);
+
+      model.stopDeletes();
+      expect(core.cancelledDeletes, 1);
+      expect(second.dropped, isTrue);
+      expect((await second.done).deleted, isEmpty);
+      expect(model.deletes, [first]);
+
+      core.deleteGate!.complete();
+      expect((await first.done).deleted, [a.path]);
+      expect(model.deletes, isEmpty);
+      expect(model.stoppingDeletes, isFalse);
+      // The second never started.
+      expect(core.deleted, [a.path]);
+    });
+
     test('delete removes paths and reloads', () async {
       await initAndScan();
       final report = await model.delete(['${core.root}/b']);
