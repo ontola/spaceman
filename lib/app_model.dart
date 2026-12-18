@@ -272,9 +272,28 @@ class AppModel extends ChangeNotifier {
   Future<void> _checkIfDue() async {
     final last = preferences.lastCheck;
     final age = last == null ? null : DateTime.now().difference(last);
-    if (age != null && !age.isNegative && age < const Duration(days: 1)) return;
+    if (age != null && !age.isNegative && age < const Duration(hours: 6)) {
+      return;
+    }
     await checkUpdates();
   }
+
+  /// One click: download the update if needed, then quit and let the
+  /// installer open the new version.
+  Future<void> updateNow() async {
+    // A background download may be under way: wait for it.
+    for (var i = 0; updates.busy && i < 600; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    if (!updates.ready) {
+      await updates.check(download: true);
+      if (!updates.ready) return;
+    }
+    if (await updates.installNow()) exitApp();
+  }
+
+  @visibleForTesting
+  void Function() exitApp = () => exit(0);
 
   Future<void> checkUpdates() async {
     if (updates.busy || updates.ready) return;
