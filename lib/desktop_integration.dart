@@ -14,11 +14,18 @@ class DesktopIntegration {
   Future<bool> initialize({
     required bool tray,
     required VoidCallback onOpenPerformance,
+    VoidCallback? onNextMenuBarMetric,
   }) async {
     if (!_hasTray) return false;
     _channel.setMethodCallHandler((call) async {
-      if (call.method != 'openPerformance') throw MissingPluginException();
-      onOpenPerformance();
+      switch (call.method) {
+        case 'openPerformance':
+          onOpenPerformance();
+        case 'nextMenuBarMetric' when onNextMenuBarMetric != null:
+          onNextMenuBarMetric();
+        default:
+          throw MissingPluginException();
+      }
     });
     try {
       return await _channel.invokeMethod<bool>('initialize', tray) ?? false;

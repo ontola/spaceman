@@ -27,7 +27,7 @@ class AppPreferences {
   bool globalMonitorShortcut = false;
   bool autoUpdates = true;
   bool crashReports = false;
-  MenuBarMetric menuBarMetric = MenuBarMetric.icon;
+  MenuBarMetric menuBarMetric = MenuBarMetric.cpu;
   bool rememberView = true;
   int retentionMinutes = 1440;
   int tab = 0;

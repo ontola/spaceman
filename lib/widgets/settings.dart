@@ -187,7 +187,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                         _savingDesktop
                             ? null
                             : (value) => _desktop(tray: value),
-                        'Close the window to keep recording. Choose Quit in the menu bar icon to quit.',
+                        'Close the window to keep recording. Click the icon for Performance, right-click to switch graphs, Control-click to quit.',
                       ),
                       Row(
                         children: [

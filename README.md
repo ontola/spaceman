@@ -108,10 +108,11 @@ The gear opens settings. SpaceMan remembers the last tab and graph layout.
 You can disable this and shorten local history from 24 hours to 6 hours,
 1 hour or 15 minutes.
 
-On macOS, **Show in menu bar** adds a SpaceMan icon to the menu bar. Closing
-the window then keeps monitoring without a Dock icon. Choose **Menu bar shows**
-CPU or Memory for a live graph with the current percentage instead of the icon. Use the menu bar icon
-to open SpaceMan or Performance again, or to **Quit**.
+On macOS, **Show in menu bar** adds a live CPU graph with the current
+percentage to the menu bar. Closing the window then keeps monitoring without
+a Dock icon. Click the graph to open Performance, right-click it to switch
+between CPU and memory, and Control-click it to open SpaceMan or **Quit**.
+**Menu bar shows** in Settings also offers the logo on its own.
 
 On Windows, **Keep running in the system tray** keeps monitoring when you
 minimize or close the window. Click the tray icon for Performance or

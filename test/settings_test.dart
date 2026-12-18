@@ -17,6 +17,7 @@ import 'support/fake_core.dart';
 
 class _Desktop implements DesktopIntegration {
   VoidCallback? openPerformance;
+  VoidCallback? nextMenuBarMetric;
   bool tray = false;
   bool startup = false;
   bool shortcutAvailable = true;
@@ -32,8 +33,10 @@ class _Desktop implements DesktopIntegration {
   Future<bool> initialize({
     required bool tray,
     required VoidCallback onOpenPerformance,
+    VoidCallback? onNextMenuBarMetric,
   }) async {
     openPerformance = onOpenPerformance;
+    nextMenuBarMetric = onNextMenuBarMetric;
     return tray;
   }
 
@@ -145,6 +148,18 @@ void main() {
     model.setMenuBarMetric(MenuBarMetric.memory);
     expect(desktop.statuses.last.$1, 'Memory');
     expect(desktop.statuses.last.$2, 50);
+  });
+
+  test('CPU is the default graph and a right-click switches graphs', () async {
+    final desktop = _Desktop();
+    final model = AppModel(desktop: desktop);
+    expect(model.preferences.menuBarMetric, MenuBarMetric.cpu);
+    model.preferences.tray = true;
+    await model.startDesktop();
+    desktop.nextMenuBarMetric!();
+    expect(model.preferences.menuBarMetric, MenuBarMetric.memory);
+    desktop.nextMenuBarMetric!();
+    expect(model.preferences.menuBarMetric, MenuBarMetric.cpu);
   });
 
   test('damaged or obsolete settings do not prevent launch', () async {

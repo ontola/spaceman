@@ -66,7 +66,11 @@ final class DesktopIntegration: NSObject {
     }
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     item.button?.imagePosition = .imageLeading
-    item.menu = menu()
+    // Click opens Performance, right-click switches between the CPU and
+    // memory graph, and Control- or Option-click shows the menu.
+    item.button?.target = self
+    item.button?.action = #selector(statusItemClicked)
+    item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
     statusItem = item
     showStatus(title: nil, percent: nil, history: [])
   }
@@ -100,6 +104,22 @@ final class DesktopIntegration: NSObject {
     menu.addItem(.separator())
     menu.addItem(quit)
     return menu
+  }
+
+  @objc private func statusItemClicked() {
+    guard let item = statusItem, let button = item.button else { return }
+    let event = NSApp.currentEvent
+    let flags = event?.modifierFlags ?? []
+    if flags.contains(.control) || flags.contains(.option) {
+      // A menu set only for this click, so a plain click stays a click.
+      item.menu = menu()
+      button.performClick(nil)
+      item.menu = nil
+    } else if event?.type == .rightMouseUp {
+      channel.invokeMethod("nextMenuBarMetric", arguments: nil)
+    } else {
+      open(performance: true)
+    }
   }
 
   @objc private func openApp() { open(performance: false) }

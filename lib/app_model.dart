@@ -263,6 +263,11 @@ class AppModel extends ChangeNotifier {
     final background = await desktop.initialize(
       tray: preferences.tray,
       onOpenPerformance: openMonitor,
+      onNextMenuBarMetric: () => setMenuBarMetric(
+        preferences.menuBarMetric == MenuBarMetric.cpu
+            ? MenuBarMetric.memory
+            : MenuBarMetric.cpu,
+      ),
     );
     performance.addListener(updateMenuBar);
     if (background || openPerformance) tab = performanceTab;
@@ -364,6 +369,7 @@ class AppModel extends ChangeNotifier {
     preferences.menuBarMetric = metric;
     unawaited(preferences.save());
     updateMenuBar();
+    notifyListeners();
   }
 
   void setAutoUpdates(bool enabled) {
