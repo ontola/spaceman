@@ -56,7 +56,12 @@ class ProcessHistoryFrame {
       if (coreTraceDenied) 'coreTraceDenied': true,
       'memory': memoryPercent,
       'gpus': [
-        for (final gpu in gpus) [gpu.name, gpu.busyPercent],
+        for (final gpu in gpus)
+          [
+            gpu.name,
+            gpu.busyPercent,
+            if (gpu.memoryBytes != null) gpu.memoryBytes,
+          ],
       ],
       'disks': [
         for (final disk in disks)
@@ -83,13 +88,19 @@ class ProcessHistoryFrame {
         p.sendBytesPerSecond,
         p.networkBytesPerSecond,
         // Keep executable paths in memory only. appId is a hash.
-        if (p.instanceId != null || p.coreUsage != null) p.instanceId,
+        if (p.instanceId != null ||
+            p.coreUsage != null ||
+            p.gpuMemoryBytes != null)
+          p.instanceId,
         // A trailing sparse list keeps older tuples readable. An empty
-        // reading means measured idle, an omitted list means unavailable.
+        // reading means measured idle, null or an omitted list unavailable.
         if (p.coreUsage case final usage?)
           [
             for (final c in usage) ...[c.core, c.percent],
-          ],
+          ]
+        else if (p.gpuMemoryBytes != null)
+          null,
+        if (p.gpuMemoryBytes != null) p.gpuMemoryBytes,
       ],
   ];
 
@@ -118,7 +129,11 @@ class ProcessHistoryFrame {
       memoryPercent: number(system?['memory']),
       gpus: [
         for (final gpu in system?['gpus'] as List<dynamic>? ?? const [])
-          GpuLoad(name: gpu[0] as String, busyPercent: number(gpu[1])),
+          GpuLoad(
+            name: gpu[0] as String,
+            busyPercent: number(gpu[1]),
+            memoryBytes: gpu.length > 2 ? number(gpu[2]) : null,
+          ),
       ],
       disks: [
         for (final disk in system?['disks'] as List<dynamic>? ?? const [])
@@ -147,9 +162,10 @@ class ProcessHistoryFrame {
               networkBytesPerSecond: number(p[11]),
               // Older samples have no instance ID. A PID can be reused.
               instanceId: p.length > 12 ? p[12] as String? : null,
-              coreUsage: p.length > 13
+              coreUsage: p.length > 13 && p[13] != null
                   ? _decodeUsage(p[13] as List<dynamic>)
                   : null,
+              gpuMemoryBytes: p.length > 14 ? number(p[14]) : null,
             ),
           ),
       ],
@@ -195,6 +211,7 @@ class HistoryProcessPool {
           : p.coreUsage,
       memoryBytes: p.memoryBytes,
       gpuPercent: p.gpuPercent,
+      gpuMemoryBytes: p.gpuMemoryBytes,
       readBytesPerSecond: p.readBytesPerSecond,
       writeBytesPerSecond: p.writeBytesPerSecond,
       networkBytesPerSecond: p.networkBytesPerSecond,
@@ -355,6 +372,7 @@ ProcessHistoryFrame _average(List<ProcessHistoryFrame> frames) {
         GpuLoad(
           name: gpu.first.name,
           busyPercent: _mean(gpu, (g) => g.busyPercent),
+          memoryBytes: _mean(gpu, (g) => g.memoryBytes),
         ),
     ],
     processes: [
@@ -374,6 +392,7 @@ ProcessHistoryFrame _average(List<ProcessHistoryFrame> frames) {
             coreUsage: _meanCoreUsage(group, frames.length),
             memoryBytes: processMean(group, (p) => p.memoryBytes),
             gpuPercent: processMean(group, (p) => p.gpuPercent),
+            gpuMemoryBytes: processMean(group, (p) => p.gpuMemoryBytes),
             readBytesPerSecond: processMean(group, (p) => p.readBytesPerSecond),
             writeBytesPerSecond: processMean(
               group,

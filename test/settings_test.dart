@@ -154,7 +154,7 @@ void main() {
       final prefs = AppPreferences();
       await prefs.load(support);
       expect(prefs.minutes, 5);
-      expect(prefs.autoUpdates, isFalse);
+      expect(prefs.autoUpdates, isTrue);
     }
     await file.writeAsString('''{
       "tab": 999, "retentionMinutes": 60, "minutes": 360,
@@ -334,11 +334,12 @@ void main() {
         await tap(find.text('Check for updates'));
         expect(checks, 1);
         expect(find.text('SpaceMan is up to date.'), findsOneWidget);
+        expect(model.preferences.autoUpdates, isTrue);
+        await tap(find.text('Check automatically'));
+        expect(model.preferences.autoUpdates, isFalse);
         await tap(find.text('Check automatically'));
         expect(model.preferences.autoUpdates, isTrue);
         expect(checks, 2);
-        await tap(find.text('Check automatically'));
-        expect(model.preferences.autoUpdates, isFalse);
         await tap(find.byTooltip('Close'));
         expect(find.text('Settings'), findsNothing);
         expect(find.text('Last 1 h'), findsOneWidget);

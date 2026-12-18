@@ -118,7 +118,8 @@ void main() {
         expect(asset.size, 123);
         expect(asset.url.toString(), '$releases/download/v$version/$setup');
         return (
-          install: () async {
+          install: ({bool relaunch = false}) async {
+            expect(relaunch, isFalse);
             installs++;
           },
           discard: () async => fail('Unexpected discard'),
@@ -150,7 +151,8 @@ void main() {
             started.complete();
             await finished.future;
             return (
-              install: () async => fail('Cancelled installer should not run'),
+              install: ({bool relaunch = false}) async =>
+                  fail('Cancelled installer should not run'),
               discard: () async {
                 discarded = true;
               },
@@ -193,4 +195,37 @@ void main() {
       expect(updates.availableVersion, version);
     },
   );
+
+  test('Restart to update installs once and reopens SpaceMan', () async {
+    final relaunches = <bool>[];
+    final updates = AppUpdates(
+      latest: () async => release(),
+      prepare: (_) async => (
+        install: ({bool relaunch = false}) async => relaunches.add(relaunch),
+        discard: () async => fail('Unexpected discard'),
+      ),
+    );
+    addTearDown(updates.dispose);
+    expect(await updates.installNow(), isFalse);
+    await updates.check(download: true);
+    expect(updates.showBanner, isTrue);
+    expect(await updates.installNow(), isTrue);
+    await updates.installOnExit();
+    expect(relaunches, [true]);
+  });
+
+  test('Later hides the banner until a newer version', () async {
+    var tag = 'v$version';
+    final updates = AppUpdates(latest: () async => release(tag: tag));
+    addTearDown(updates.dispose);
+    await updates.check();
+    expect(updates.showBanner, isTrue);
+    updates.dismiss();
+    expect(updates.showBanner, isFalse);
+    await updates.check();
+    expect(updates.showBanner, isFalse);
+    tag = 'v9.11.0';
+    await updates.check();
+    expect(updates.showBanner, isTrue);
+  });
 }

@@ -25,7 +25,7 @@ class AppPreferences {
   bool tray = false;
   bool startWithWindows = false;
   bool globalMonitorShortcut = false;
-  bool autoUpdates = false;
+  bool autoUpdates = true;
   bool crashReports = false;
   MenuBarMetric menuBarMetric = MenuBarMetric.icon;
   bool rememberView = true;
@@ -49,7 +49,7 @@ class AppPreferences {
       tray = json['tray'] == true;
       startWithWindows = json['startWithWindows'] == true;
       globalMonitorShortcut = json['globalMonitorShortcut'] == true;
-      autoUpdates = json['autoUpdates'] == true;
+      autoUpdates = json['autoUpdates'] != false;
       crashReports = json['crashReports'] == true;
       menuBarMetric =
           MenuBarMetric.values

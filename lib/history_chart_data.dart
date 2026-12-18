@@ -13,6 +13,7 @@ enum HistoryMetric {
     'Resident memory · shared pages may appear in several processes',
   ),
   gpu('GPU', 'Busiest GPU engine for each process'),
+  gpuMemory('GPU memory', 'Video memory allocated by each process'),
   diskActive(
     'Disk active time',
     'Time each physical disk spent servicing requests',
@@ -56,6 +57,7 @@ enum HistoryMetric {
         received => p.receiveBytesPerSecond,
         sent => p.sendBytesPerSecond,
         gpu => p.gpuPercent,
+        gpuMemory => p.gpuMemoryBytes,
         diskActive => null,
       };
 
@@ -84,8 +86,11 @@ enum HistoryMetric {
     if (isPercentage(system: system)) {
       return '${v.toStringAsFixed(v % 1 == 0 ? 0 : 1)}%';
     }
-    return '${formatBytes(v.round())}${this == memory ? '' : '/s'}';
+    return '${formatBytes(v.round())}${isLevel ? '' : '/s'}';
   }
+
+  /// Amounts held at a point in time, rather than rates per second.
+  bool get isLevel => this == memory || this == gpuMemory;
 }
 
 enum HistoryScope {
@@ -97,28 +102,29 @@ enum HistoryScope {
   final String label;
 }
 
-Map<String, double?> _systemReadings(ProcessHistoryFrame f, HistoryMetric r) =>
-    switch (r) {
-      HistoryMetric.cpu => {
-        'Overall CPU': f.cpuPercent,
-        'Busiest core': f.busiestCorePercent,
-      },
-      HistoryMetric.memory => {'Physical memory': f.memoryPercent},
-      HistoryMetric.gpu => {for (final g in f.gpus) g.name: g.busyPercent},
-      HistoryMetric.diskActive => {
-        for (final d in f.disks) d.name: d.busyPercent,
-      },
-      HistoryMetric.diskRead => {
-        for (final d in f.disks) d.name: d.readBytesPerSecond,
-      },
-      HistoryMetric.diskWrite => {
-        for (final d in f.disks) d.name: d.writeBytesPerSecond,
-      },
-      HistoryMetric.network || HistoryMetric.received || HistoryMetric.sent => {
-        if (r != HistoryMetric.sent) 'Received': f.receiveBytesPerSecond,
-        if (r != HistoryMetric.received) 'Sent': f.sendBytesPerSecond,
-      },
-    };
+Map<String, double?> _systemReadings(
+  ProcessHistoryFrame f,
+  HistoryMetric r,
+) => switch (r) {
+  HistoryMetric.cpu => {
+    'Overall CPU': f.cpuPercent,
+    'Busiest core': f.busiestCorePercent,
+  },
+  HistoryMetric.memory => {'Physical memory': f.memoryPercent},
+  HistoryMetric.gpu => {for (final g in f.gpus) g.name: g.busyPercent},
+  HistoryMetric.gpuMemory => {for (final g in f.gpus) g.name: g.memoryBytes},
+  HistoryMetric.diskActive => {for (final d in f.disks) d.name: d.busyPercent},
+  HistoryMetric.diskRead => {
+    for (final d in f.disks) d.name: d.readBytesPerSecond,
+  },
+  HistoryMetric.diskWrite => {
+    for (final d in f.disks) d.name: d.writeBytesPerSecond,
+  },
+  HistoryMetric.network || HistoryMetric.received || HistoryMetric.sent => {
+    if (r != HistoryMetric.sent) 'Received': f.receiveBytesPerSecond,
+    if (r != HistoryMetric.received) 'Sent': f.sendBytesPerSecond,
+  },
+};
 
 typedef HistorySeriesKey = ({
   String app,
@@ -708,6 +714,9 @@ class HistoryChartData {
       HistoryMetric.gpu => format(
         peak(frame.gpus.map((g) => g.busyPercent).nonNulls) ?? peak(values),
       ),
+      HistoryMetric.gpuMemory => format(
+        _sumOrNull(frame.gpus.map((g) => g.memoryBytes).nonNulls) ?? sum(),
+      ),
       HistoryMetric.diskActive => format(peak(values)),
       HistoryMetric.diskRead || HistoryMetric.diskWrite => format(sum()),
       HistoryMetric.network ||
@@ -716,3 +725,6 @@ class HistoryChartData {
     };
   }
 }
+
+double? _sumOrNull(Iterable<double> values) =>
+    values.isEmpty ? null : values.reduce((a, b) => a + b);

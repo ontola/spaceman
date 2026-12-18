@@ -33,6 +33,9 @@ use windows::Devices;
 pub struct GpuLoad {
     pub name: String,
     pub busy_percent: Option<f64>,
+    /// Video memory in use on this GPU. On unified-memory systems this is the
+    /// share of system memory that the GPU driver has allocated.
+    pub memory_bytes: Option<f64>,
 }
 
 pub struct DiskLoad {
@@ -68,6 +71,9 @@ pub struct ProcessResourceLoad {
     pub read_bytes_per_second: Option<f64>,
     pub write_bytes_per_second: Option<f64>,
     pub gpu_percent: Option<f64>,
+    /// Video memory held by this process, summed over GPUs. Windows counts
+    /// dedicated and shared usage, like Task Manager's "GPU memory".
+    pub gpu_memory_bytes: Option<f64>,
     /// Total attributed traffic, including on systems that only expose a combined counter.
     pub network_bytes_per_second: Option<f64>,
     pub receive_bytes_per_second: Option<f64>,
@@ -261,6 +267,11 @@ impl Sampler {
             let gpu_percent = old.and_then(|_| self.devices.process_gpu.get(&pid).copied());
             #[cfg(not(any(windows, target_os = "linux")))]
             let gpu_percent = None;
+            // Memory is a level, not a rate, so it needs no previous sample.
+            #[cfg(any(windows, target_os = "linux"))]
+            let gpu_memory_bytes = self.devices.process_gpu_memory.get(&pid).map(|&b| b as f64);
+            #[cfg(not(any(windows, target_os = "linux")))]
+            let gpu_memory_bytes = None;
             let name = process.name().to_string_lossy().into_owned();
             loads.push(ProcessResourceLoad {
                 app_id: app_id(process.exe(), &name),
@@ -281,6 +292,7 @@ impl Sampler {
                 #[cfg(not(windows))]
                 core_usage: None,
                 gpu_percent,
+                gpu_memory_bytes,
                 memory_bytes: current.memory.map(|bytes| bytes as f64),
                 read_bytes_per_second: rate(|c| c.read),
                 write_bytes_per_second: rate(|c| c.write),

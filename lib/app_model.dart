@@ -241,6 +241,18 @@ class AppModel extends ChangeNotifier {
   Future<bool> startDesktop({bool openPerformance = false}) async {
     _exitListener = AppLifecycleListener(
       onExitRequested: () async {
+        // Stop removing after the file at hand, so nothing is cut off
+        // halfway without the user knowing.
+        if (deletes.isNotEmpty) {
+          final running = deletes.first.done;
+          stopDeletes();
+          await running.timeout(
+            const Duration(seconds: 5),
+            onTimeout: () {
+              return const core.DeleteReport(deleted: [], freed: 0, failed: []);
+            },
+          );
+        }
         await preferences.pending;
         if (updates.ready && preferences.autoUpdates) {
           await updates.installOnExit();
@@ -275,9 +287,28 @@ class AppModel extends ChangeNotifier {
   Future<void> _checkIfDue() async {
     final last = preferences.lastCheck;
     final age = last == null ? null : DateTime.now().difference(last);
-    if (age != null && !age.isNegative && age < const Duration(days: 1)) return;
+    if (age != null && !age.isNegative && age < const Duration(hours: 6)) {
+      return;
+    }
     await checkUpdates();
   }
+
+  /// One click: download the update if needed, then quit and let the
+  /// installer open the new version.
+  Future<void> updateNow() async {
+    // A background download may be under way: wait for it.
+    for (var i = 0; updates.busy && i < 600; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    if (!updates.ready) {
+      await updates.check(download: true);
+      if (!updates.ready) return;
+    }
+    if (await updates.installNow()) exitApp();
+  }
+
+  @visibleForTesting
+  void Function() exitApp = () => exit(0);
 
   Future<void> checkUpdates() async {
     if (updates.busy || updates.ready) return;
@@ -644,7 +675,8 @@ class AppModel extends ChangeNotifier {
       (root.isEmpty || isInside(node.path, root)) &&
       node.id != rootNode?.id &&
       node.kind != core.EntryKind.smallFiles &&
-      node.protection == core.ProtectionState.none;
+      node.protection == core.ProtectionState.none &&
+      !isBeingDeleted(node.path);
 
   /// Removes the selection, reporting progress to [onProgress] as it goes.
   Future<core.DeleteReport> deleteSelection({
@@ -658,25 +690,115 @@ class AppModel extends ChangeNotifier {
     List<core.NodeView> items, {
     bool permanent = false,
     void Function(core.DeleteProgress)? onProgress,
-  }) async {
-    final paths = items.map((n) => n.path).toList();
-    late core.DeleteReport report;
-    await for (final p in core.deletePathsWithProgress(
-      paths: paths,
+  }) => queueDelete(items, permanent: permanent, onProgress: onProgress).done;
+
+  /// Removals waiting or running, oldest first. They run one at a time in
+  /// the background, so the app stays usable meanwhile.
+  final List<DeleteJob> deletes = [];
+
+  /// How far the running removal is. Separate from [notifyListeners] so
+  /// progress ten times a second does not rebuild the whole app.
+  final ValueNotifier<core.DeleteProgress?> deleteProgress = ValueNotifier(
+    null,
+  );
+
+  /// Whether the user asked to stop the removals.
+  bool stoppingDeletes = false;
+
+  /// Whether [path] is waiting to be removed or being removed.
+  bool isBeingDeleted(String path) => deletes.any(
+    (job) => job.paths.any((p) => p == path || isInside(path, p)),
+  );
+
+  /// Queues removing [items] and returns at once; [DeleteJob.done]
+  /// completes with the report.
+  DeleteJob queueDelete(
+    List<core.NodeView> items, {
+    bool permanent = false,
+    void Function(core.DeleteProgress)? onProgress,
+  }) {
+    final job = DeleteJob(
+      [for (final n in items) n.path],
       permanent: permanent,
-    )) {
-      if (p.report != null) {
-        report = p.report!;
-      } else {
-        onProgress?.call(p);
-      }
-    }
-    _reloadTree();
-    for (final p in report.deleted) {
+      onProgress: onProgress,
+    );
+    // Out of the selection while they go, so the user can pick what is next;
+    // what fails is ticked again afterwards.
+    for (final p in job.paths) {
       selection.removeWhere((key, _) => key == p || isInside(key, p));
     }
+    deletes.add(job);
     notifyListeners();
-    return report;
+    if (deletes.length == 1) unawaited(_runDeletes());
+    return job;
+  }
+
+  Future<void> _runDeletes() async {
+    while (deletes.isNotEmpty) {
+      final job = deletes.first;
+      var freed = 0;
+      core.DeleteReport? report;
+      try {
+        await for (final p in core.deletePathsWithProgress(
+          paths: job.paths,
+          permanent: job.permanent,
+        )) {
+          if (p.report != null) {
+            report = p.report!;
+            continue;
+          }
+          deleteProgress.value = p;
+          job.onProgress?.call(p);
+          // Let the treemap shrink as items go, not only at the end.
+          if (p.freed != freed) {
+            freed = p.freed;
+            rootNode = core.rootNode();
+            _findCurrent();
+            notifyListeners();
+          }
+        }
+      } catch (e) {
+        report = core.DeleteReport(
+          deleted: const [],
+          freed: freed,
+          failed: [
+            for (final p in job.paths) core.FailedDelete(path: p, reason: '$e'),
+          ],
+        );
+      }
+      report ??= core.DeleteReport(
+        deleted: const [],
+        freed: freed,
+        failed: const [],
+      );
+      deletes.remove(job);
+      deleteProgress.value = null;
+      if (deletes.isEmpty) stoppingDeletes = false;
+      // What failed and still exists stays ticked, so it can be retried.
+      for (final f in report.failed) {
+        final node = core.nodeAt(path: f.path);
+        if (node != null) selection[f.path] = node;
+      }
+      _reloadTree();
+      notifyListeners();
+      job._done.complete(report);
+    }
+  }
+
+  /// Stops the running removal after the file at hand and drops the ones
+  /// waiting. What is gone by then stays gone.
+  void stopDeletes() {
+    if (deletes.isEmpty) return;
+    stoppingDeletes = true;
+    core.cancelDelete();
+    for (final job in deletes.skip(1).toList()) {
+      deletes.remove(job);
+      job.dropped = true;
+      job._done.complete(
+        const core.DeleteReport(deleted: [], freed: 0, failed: []),
+      );
+    }
+    notifyListeners();
   }
 
   void protectSelection() {
@@ -794,6 +916,24 @@ class AppModel extends ChangeNotifier {
     performance.dispose();
     _lifecycle?.dispose();
     _scanSub?.cancel();
+    deleteProgress.dispose();
     super.dispose();
   }
+}
+
+/// One removal the user confirmed, waiting or running in the background.
+class DeleteJob {
+  DeleteJob(this.paths, {required this.permanent, this.onProgress});
+
+  final List<String> paths;
+  final bool permanent;
+  final void Function(core.DeleteProgress)? onProgress;
+
+  /// Dropped by [AppModel.stopDeletes] before it started.
+  bool dropped = false;
+
+  final Completer<core.DeleteReport> _done = Completer();
+
+  /// Completes with the report once the removal is over.
+  Future<core.DeleteReport> get done => _done.future;
 }

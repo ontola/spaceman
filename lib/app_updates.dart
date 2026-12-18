@@ -7,22 +7,38 @@ import 'package:flutter/foundation.dart';
 
 const _repo = 'ontola/spaceman';
 const _setup = 'SpaceMan-Windows-Setup.exe';
+const _dmg = 'SpaceMan-macOS.dmg';
 const _releases = 'https://github.com/$_repo/releases';
+
+/// On macOS only an app signed by this Apple team may replace SpaceMan.
+const appleTeamId = 'Q9WPWRTU7G';
+const _bundleId = 'io.ontola.spaceman';
 
 typedef WindowsUpdate = ({Uri url, int size, String sha256, String version});
 typedef PreparedUpdate = ({
-  Future<void> Function() install,
+  /// Starts the installer once SpaceMan has quit; relaunch opens the new
+  /// version afterwards.
+  Future<void> Function({bool relaunch}) install,
   Future<void> Function() discard,
 });
 
 /// Check only published, stable releases. An update is never launched during
 /// a check, and leaving the app running in the tray doesn't count as exit.
+///
+/// Signed installations download a verified update in the background. It
+/// installs when SpaceMan quits, or right away with [installNow].
 class AppUpdates extends ChangeNotifier {
   AppUpdates({
     Future<Map<String, dynamic>> Function()? latest,
     Future<PreparedUpdate?> Function(WindowsUpdate)? prepare,
   }) : _latest = latest ?? _latestRelease,
-       _prepare = prepare ?? (Platform.isWindows ? _prepareWindows : null);
+       _prepare =
+           prepare ??
+           (Platform.isWindows
+               ? _prepareWindows
+               : Platform.isMacOS
+               ? _prepareMac
+               : null);
 
   final Future<Map<String, dynamic>> Function() _latest;
   final Future<PreparedUpdate?> Function(WindowsUpdate)? _prepare;
@@ -31,10 +47,22 @@ class AppUpdates extends ChangeNotifier {
   int _generation = 0;
 
   // Checked against pubspec.yaml in app_updates_test.dart and the tag in CI.
-  String get version => '0.3.1';
+  String get version => '0.3.2';
   String? availableVersion;
   String? status;
   bool busy = false;
+
+  /// The user chose Later; the banner returns for a newer version or at the
+  /// next start.
+  String? dismissedVersion;
+  bool get showBanner =>
+      availableVersion != null && availableVersion != dismissedVersion;
+
+  void dismiss() {
+    dismissedVersion = availableVersion;
+    notifyListeners();
+  }
+
   bool get ready => _pending != null;
   bool get automaticSupported => _prepare != null;
   String get downloadUrl => availableVersion == null
@@ -68,7 +96,7 @@ class AppUpdates extends ChangeNotifier {
       status = 'SpaceMan $next is available.';
       final prepare = _prepare;
       if (!download || prepare == null) return;
-      final update = _windowsAsset(release, next);
+      final update = _asset(release, next, Platform.isMacOS ? _dmg : _setup);
       if (update == null) {
         status = 'No verified installer is available. See the release page.';
         return;
@@ -83,7 +111,10 @@ class AppUpdates extends ChangeNotifier {
       }
       _pending = staged;
       status = ready
-          ? 'SpaceMan $next will install when you quit.'
+          ? 'SpaceMan $next is ready. It installs when you restart or quit.'
+          : Platform.isMacOS
+          ? 'This copy cannot update itself. Move SpaceMan to Applications, '
+                'or download the release.'
           : 'Automatic updates require a signed installation for your Windows account. '
                 'Download the release manually.';
     } on Exception {
@@ -107,16 +138,27 @@ class AppUpdates extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> installOnExit() async {
+  Future<void> installOnExit() => _install(relaunch: false);
+
+  /// Starts the installer, which opens the new version once SpaceMan has
+  /// quit. Returns false when nothing was started; otherwise the caller
+  /// quits.
+  Future<bool> installNow() => _install(relaunch: true);
+
+  Future<bool> _install({required bool relaunch}) async {
     _generation++;
     final pending = _pending;
     _pending = null;
-    if (pending == null) return;
+    if (pending == null) return false;
     try {
-      await pending.install();
+      await pending.install(relaunch: relaunch);
+      return true;
     } on Exception {
       // If the helper cannot start, leave the current installation intact.
       await pending.discard();
+      status = 'Could not start the update. Try again later.';
+      if (!_disposed) notifyListeners();
+      return false;
     }
   }
 
@@ -138,13 +180,17 @@ bool _newer(String next, String current) {
   return false;
 }
 
-WindowsUpdate? _windowsAsset(Map<String, dynamic> release, String version) {
-  final url = Uri.parse('$_releases/download/v$version/$_setup');
+WindowsUpdate? _asset(
+  Map<String, dynamic> release,
+  String version,
+  String name,
+) {
+  final url = Uri.parse('$_releases/download/v$version/$name');
   final assets = release['assets'];
   if (assets is! List) return null;
   for (final asset in assets) {
     if (asset is! Map ||
-        asset['name'] != _setup ||
+        asset['name'] != name ||
         asset['browser_download_url'] != url.toString()) {
       continue;
     }
@@ -278,11 +324,14 @@ Future<PreparedUpdate?> _prepareWindows(WindowsUpdate update) async {
     }
     return (
       discard: discard,
-      install: () async {
+      install: ({bool relaunch = false}) async {
         await Process.start(
           shell,
           command(_applyOnExit),
-          environment: environment,
+          environment: {
+            ...environment,
+            'SPACEMAN_RELAUNCH': relaunch ? '1' : '0',
+          },
           mode: ProcessStartMode.detached,
         );
       },
@@ -332,9 +381,142 @@ try {
     r'''
   $arguments = '/CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS'
   Start-Process -FilePath $path -ArgumentList $arguments -WindowStyle Hidden -Wait
+  if ($env:SPACEMAN_RELAUNCH -eq '1') { Start-Process -FilePath $env:SPACEMAN_APP }
 } finally {
   if ($lock) { $lock.Dispose() }
   [IO.File]::Delete($path)
   [IO.Directory]::Delete([IO.Path]::GetDirectoryName($path))
 }
+''';
+
+/// .../SpaceMan.app/Contents/MacOS/SpaceMan -> .../SpaceMan.app
+String get _macBundle =>
+    File(Platform.resolvedExecutable).parent.parent.parent.path;
+
+Future<String> _run(String exe, List<String> args) async {
+  final r = await Process.run(exe, args).timeout(const Duration(seconds: 120));
+  if (r.exitCode != 0) throw ProcessException(exe, args, '${r.stderr}');
+  return '${r.stdout}${r.stderr}';
+}
+
+/// Whether [app] is signed by Ontola's Developer ID and intact.
+Future<bool> _ourMacApp(String app) async {
+  try {
+    await _run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
+    final details = await _run('/usr/bin/codesign', [
+      '-dv',
+      '--verbose=2',
+      app,
+    ]);
+    return details.contains('TeamIdentifier=$appleTeamId') &&
+        details.contains('Identifier=$_bundleId');
+  } on Exception {
+    return false;
+  }
+}
+
+/// Downloads the disk image, checks its SHA-256, copies the app next to the
+/// installed one (same volume, so the swap is a rename) and checks that the
+/// copy is ours and the expected version. Returns null when this copy cannot
+/// replace itself: run from the disk image, a folder the user cannot write
+/// to, or a build that Ontola did not sign.
+Future<PreparedUpdate?> _prepareMac(WindowsUpdate update) async {
+  final bundle = _macBundle;
+  final parent = File(bundle).parent.path;
+  if (!bundle.endsWith('.app') ||
+      bundle.startsWith('/Volumes/') ||
+      bundle.contains('/AppTranslocation/')) {
+    return null;
+  }
+  try {
+    final probe = File('$parent/.spaceman-write-test-$pid');
+    probe.writeAsStringSync('');
+    probe.deleteSync();
+  } on FileSystemException {
+    return null;
+  }
+  if (!await _ourMacApp(bundle)) return null;
+
+  final folder = await Directory.systemTemp.createTemp('SpaceMan-');
+  final dmg = File('${folder.path}/$_dmg');
+  final staged = Directory('$parent/.SpaceMan-update.app');
+  Future<void> discard() async {
+    for (final dir in [folder, staged]) {
+      try {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      } on FileSystemException {
+        // Left behind; the next update replaces it.
+      }
+    }
+  }
+
+  try {
+    final output = dmg.openWrite();
+    try {
+      if (await _fetch(update.url, update.size, output.add) != update.size) {
+        throw const HttpException('Incomplete download.');
+      }
+    } finally {
+      await output.close();
+    }
+    final sum = await _run('/usr/bin/shasum', ['-a', '256', dmg.path]);
+    if (sum.split(' ').first.trim() != update.sha256) {
+      throw const FormatException('Unexpected disk image hash.');
+    }
+    final mount = '${folder.path}/mnt';
+    await _run('/usr/bin/hdiutil', [
+      'attach',
+      '-nobrowse',
+      '-readonly',
+      '-noautoopen',
+      '-mountpoint',
+      mount,
+      dmg.path,
+    ]);
+    try {
+      if (await staged.exists()) await staged.delete(recursive: true);
+      await _run('/usr/bin/ditto', ['$mount/SpaceMan.app', staged.path]);
+    } finally {
+      await Process.run('/usr/bin/hdiutil', ['detach', mount, '-force']);
+    }
+    await dmg.delete();
+    final version = (await _run('/usr/libexec/PlistBuddy', [
+      '-c',
+      'Print :CFBundleShortVersionString',
+      '${staged.path}/Contents/Info.plist',
+    ])).trim();
+    if (version != update.version || !await _ourMacApp(staged.path)) {
+      throw const FormatException('Unexpected app.');
+    }
+    return (
+      discard: discard,
+      install: ({bool relaunch = false}) async {
+        await Process.start('/bin/sh', [
+          '-c',
+          _swapMac,
+          'sh',
+          staged.path,
+          bundle,
+          relaunch ? '1' : '0',
+          '$pid',
+          folder.path,
+        ], mode: ProcessStartMode.detached);
+      },
+    );
+  } catch (_) {
+    await discard();
+    rethrow;
+  }
+}
+
+// Waits for SpaceMan to quit, swaps the apps, and puts the old one back if
+// that fails halfway. Paths are passed as arguments, never in the script.
+const _swapMac = r'''
+while kill -0 "$4" 2>/dev/null; do sleep 0.2; done
+old="$2.old.$$"
+if mv "$2" "$old"; then
+  if mv "$1" "$2"; then rm -rf "$old"; touch "$2"; else mv "$old" "$2"; fi
+fi
+rm -rf "$5"
+[ "$3" = 1 ] && open "$2"
 ''';

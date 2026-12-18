@@ -47,6 +47,9 @@ class FakeCore implements RustLibApi {
   DeleteReport Function(List<String> paths)? deleteReport;
   int cancelledDeletes = 0;
 
+  /// When set, removals hold before their report until it completes.
+  Completer<void>? deleteGate;
+
   void reset({String root = '/home/u', Map<String, int> files = const {}}) {
     this.root = root;
     _paths
@@ -75,6 +78,7 @@ class FakeCore implements RustLibApi {
     deleteSteps = [];
     deleteReport = null;
     cancelledDeletes = 0;
+    deleteGate = null;
   }
 
   void _add(String path, int size) {
@@ -236,6 +240,7 @@ class FakeCore implements RustLibApi {
     for (final step in deleteSteps) {
       yield step;
     }
+    await deleteGate?.future;
     yield DeleteProgress(
       done: paths.length,
       total: 0,

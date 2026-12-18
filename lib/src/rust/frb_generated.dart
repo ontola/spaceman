@@ -1051,11 +1051,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   GpuLoad dco_decode_gpu_load(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return GpuLoad(
       name: dco_decode_String(arr[0]),
       busyPercent: dco_decode_opt_box_autoadd_f_64(arr[1]),
+      memoryBytes: dco_decode_opt_box_autoadd_f_64(arr[2]),
     );
   }
 
@@ -1231,8 +1232,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ProcessResourceLoad dco_decode_process_resource_load(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 15)
-      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
+    if (arr.length != 16)
+      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
     return ProcessResourceLoad(
       appId: dco_decode_String(arr[0]),
       executablePath: dco_decode_opt_String(arr[1]),
@@ -1246,9 +1247,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       readBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[9]),
       writeBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[10]),
       gpuPercent: dco_decode_opt_box_autoadd_f_64(arr[11]),
-      networkBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[12]),
-      receiveBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[13]),
-      sendBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[14]),
+      gpuMemoryBytes: dco_decode_opt_box_autoadd_f_64(arr[12]),
+      networkBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[13]),
+      receiveBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[14]),
+      sendBytesPerSecond: dco_decode_opt_box_autoadd_f_64(arr[15]),
     );
   }
 
@@ -1530,7 +1532,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_name = sse_decode_String(deserializer);
     var var_busyPercent = sse_decode_opt_box_autoadd_f_64(deserializer);
-    return GpuLoad(name: var_name, busyPercent: var_busyPercent);
+    var var_memoryBytes = sse_decode_opt_box_autoadd_f_64(deserializer);
+    return GpuLoad(
+      name: var_name,
+      busyPercent: var_busyPercent,
+      memoryBytes: var_memoryBytes,
+    );
   }
 
   @protected
@@ -1852,6 +1859,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_readBytesPerSecond = sse_decode_opt_box_autoadd_f_64(deserializer);
     var var_writeBytesPerSecond = sse_decode_opt_box_autoadd_f_64(deserializer);
     var var_gpuPercent = sse_decode_opt_box_autoadd_f_64(deserializer);
+    var var_gpuMemoryBytes = sse_decode_opt_box_autoadd_f_64(deserializer);
     var var_networkBytesPerSecond = sse_decode_opt_box_autoadd_f_64(
       deserializer,
     );
@@ -1872,6 +1880,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       readBytesPerSecond: var_readBytesPerSecond,
       writeBytesPerSecond: var_writeBytesPerSecond,
       gpuPercent: var_gpuPercent,
+      gpuMemoryBytes: var_gpuMemoryBytes,
       networkBytesPerSecond: var_networkBytesPerSecond,
       receiveBytesPerSecond: var_receiveBytesPerSecond,
       sendBytesPerSecond: var_sendBytesPerSecond,
@@ -2180,6 +2189,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.name, serializer);
     sse_encode_opt_box_autoadd_f_64(self.busyPercent, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.memoryBytes, serializer);
   }
 
   @protected
@@ -2465,6 +2475,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_f_64(self.readBytesPerSecond, serializer);
     sse_encode_opt_box_autoadd_f_64(self.writeBytesPerSecond, serializer);
     sse_encode_opt_box_autoadd_f_64(self.gpuPercent, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.gpuMemoryBytes, serializer);
     sse_encode_opt_box_autoadd_f_64(self.networkBytesPerSecond, serializer);
     sse_encode_opt_box_autoadd_f_64(self.receiveBytesPerSecond, serializer);
     sse_encode_opt_box_autoadd_f_64(self.sendBytesPerSecond, serializer);
