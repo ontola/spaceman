@@ -15,14 +15,15 @@ Map<String, dynamic> release({
   String? url,
   String? digest,
   int size = 123,
+  String name = setup,
 }) => {
   'draft': draft,
   'prerelease': prerelease,
   'tag_name': tag,
   'assets': [
     {
-      'name': setup,
-      'browser_download_url': url ?? '$releases/download/$tag/$setup',
+      'name': name,
+      'browser_download_url': url ?? '$releases/download/$tag/$name',
       'size': size,
       'digest': digest ?? 'sha256:${'a' * 64}',
     },
@@ -45,6 +46,7 @@ void main() {
 
   test('a manual check offers only the official release page', () async {
     final updates = AppUpdates(
+      macOS: false,
       latest: () async => release(),
       prepare: (_) => fail('A manual check should not download an installer'),
     );
@@ -71,6 +73,7 @@ void main() {
       <String, dynamic>{},
     ]) {
       final updates = AppUpdates(
+        macOS: false,
         latest: () async => data,
         prepare: (_) => fail('Not a new stable release'),
       );
@@ -93,6 +96,7 @@ void main() {
       release()..remove('assets'),
     ]) {
       final updates = AppUpdates(
+        macOS: false,
         latest: () async => data,
         prepare: (_) => fail('Invalid installer metadata'),
       );
@@ -108,6 +112,7 @@ void main() {
     var installs = 0;
     var requests = 0;
     final updates = AppUpdates(
+      macOS: false,
       latest: () async {
         requests++;
         return release();
@@ -146,6 +151,7 @@ void main() {
         final finished = Completer<void>();
         var discarded = false;
         final updates = AppUpdates(
+          macOS: false,
           latest: () async => release(),
           prepare: (_) async {
             started.complete();
@@ -178,6 +184,7 @@ void main() {
     () async {
       var online = false;
       final updates = AppUpdates(
+        macOS: false,
         latest: () async {
           if (!online) throw const SocketException('offline');
           return release();
@@ -199,6 +206,7 @@ void main() {
   test('Restart to update installs once and reopens SpaceMan', () async {
     final relaunches = <bool>[];
     final updates = AppUpdates(
+      macOS: false,
       latest: () async => release(),
       prepare: (_) async => (
         install: ({bool relaunch = false}) async => relaunches.add(relaunch),
@@ -216,7 +224,10 @@ void main() {
 
   test('Later hides the banner until a newer version', () async {
     var tag = 'v$version';
-    final updates = AppUpdates(latest: () async => release(tag: tag));
+    final updates = AppUpdates(
+      macOS: false,
+      latest: () async => release(tag: tag),
+    );
     addTearDown(updates.dispose);
     await updates.check();
     expect(updates.showBanner, isTrue);
@@ -227,5 +238,25 @@ void main() {
     tag = 'v9.11.0';
     await updates.check();
     expect(updates.showBanner, isTrue);
+  });
+
+  test('macOS looks for the disk image, not the Windows installer', () async {
+    const dmg = 'SpaceMan-macOS.dmg';
+    for (final (name, found) in [(dmg, true), (setup, false)]) {
+      final updates = AppUpdates(
+        macOS: true,
+        latest: () async => release(name: name),
+        prepare: (asset) async {
+          expect(asset.url.toString(), '$releases/download/v$version/$dmg');
+          return (
+            install: ({bool relaunch = false}) async {},
+            discard: () async {},
+          );
+        },
+      );
+      await updates.check(download: true);
+      expect(updates.ready, found);
+      updates.dispose();
+    }
   });
 }

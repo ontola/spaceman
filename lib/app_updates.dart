@@ -31,7 +31,9 @@ class AppUpdates extends ChangeNotifier {
   AppUpdates({
     Future<Map<String, dynamic>> Function()? latest,
     Future<PreparedUpdate?> Function(WindowsUpdate)? prepare,
+    bool? macOS,
   }) : _latest = latest ?? _latestRelease,
+       _macOS = macOS ?? Platform.isMacOS,
        _prepare =
            prepare ??
            (Platform.isWindows
@@ -41,13 +43,16 @@ class AppUpdates extends ChangeNotifier {
                : null);
 
   final Future<Map<String, dynamic>> Function() _latest;
+
+  /// Which download to look for: the disk image or the Windows installer.
+  final bool _macOS;
   final Future<PreparedUpdate?> Function(WindowsUpdate)? _prepare;
   PreparedUpdate? _pending;
   bool _disposed = false;
   int _generation = 0;
 
   // Checked against pubspec.yaml in app_updates_test.dart and the tag in CI.
-  String get version => '0.3.2';
+  String get version => '0.3.3';
   String? availableVersion;
   String? status;
   bool busy = false;
@@ -96,7 +101,7 @@ class AppUpdates extends ChangeNotifier {
       status = 'SpaceMan $next is available.';
       final prepare = _prepare;
       if (!download || prepare == null) return;
-      final update = _asset(release, next, Platform.isMacOS ? _dmg : _setup);
+      final update = _asset(release, next, _macOS ? _dmg : _setup);
       if (update == null) {
         status = 'No verified installer is available. See the release page.';
         return;
@@ -112,7 +117,7 @@ class AppUpdates extends ChangeNotifier {
       _pending = staged;
       status = ready
           ? 'SpaceMan $next is ready. It installs when you restart or quit.'
-          : Platform.isMacOS
+          : _macOS
           ? 'This copy cannot update itself. Move SpaceMan to Applications, '
                 'or download the release.'
           : 'Automatic updates require a signed installation for your Windows account. '
