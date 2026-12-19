@@ -288,6 +288,28 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
+  testWidgets('Ctrl+, opens Settings once', (tester) async {
+    final model = AppModel()
+      ..root = core.root
+      ..rootNode = core.node(core.root)
+      ..treemap = false;
+    addTearDown(model.dispose);
+    await tester.pumpWidget(SpaceManApp(model: model));
+    await tester.pumpAndSettle();
+    Future<void> shortcut() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.comma);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    await shortcut();
+    expect(find.text('Settings'), findsOneWidget);
+    // Again while open: still one dialog.
+    await shortcut();
+    expect(find.text('Settings'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
   for (final width in [390.0, 1200.0]) {
     testWidgets(
       'settings and update choices from Performance at width $width',
