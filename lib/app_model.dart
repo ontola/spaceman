@@ -11,8 +11,11 @@ import 'package:path_provider/path_provider.dart';
 import 'app_preferences.dart';
 import 'app_updates.dart';
 import 'desktop_integration.dart';
+import 'diagnostics.dart';
 import 'drives.dart';
+import 'format.dart';
 import 'paths.dart';
+import 'process_history.dart';
 import 'performance_recorder.dart';
 import 'platform.dart';
 import 'src/rust/api/spaceman.dart' as core;
@@ -57,6 +60,9 @@ class AppModel extends ChangeNotifier {
   final preferences = AppPreferences();
   final DesktopIntegration desktop;
   final AppUpdates updates;
+
+  /// Set by the app entry point; tests and previews send nothing.
+  Diagnostics? diagnostics;
   Timer? _updateTimer;
   AppLifecycleListener? _exitListener;
   bool _prepared = false;
@@ -133,6 +139,15 @@ class AppModel extends ChangeNotifier {
 
   static const performanceTab = 3;
   static const appsTab = 4;
+
+  /// The open tab, by its label, for feedback.
+  String get screenName => switch (tab) {
+    0 => 'Explore',
+    1 => 'Clean up',
+    2 => 'Do not touch',
+    performanceTab => 'Performance',
+    _ => 'Apps',
+  };
 
   /// Android: whether SpaceMan may read app sizes (usage access), unknown
   /// until checked.
@@ -249,7 +264,13 @@ class AppModel extends ChangeNotifier {
     final background = await desktop.initialize(
       tray: preferences.tray,
       onOpenPerformance: openMonitor,
+      onMenuBarMetric: (name) {
+        for (final m in MenuBarMetric.values) {
+          if (m.name == name) setMenuBarMetric(m);
+        }
+      },
     );
+    performance.addListener(updateMenuBar);
     if (background || openPerformance) tab = performanceTab;
     if (preferences.globalMonitorShortcut) {
       monitorShortcutActive = await desktop.setMonitorShortcut(true);
@@ -302,6 +323,81 @@ class AppModel extends ChangeNotifier {
     await updates.check(
       download: preferences.autoUpdates && updates.automaticSupported,
     );
+  }
+
+  DateTime? _menuBarFrame;
+  MenuBarMetric? _menuBarShown;
+
+  /// Sends the chosen metric to the menu bar after each new reading.
+  void updateMenuBar({bool force = false}) {
+    if (force) _menuBarShown = null;
+    final metric = preferences.tray
+        ? preferences.menuBarMetric
+        : MenuBarMetric.icon;
+    final last = performance.frames.lastOrNull;
+    if (metric == _menuBarShown && last?.time == _menuBarFrame) return;
+    _menuBarShown = metric;
+    _menuBarFrame = last?.time;
+    if (metric == MenuBarMetric.icon) {
+      unawaited(desktop.setMenuBarStatus(metric: metric.name));
+      return;
+    }
+    // About a minute of live readings, since the last gap.
+    final frames = <ProcessHistoryFrame>[];
+    for (final frame in performance.frames.reversed) {
+      if (frames.length == menuBarSamples || frame.restored) break;
+      frames.add(frame);
+      if (frame.gapBefore) break;
+    }
+    final values = [
+      for (final f in frames.reversed) menuBarValue(metric, f) ?? 0,
+    ];
+    final current = frames.isEmpty ? 0.0 : values.last;
+    // Network has no fixed maximum: scale to the busiest moment, at least
+    // 1 MB/s, so an idle connection stays a flat line.
+    final scale = metric == MenuBarMetric.network
+        ? values.fold(1e6, math.max)
+        : 100.0;
+    unawaited(
+      desktop.setMenuBarStatus(
+        metric: metric.name,
+        title: metric.label,
+        label: metric == MenuBarMetric.network
+            ? '${formatBytes(current.round())}/s'
+            : '${current.round()}%',
+        history: [for (final v in values) (v / scale * 100).clamp(0, 100)],
+      ),
+    );
+  }
+
+  /// The reading of [metric] in [frame]: a percentage, or bytes per second
+  /// for the network. The busiest GPU or disk counts.
+  static double? menuBarValue(MenuBarMetric metric, ProcessHistoryFrame f) {
+    double? busiest(Iterable<double?> values) {
+      final known = values.nonNulls;
+      return known.isEmpty ? null : known.reduce(math.max);
+    }
+
+    return switch (metric) {
+      MenuBarMetric.cpu => f.cpuPercent,
+      MenuBarMetric.gpu => busiest(f.gpus.map((g) => g.busyPercent)),
+      MenuBarMetric.memory => f.memoryPercent,
+      MenuBarMetric.disk => busiest(f.disks.map((d) => d.busyPercent)),
+      MenuBarMetric.network =>
+        f.receiveBytesPerSecond == null && f.sendBytesPerSecond == null
+            ? null
+            : (f.receiveBytesPerSecond ?? 0) + (f.sendBytesPerSecond ?? 0),
+      MenuBarMetric.icon => null,
+    };
+  }
+
+  static const menuBarSamples = 30;
+
+  void setMenuBarMetric(MenuBarMetric metric) {
+    preferences.menuBarMetric = metric;
+    unawaited(preferences.save());
+    updateMenuBar();
+    notifyListeners();
   }
 
   void setAutoUpdates(bool enabled) {

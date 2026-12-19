@@ -14,6 +14,8 @@
   <link rel="icon" href="logo.png">
   <link rel="stylesheet" href="style.css">
   <script defer src="preview.js"></script>
+  <!-- Cookieless visit counts on Ontola's own Umami server. -->
+  <script defer src="https://stats.ontola.io/script.js" data-website-id="1032a7b7-ac5b-4afd-8f97-e11867c2dfbc"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -151,18 +153,18 @@
       <div class="wrap">
         <p class="eyebrow">Downloads</p>
         <h2>Get SpaceMan</h2>
-        <p class="sub">Get the latest stable release for your device. On Windows, you can also <a href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-Windows-Portable.zip">download the portable ZIP</a>.</p>
+        <p class="sub">Get the latest stable release for your device. On Windows, you can also <a data-umami-event="download" data-umami-event-os="windows-portable" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-Windows-Portable.zip">download the portable ZIP</a>.</p>
         <div class="downloads">
-          <a data-os="windows" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-Windows-Setup.exe">
+          <a data-os="windows" data-umami-event="download" data-umami-event-os="windows" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-Windows-Setup.exe">
             <span>Windows<small>Setup · .exe</small></span><svg aria-hidden="true"><use href="#download"/></svg>
           </a>
-          <a data-os="mac" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-macOS.dmg">
+          <a data-os="mac" data-umami-event="download" data-umami-event-os="mac" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-macOS.dmg">
             <span>macOS<small>Disk image · .dmg</small></span><svg aria-hidden="true"><use href="#download"/></svg>
           </a>
-          <a data-os="linux" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-Linux-x86_64.AppImage">
+          <a data-os="linux" data-umami-event="download" data-umami-event-os="linux" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-Linux-x86_64.AppImage">
             <span>Linux<small>x86_64 · AppImage</small></span><svg aria-hidden="true"><use href="#download"/></svg>
           </a>
-          <a data-os="android" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-Android.apk">
+          <a data-os="android" data-umami-event="download" data-umami-event-os="android" href="https://github.com/ontola/spaceman/releases/latest/download/SpaceMan-Android.apk">
             <span>Android<small>Direct install · .apk</small></span><svg aria-hidden="true"><use href="#download"/></svg>
           </a>
         </div>
@@ -212,9 +214,20 @@
             <summary>Can I undo a cleanup?</summary>
             <p>On desktop, use the Trash or Recycle Bin to restore items you moved there. Permanent deletion and Android cleanup cannot be undone. SpaceMan only removes items you select.</p>
           </details>
-          <details>
+          <details id="privacy">
             <summary>Does my data leave my device?</summary>
-            <p>Your scans and process history stay on your device. Update checks contact GitHub for release information. SpaceMan has no accounts or tracking.</p>
+            <p>Your scans, file names and process history stay on your device. SpaceMan has no accounts and does not track how you use it. Only these things go out:</p>
+            <ul>
+              <li><b>Update checks</b> ask GitHub for release information.</li>
+              <li><b>Feedback</b> you send from Settings goes to Ontola through <a href="https://sentry.io">Sentry</a>: your message, your email if you add it, and the app version, system and open screen. The form shows exactly what is sent along.</li>
+              <li><b>Crash reports</b> are off until you turn them on in Settings. They contain the error, where in SpaceMan's code it happened, and the SpaceMan and system version. File and folder names are removed first.</li>
+            </ul>
+            <p>For feedback and crash reports, Sentry also derives an approximate location, such as a city, from your internet address.</p>
+            <p>This website counts visits and download clicks with <a href="https://umami.is">Umami</a> on Ontola's own server in the EU. It sets no cookies and stores no IP addresses. To see or remove feedback you sent, ask through <b>Send feedback</b> with the same email address.</p>
+          </details>
+          <details id="feedback">
+            <summary>How do I report a bug or suggest a feature?</summary>
+            <p>In SpaceMan, open Settings and choose <b>Send feedback</b>. You can also open an <a href="https://github.com/ontola/spaceman/issues">issue on GitHub</a>, where everyone can read it. Report security problems through <b>Send feedback</b>, which only Ontola reads, not in a public issue.</p>
           </details>
           <details>
             <summary>How does SpaceMan compare with other disk tools?</summary>
@@ -239,6 +252,8 @@
     <div class="wrap">
       <a class="brand" href="#top"><img src="logo.png" width="36" height="36" alt="">SpaceMan</a>
       <span>Made by <a href="https://ontola.io">Ontola</a> · MIT license</span>
+      <a href="#privacy">Privacy</a>
+      <a href="#feedback">Feedback</a>
       <a href="https://github.com/ontola/spaceman">Source on GitHub</a>
     </div>
   </footer>

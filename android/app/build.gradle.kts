@@ -27,9 +27,16 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appName"] = "SpaceMan"
     }
 
     buildTypes {
+        // A local debug build installs next to the released app, under its
+        // own ID and a recognizable name.
+        debug {
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["appName"] = "SpaceMan (debug)"
+        }
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.

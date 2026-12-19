@@ -1,0 +1,225 @@
+import Cocoa
+import FlutterMacOS
+
+/// The menu bar icon. With it on, closing the window keeps SpaceMan running
+/// (and recording performance) without a Dock icon until the window is
+/// opened again from the menu bar.
+final class DesktopIntegration: NSObject {
+  static private(set) var shared: DesktopIntegration?
+
+  private let window: NSWindow
+  private let channel: FlutterMethodChannel
+  private var statusItem: NSStatusItem?
+  /// What the menu bar shows, as named in Dart's MenuBarMetric.
+  private var metric = "cpu"
+  private static let metrics = [
+    ("cpu", "CPU"), ("gpu", "GPU"), ("memory", "Memory"), ("disk", "Disk"),
+    ("network", "Network"), ("icon", "Icon only"),
+  ]
+
+  var keepsRunning: Bool { statusItem != nil }
+
+  static func attach(window: NSWindow, messenger: FlutterBinaryMessenger) {
+    shared = DesktopIntegration(window: window, messenger: messenger)
+  }
+
+  private init(window: NSWindow, messenger: FlutterBinaryMessenger) {
+    self.window = window
+    channel = FlutterMethodChannel(name: "spaceman/desktop", binaryMessenger: messenger)
+    super.init()
+    channel.setMethodCallHandler { [weak self] call, result in
+      self?.handle(call, result: result)
+    }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(windowWillClose),
+      name: NSWindow.willCloseNotification, object: window)
+  }
+
+  private func handle(_ call: FlutterMethodCall, result: FlutterResult) {
+    switch call.method {
+    case "initialize":
+      setStatusItem(call.arguments as? Bool == true)
+      // SpaceMan has no login item on macOS, so it always starts visible.
+      result(false)
+    case "configure":
+      guard let settings = call.arguments as? [String: Any],
+        let tray = settings["tray"] as? Bool
+      else {
+        result(FlutterError(code: "settings", message: "Missing settings.", details: nil))
+        return
+      }
+      setStatusItem(tray)
+      result(nil)
+    case "setStatus":
+      let status = call.arguments as? [String: Any]
+      metric = status?["metric"] as? String ?? metric
+      showStatus(
+        title: status?["title"] as? String,
+        label: status?["label"] as? String,
+        history: (status?["history"] as? [NSNumber])?.map(\.doubleValue) ?? [])
+      result(nil)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func setStatusItem(_ enabled: Bool) {
+    if enabled == keepsRunning { return }
+    if !enabled {
+      NSStatusBar.system.removeStatusItem(statusItem!)
+      statusItem = nil
+      if !window.isVisible { open(performance: false) }
+      return
+    }
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    item.button?.imagePosition = .imageLeading
+    // Click opens Performance; right-click or Control-click shows the menu.
+    item.button?.target = self
+    item.button?.action = #selector(statusItemClicked)
+    item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+    statusItem = item
+    showStatus(title: nil, label: nil, history: [])
+  }
+
+  /// The logo, or a live graph with the current percentage of a metric.
+  private func showStatus(title: String?, label: String?, history: [Double]) {
+    guard let button = statusItem?.button else { return }
+    guard let value = label else {
+      button.image = Self.icon()
+      button.title = ""
+      button.toolTip = "SpaceMan"
+      return
+    }
+    button.image = Self.graph(history)
+    button.attributedTitle = NSAttributedString(
+      string: value,
+      attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)])
+    button.toolTip = "SpaceMan · \(title ?? "") \(value)"
+  }
+
+  private func menu() -> NSMenu {
+    let menu = NSMenu()
+    let open = NSMenuItem(title: "Open SpaceMan", action: #selector(openApp), keyEquivalent: "")
+    let performance = NSMenuItem(
+      title: "Open Performance", action: #selector(openPerformance), keyEquivalent: "")
+    let quit = NSMenuItem(title: "Quit SpaceMan", action: #selector(quit), keyEquivalent: "q")
+    for item in [open, performance, quit] { item.target = self }
+    menu.addItem(open)
+    menu.addItem(performance)
+    menu.addItem(.separator())
+    let heading = NSMenuItem(title: "Show in Menu Bar", action: nil, keyEquivalent: "")
+    heading.isEnabled = false
+    menu.addItem(heading)
+    for (id, title) in Self.metrics {
+      let item = NSMenuItem(title: title, action: #selector(chooseMetric), keyEquivalent: "")
+      item.target = self
+      item.representedObject = id
+      item.state = id == metric ? .on : .off
+      item.indentationLevel = 1
+      menu.addItem(item)
+    }
+    menu.addItem(.separator())
+    menu.addItem(quit)
+    return menu
+  }
+
+  @objc private func chooseMetric(_ sender: NSMenuItem) {
+    guard let id = sender.representedObject as? String else { return }
+    metric = id
+    channel.invokeMethod("setMenuBarMetric", arguments: id)
+  }
+
+  @objc private func statusItemClicked() {
+    guard let item = statusItem, let button = item.button else { return }
+    let event = NSApp.currentEvent
+    if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+      // A menu set only for this click, so a plain click stays a click.
+      item.menu = menu()
+      button.performClick(nil)
+      item.menu = nil
+    } else {
+      open(performance: true)
+    }
+  }
+
+  @objc private func openApp() { open(performance: false) }
+  @objc private func openPerformance() { open(performance: true) }
+
+  // Goes through applicationShouldTerminate, so Flutter can finish
+  // outstanding samples and install a pending update.
+  @objc private func quit() { NSApp.terminate(nil) }
+
+  func open(performance: Bool) {
+    if performance { channel.invokeMethod("openPerformance", arguments: nil) }
+    NSApp.setActivationPolicy(.regular)
+    if window.isMiniaturized { window.deminiaturize(nil) }
+    window.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+  }
+
+  // The window is not released when closed, so it can come back as is.
+  @objc private func windowWillClose(_ notification: Notification) {
+    if keepsRunning { NSApp.setActivationPolicy(.accessory) }
+  }
+
+  /// A template image, so macOS tints it for light, dark and highlighted
+  /// menu bars: the logo's astronaut, a helmet with ear pieces on a collar
+  /// and the treemap in the visor.
+  private static func icon() -> NSImage {
+    let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+      guard let context = NSGraphicsContext.current else { return false }
+      NSColor.black.set()
+      func rect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat) {
+        NSBezierPath(roundedRect: NSRect(x: x, y: y, width: w, height: h), xRadius: r, yRadius: r)
+          .fill()
+      }
+      // Ear pieces, then the helmet, cut flat just above the collar.
+      rect(0.6, 7.6, 2.2, 4.6, 1)
+      rect(15.2, 7.6, 2.2, 4.6, 1)
+      NSGraphicsContext.saveGraphicsState()
+      NSRect(x: 0, y: 4.4, width: 18, height: 14).clip()
+      NSBezierPath(ovalIn: NSRect(x: 2, y: 3.2, width: 14, height: 14.4)).fill()
+      NSGraphicsContext.restoreGraphicsState()
+      rect(3.2, 0.4, 11.6, 3.2, 1.5)
+      // The visor is see-through, with the treemap tiles inside.
+      context.compositingOperation = .clear
+      rect(4.2, 6.4, 9.6, 7.6, 2.6)
+      context.compositingOperation = .sourceOver
+      rect(5.3, 7.5, 3.8, 5.4, 0.9)
+      rect(9.9, 10.3, 2.8, 2.6, 0.7)
+      rect(9.9, 7.5, 2.8, 2.0, 0.6)
+      return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = "SpaceMan"
+    return image
+  }
+
+  /// A small area graph of [history], 0 to 100, oldest on the left.
+  private static func graph(_ history: [Double]) -> NSImage {
+    let size = NSSize(width: 26, height: 18)
+    let image = NSImage(size: size, flipped: false) { _ in
+      let frame = NSRect(x: 0.5, y: 2.5, width: 25, height: 13)
+      NSColor.black.withAlphaComponent(0.35).setStroke()
+      let border = NSBezierPath(roundedRect: frame, xRadius: 2.5, yRadius: 2.5)
+      border.lineWidth = 1
+      border.stroke()
+      guard history.count > 1 else { return true }
+      let inner = frame.insetBy(dx: 1.5, dy: 1.5)
+      let step = inner.width / CGFloat(history.count - 1)
+      let area = NSBezierPath()
+      area.move(to: NSPoint(x: inner.minX, y: inner.minY))
+      for (i, value) in history.enumerated() {
+        let y = inner.minY + inner.height * CGFloat(min(max(value, 0), 100) / 100)
+        area.line(to: NSPoint(x: inner.minX + step * CGFloat(i), y: y))
+      }
+      area.line(to: NSPoint(x: inner.maxX, y: inner.minY))
+      area.close()
+      NSColor.black.setFill()
+      area.fill()
+      return true
+    }
+    image.isTemplate = true
+    return image
+  }
+}

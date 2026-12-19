@@ -12,11 +12,13 @@ import 'package:spaceman/desktop_integration.dart';
 import 'package:spaceman/history_chart_data.dart';
 import 'package:spaceman/main.dart';
 import 'package:spaceman/process_history.dart';
+import 'package:spaceman/src/rust/core/performance.dart';
 
 import 'support/fake_core.dart';
 
 class _Desktop implements DesktopIntegration {
   VoidCallback? openPerformance;
+  ValueChanged<String>? menuBarMetric;
   bool tray = false;
   bool startup = false;
   bool shortcutAvailable = true;
@@ -32,8 +34,10 @@ class _Desktop implements DesktopIntegration {
   Future<bool> initialize({
     required bool tray,
     required VoidCallback onOpenPerformance,
+    ValueChanged<String>? onMenuBarMetric,
   }) async {
     openPerformance = onOpenPerformance;
+    menuBarMetric = onMenuBarMetric;
     return tray;
   }
 
@@ -45,6 +49,16 @@ class _Desktop implements DesktopIntegration {
     this.tray = tray;
     startup = startWithWindows;
   }
+
+  final statuses = <(String, String?, List<double>)>[];
+
+  @override
+  Future<void> setMenuBarStatus({
+    required String metric,
+    String? title,
+    String? label,
+    List<double> history = const [],
+  }) async => statuses.add((metric, label, history));
 }
 
 void main() {
@@ -98,6 +112,72 @@ void main() {
     expect(reset.globalMonitorShortcut, isTrue);
     expect(reset.retentionMinutes, 360);
   });
+
+  test('the menu bar shows the chosen metric from live readings only', () {
+    final desktop = _Desktop();
+    final model = AppModel(desktop: desktop);
+    final start = DateTime(2026, 12, 17, 12);
+    model.performance.frames.addAll([
+      ProcessHistoryFrame(
+        time: start,
+        processes: const [],
+        cpuPercent: 90,
+        restored: true,
+      ),
+      for (var i = 1; i <= 40; i++)
+        ProcessHistoryFrame(
+          time: start.add(Duration(seconds: 2 * i)),
+          processes: const [],
+          cpuPercent: i.toDouble(),
+          memoryPercent: 50,
+          receiveBytesPerSecond: i * 100000,
+          sendBytesPerSecond: 0,
+          gpus: [
+            GpuLoad(name: 'a', busyPercent: 10),
+            GpuLoad(name: 'b', busyPercent: 30),
+          ],
+        ),
+    ]);
+    model.updateMenuBar();
+    expect(desktop.statuses.single, ('icon', null, const <double>[]));
+
+    model.preferences.tray = true;
+    model.setMenuBarMetric(MenuBarMetric.cpu);
+    final (metric, label, history) = desktop.statuses.last;
+    expect(metric, 'cpu');
+    expect(label, '40%');
+    expect(history, hasLength(AppModel.menuBarSamples));
+    expect(history.first, 11);
+    expect(history.last, 40);
+
+    // Nothing new to show: no message to the host.
+    model.updateMenuBar();
+    expect(desktop.statuses, hasLength(2));
+    model.setMenuBarMetric(MenuBarMetric.memory);
+    expect(desktop.statuses.last.$2, '50%');
+    model.setMenuBarMetric(MenuBarMetric.gpu);
+    expect(desktop.statuses.last.$2, '30%');
+    model.setMenuBarMetric(MenuBarMetric.network);
+    expect(desktop.statuses.last.$2, '4.0 MB/s');
+    expect(desktop.statuses.last.$3.last, 100);
+    expect(desktop.statuses.last.$3.first, closeTo(27.5, 0.01));
+  });
+
+  test(
+    'CPU is the default graph and the menu bar menu picks another',
+    () async {
+      final desktop = _Desktop();
+      final model = AppModel(desktop: desktop);
+      expect(model.preferences.menuBarMetric, MenuBarMetric.cpu);
+      model.preferences.tray = true;
+      await model.startDesktop();
+      desktop.menuBarMetric!('disk');
+      expect(model.preferences.menuBarMetric, MenuBarMetric.disk);
+      expect(desktop.statuses.last.$1, 'disk');
+      desktop.menuBarMetric!('unknown');
+      expect(model.preferences.menuBarMetric, MenuBarMetric.disk);
+    },
+  );
 
   test('damaged or obsolete settings do not prevent launch', () async {
     final file = File('${support.path}/preferences.json');
@@ -207,6 +287,28 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
+
+  testWidgets('Ctrl+, opens Settings once', (tester) async {
+    final model = AppModel()
+      ..root = core.root
+      ..rootNode = core.node(core.root)
+      ..treemap = false;
+    addTearDown(model.dispose);
+    await tester.pumpWidget(SpaceManApp(model: model));
+    await tester.pumpAndSettle();
+    Future<void> shortcut() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.comma);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    await shortcut();
+    expect(find.text('Settings'), findsOneWidget);
+    // Again while open: still one dialog.
+    await shortcut();
+    expect(find.text('Settings'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   for (final width in [390.0, 1200.0]) {
     testWidgets(
