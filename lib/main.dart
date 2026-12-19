@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:spaceman/src/rust/frb_generated.dart';
 
 import 'app_model.dart';
+import 'diagnostics.dart';
 import 'palette.dart';
 import 'platform.dart';
 import 'screens/access_intro.dart';
@@ -26,6 +27,11 @@ Future<void> main(List<String> arguments) async {
   await RustLib.init();
   final model = AppModel();
   await model.prepare();
+  final diagnostics = model.diagnostics = Diagnostics(
+    version: model.updates.version,
+    crashReports: () => model.preferences.crashReports,
+  );
+  await diagnostics.start();
   final background =
       canOpenUrl &&
       await model.startDesktop(

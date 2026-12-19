@@ -9,6 +9,19 @@ const retentionOptions = [15, 60, 360, 1440];
 String historyDuration(int minutes) =>
     minutes < 60 ? '$minutes min' : '${minutes ~/ 60} h';
 
+/// What the macOS menu bar icon shows: the logo, or a live graph.
+enum MenuBarMetric {
+  cpu('CPU'),
+  gpu('GPU'),
+  memory('Memory'),
+  disk('Disk'),
+  network('Network'),
+  icon('Icon');
+
+  const MenuBarMetric(this.label);
+  final String label;
+}
+
 /// Small, per-user preferences. Never persist selected PIDs, file paths or
 /// a held timestamp here.
 class AppPreferences {
@@ -16,6 +29,8 @@ class AppPreferences {
   bool startWithWindows = false;
   bool globalMonitorShortcut = false;
   bool autoUpdates = true;
+  bool crashReports = false;
+  MenuBarMetric menuBarMetric = MenuBarMetric.cpu;
   bool rememberView = true;
   int retentionMinutes = 1440;
   int tab = 0;
@@ -38,6 +53,12 @@ class AppPreferences {
       startWithWindows = json['startWithWindows'] == true;
       globalMonitorShortcut = json['globalMonitorShortcut'] == true;
       autoUpdates = json['autoUpdates'] != false;
+      crashReports = json['crashReports'] == true;
+      menuBarMetric =
+          MenuBarMetric.values
+              .where((m) => m.name == json['menuBarMetric'])
+              .firstOrNull ??
+          menuBarMetric;
       lastCheck = DateTime.tryParse(json['lastCheck'].toString());
       rememberView = json['rememberView'] != false;
       final retention = json['retentionMinutes'];
@@ -81,6 +102,8 @@ class AppPreferences {
       'startWithWindows': startWithWindows,
       'globalMonitorShortcut': globalMonitorShortcut,
       'autoUpdates': autoUpdates,
+      'crashReports': crashReports,
+      'menuBarMetric': menuBarMetric.name,
       'lastCheck': lastCheck?.toUtc().toIso8601String(),
       'retentionMinutes': retentionMinutes,
       'rememberView': rememberView,

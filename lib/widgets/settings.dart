@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_model.dart';
 import '../app_preferences.dart';
+import '../diagnostics.dart';
 import '../platform.dart';
+import 'feedback.dart';
 import 'help.dart';
 
 class SettingsButton extends StatelessWidget {
@@ -65,14 +67,23 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         );
         prefs.tray = tray ?? prefs.tray;
         prefs.startWithWindows = startup ?? prefs.startWithWindows;
+        model.updateMenuBar(force: true);
       }
       await prefs.save();
     } on Exception {
-      _error = 'Windows could not apply the change. Please try again.';
+      _error = Platform.isMacOS
+          ? 'macOS could not apply the change. Please try again.'
+          : 'Windows could not apply the change. Please try again.';
     } finally {
       if (mounted) setState(() => _savingDesktop = false);
     }
   }
+
+  static Future<void> _notSent({
+    required String message,
+    String? contact,
+    required Map<String, String> context,
+  }) => Future.error(const FeedbackNotSent());
 
   Future<void> _retention(int? value) async {
     if (value == null || value == prefs.retentionMinutes) return;
@@ -169,6 +180,53 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       setState(() => prefs.rememberView = value);
                       unawaited(prefs.save());
                     }, 'Reopen the last tab and restore graph settings.'),
+                    if (Platform.isMacOS) ...[
+                      toggle(
+                        'Show in menu bar',
+                        prefs.tray,
+                        _savingDesktop
+                            ? null
+                            : (value) => _desktop(tray: value),
+                        'Close the window to keep recording. Click the graph for Performance; right-click it for more options and Quit.',
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Menu bar shows',
+                              style: prefs.tray
+                                  ? null
+                                  : TextStyle(color: theme.disabledColor),
+                            ),
+                          ),
+                          DropdownButton<MenuBarMetric>(
+                            key: const ValueKey('menu-bar-metric'),
+                            value: prefs.menuBarMetric,
+                            onChanged: prefs.tray
+                                ? (value) {
+                                    if (value == null) return;
+                                    setState(
+                                      () => model.setMenuBarMetric(value),
+                                    );
+                                  }
+                                : null,
+                            items: [
+                              for (final m in MenuBarMetric.values)
+                                DropdownMenuItem(
+                                  value: m,
+                                  child: Text(
+                                    m == MenuBarMetric.icon
+                                        ? 'Icon only'
+                                        : '${m.label} graph',
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      if (_error case final message?)
+                        Text(message, style: TextStyle(color: colors.error)),
+                    ],
                     if (Platform.isWindows) ...[
                       toggle(
                         'Start with Windows',
@@ -228,6 +286,32 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       'Stored on this device. After 15 minutes, older readings are averaged to save space.',
                     ),
                     const SizedBox(height: 12),
+                    const Divider(),
+                    heading('Feedback'),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: FilledButton.tonalIcon(
+                        onPressed: () => showFeedback(
+                          context,
+                          send: model.diagnostics?.sendFeedback ?? _notSent,
+                          details: feedbackContext(
+                            version: updates.version,
+                            screen: model.screenName,
+                          ),
+                        ),
+                        icon: const Icon(Icons.feedback_outlined, size: 18),
+                        label: const Text('Send feedback'),
+                      ),
+                    ),
+                    toggle(
+                      'Send crash reports',
+                      prefs.crashReports,
+                      (value) {
+                        setState(() => prefs.crashReports = value);
+                        unawaited(prefs.save());
+                      },
+                      'Send errors to Ontola to fix them. File and folder names are removed first.',
+                    ),
                     const Divider(),
                     heading('Updates'),
                     ListenableBuilder(

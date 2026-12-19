@@ -1,19 +1,31 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// Windows shell integration is optional. Other platforms and test runners
-/// without the host channel always launch with a visible window.
+/// Shell integration (the Windows tray, the macOS menu bar) is optional.
+/// Other platforms and test runners without the host channel always launch
+/// with a visible window.
 class DesktopIntegration {
   static const _channel = MethodChannel('spaceman/desktop');
+
+  static bool get _hasTray =>
+      defaultTargetPlatform == TargetPlatform.windows ||
+      defaultTargetPlatform == TargetPlatform.macOS;
 
   Future<bool> initialize({
     required bool tray,
     required VoidCallback onOpenPerformance,
+    ValueChanged<String>? onMenuBarMetric,
   }) async {
-    if (defaultTargetPlatform != TargetPlatform.windows) return false;
+    if (!_hasTray) return false;
     _channel.setMethodCallHandler((call) async {
-      if (call.method != 'openPerformance') throw MissingPluginException();
-      onOpenPerformance();
+      switch (call.method) {
+        case 'openPerformance':
+          onOpenPerformance();
+        case 'setMenuBarMetric' when onMenuBarMetric != null:
+          onMenuBarMetric(call.arguments as String);
+        default:
+          throw MissingPluginException();
+      }
     });
     try {
       return await _channel.invokeMethod<bool>('initialize', tray) ?? false;
@@ -35,15 +47,40 @@ class DesktopIntegration {
     }
   }
 
-  /// Only a user action should change the startup registration.
+  /// Only a user action should change the startup registration. macOS has
+  /// no startup option and ignores [startWithWindows].
   Future<void> configure({
     required bool tray,
     required bool startWithWindows,
   }) async {
-    if (defaultTargetPlatform != TargetPlatform.windows) return;
+    if (!_hasTray) return;
     await _channel.invokeMethod<void>('configure', {
       'tray': tray,
       'startWithWindows': startWithWindows,
     });
+  }
+
+  /// Shows [label] and a graph of [history] (oldest first, 0 to 100) in
+  /// the macOS menu bar, or only the icon when [label] is null. [metric]
+  /// is checked in the icon's menu.
+  Future<void> setMenuBarStatus({
+    required String metric,
+    String? title,
+    String? label,
+    List<double> history = const [],
+  }) async {
+    if (defaultTargetPlatform != TargetPlatform.macOS) return;
+    try {
+      await _channel.invokeMethod<void>('setStatus', {
+        'metric': metric,
+        'title': title,
+        'label': label,
+        'history': history,
+      });
+    } on MissingPluginException {
+      // Older hosts and tests have no menu bar.
+    } on PlatformException {
+      // The graph is decoration; never let it break monitoring.
+    }
   }
 }
