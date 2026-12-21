@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
+
+import '../app_preferences.dart' show historyDuration;
 
 import '../format.dart';
 import '../history_chart_data.dart';
@@ -42,60 +45,155 @@ Map<HistoryMetric, List<double?>> processReadings(
   return readings;
 }
 
+/// The recording behind the Performance screen, so that the details can
+/// choose their period with the same setting as the charts.
+class ProcessDetailsSource {
+  const ProcessDetailsSource({
+    required this.frames,
+    required this.updates,
+    required this.minutes,
+    required this.ranges,
+    required this.onRange,
+    required this.end,
+  });
+
+  /// Every recorded sample.
+  final List<ProcessHistoryFrame> Function() frames;
+  final Listenable updates;
+  final int Function() minutes;
+  final List<int> Function() ranges;
+  final void Function(int minutes) onRange;
+
+  /// The end of an earlier period, or null for live readings.
+  final DateTime? Function() end;
+}
+
 Future<void> showProcessDetails(
   BuildContext context,
   List<ProcessHistoryFrame> frames,
-  ProcessTarget target,
-) {
-  final key = target.key;
-  final stats = processUsage(frames, key);
-  final readings = processReadings(frames, key);
+  ProcessTarget target, {
+  ProcessDetailsSource? source,
+}) {
   return showDialog<void>(
     context: context,
-    builder: (context) => _ProcessDetails(
-      frames: frames,
-      target: target,
-      stats: stats,
-      readings: readings,
-    ),
+    builder: (context) =>
+        _ProcessDetails(frames: frames, target: target, source: source),
   );
 }
 
-class _ProcessDetails extends StatelessWidget {
+class _ProcessDetails extends StatefulWidget {
   const _ProcessDetails({
     required this.frames,
     required this.target,
-    required this.stats,
-    required this.readings,
+    this.source,
   });
 
   final List<ProcessHistoryFrame> frames;
   final ProcessTarget target;
-  final Map<HistoryMetric, ProcessUsage> stats;
-  final Map<HistoryMetric, List<double?>> readings;
+  final ProcessDetailsSource? source;
+
+  @override
+  State<_ProcessDetails> createState() => _ProcessDetailsState();
+}
+
+class _ProcessDetailsState extends State<_ProcessDetails> {
+  late int? _minutes = widget.source?.minutes();
+
+  /// The samples in the chosen period, and the interval it covers.
+  (List<ProcessHistoryFrame>, DateTime, DateTime)? _window() {
+    final source = widget.source;
+    if (source == null) {
+      final frames = widget.frames;
+      if (frames.isEmpty) return null;
+      return (frames, frames.first.time, frames.last.time);
+    }
+    final all = source.frames();
+    final end = source.end() ?? all.lastOrNull?.time;
+    if (end == null || all.isEmpty) return null;
+    final from = end.subtract(Duration(minutes: _minutes!));
+    final frames = [
+      for (final f in all)
+        if (!f.time.isBefore(from) && !f.time.isAfter(end)) f,
+    ];
+    if (frames.isEmpty) return null;
+    final start = from.isBefore(all.first.time) ? all.first.time : from;
+    return (frames, start, end);
+  }
+
+  void _range(int minutes) {
+    if (minutes == _minutes) return;
+    setState(() => _minutes = minutes);
+    widget.source?.onRange(minutes);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final updates = widget.source?.updates;
+    if (updates == null) return _dialog(context);
+    return ListenableBuilder(
+      listenable: updates,
+      builder: (context, _) => _dialog(context),
+    );
+  }
+
+  Widget _dialog(BuildContext context) {
+    final target = widget.target;
     final theme = Theme.of(context);
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    String time(DateTime t) => t.toLocal().toString().substring(0, 19);
-    final start = time(frames.first.time);
-    final end = time(frames.last.time);
+    final window = _window();
     final small = MediaQuery.sizeOf(context).width < 600;
     final path = target.path;
-    // Show when the process was active: the series it used, busiest first.
-    final shown = [
-      for (final m in HistoryMetric.values)
-        if (stats[m] case final usage?)
-          if ((usage.peak ?? 0) > 0) m,
-    ];
+    final source = widget.source;
+    String time(DateTime t) => t.toLocal().toString().substring(0, 19);
+    final children = <Widget>[];
+    if (window == null) {
+      children.add(const Text('No measurements in this period.'));
+    } else {
+      final (frames, from, to) = window;
+      final stats = processUsage(frames, target.key);
+      final readings = processReadings(frames, target.key);
+      final start = time(from), end = time(to);
+      children.add(
+        Text(
+          '$start  –  ${start.substring(0, 10) == end.substring(0, 10) ? end.substring(11) : end}',
+          style: muted,
+        ),
+      );
+      children.add(const SizedBox(height: 8));
+      // Show when the process was active: every resource it used.
+      final shown = [
+        for (final m in HistoryMetric.values)
+          if (stats[m] case final usage?)
+            if ((usage.peak ?? 0) > 0) m,
+      ];
+      if (stats.isEmpty) {
+        children.add(const Text('No measurements in this period.'));
+      } else if (shown.isEmpty) {
+        children.add(const Text('No activity in this period.'));
+      } else {
+        for (final metric in shown) {
+          children.add(
+            _MetricHistory(
+              key: ValueKey('process-details-${metric.name}'),
+              metric: metric,
+              usage: stats[metric]!,
+              values: readings[metric]!,
+              frames: frames,
+              from: from,
+              to: to,
+              small: small,
+            ),
+          );
+        }
+      }
+    }
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       title: Text(target.title, maxLines: 2, overflow: TextOverflow.ellipsis),
       content: SizedBox(
-        width: 640,
+        width: 680,
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -116,25 +214,40 @@ class _ProcessDetails extends StatelessWidget {
                 onFollowed: () => Navigator.pop(context),
               ),
               const SizedBox(height: 16),
-              Text(
-                '$start  –  ${start.substring(0, 10) == end.substring(0, 10) ? end.substring(11) : end}',
-                style: muted,
-              ),
-              const SizedBox(height: 8),
-              if (stats.isEmpty)
-                const Text('No measurements in this period.')
-              else if (shown.isEmpty)
-                const Text('No activity in this period.')
-              else
-                for (final metric in shown)
-                  _MetricHistory(
-                    key: ValueKey('process-details-${metric.name}'),
-                    metric: metric,
-                    usage: stats[metric]!,
-                    values: readings[metric]!,
-                    frames: frames,
-                    small: small,
+              if (source != null && _minutes != null) ...[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: SegmentedButton<int>(
+                    key: const ValueKey('process-details-range'),
+                    showSelectedIcon: false,
+                    style: SegmentedButton.styleFrom(
+                      visualDensity: const VisualDensity(
+                        horizontal: -3,
+                        vertical: -3,
+                      ),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      textStyle: theme.textTheme.labelMedium,
+                    ),
+                    segments: [
+                      for (final m in source.ranges())
+                        ButtonSegment(
+                          value: m,
+                          label: Text(historyDuration(m)),
+                        ),
+                    ],
+                    selected: {
+                      if (source.ranges().contains(_minutes)) _minutes!,
+                    },
+                    emptySelectionAllowed: true,
+                    onSelectionChanged: (chosen) {
+                      if (chosen.isNotEmpty) _range(chosen.single);
+                    },
                   ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              ...children,
               const SizedBox(height: 10),
               Text(
                 'Estimates cover measured intervals only. CPU total is equivalent time at full system capacity. Older readings are averaged and can hide short peaks.',
@@ -154,6 +267,15 @@ class _ProcessDetails extends StatelessWidget {
   }
 }
 
+/// Percentages use their full range. Amounts use a round ceiling from zero,
+/// shown beside the chart, so a small reading looks small.
+double _ceiling(HistoryMetric metric, double peak) {
+  if (metric.isPercentage()) return 100;
+  if (peak <= 0) return 1;
+  final power = math.pow(10, (math.log(peak) / math.ln10).floor()).toDouble();
+  return [1, 2, 5, 10].firstWhere((n) => n * power >= peak) * power;
+}
+
 class _MetricHistory extends StatelessWidget {
   const _MetricHistory({
     super.key,
@@ -161,6 +283,8 @@ class _MetricHistory extends StatelessWidget {
     required this.usage,
     required this.values,
     required this.frames,
+    required this.from,
+    required this.to,
     required this.small,
   });
 
@@ -168,6 +292,7 @@ class _MetricHistory extends StatelessWidget {
   final ProcessUsage usage;
   final List<double?> values;
   final List<ProcessHistoryFrame> frames;
+  final DateTime from, to;
   final bool small;
 
   @override
@@ -189,16 +314,35 @@ class _MetricHistory extends StatelessWidget {
       ),
       style: figures,
     );
+    final ceiling = _ceiling(metric, usage.peak ?? 0);
     final chart = SizedBox(
-      height: 44,
-      child: CustomPaint(
-        size: Size.infinite,
-        painter: _ReadingsPainter(
-          frames: frames,
-          values: values,
-          color: scheme.primary,
-          grid: scheme.outlineVariant,
-        ),
+      height: 56,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _ReadingsPainter(
+                frames: frames,
+                values: values,
+                ceiling: ceiling,
+                from: from,
+                to: to,
+                color: scheme.primary,
+                grid: scheme.outlineVariant,
+              ),
+            ),
+          ),
+          Positioned(
+            top: 0,
+            right: 2,
+            child: Text(
+              metric.format(ceiling),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
       ),
     );
     return Padding(
@@ -239,30 +383,33 @@ class _ReadingsPainter extends CustomPainter {
   _ReadingsPainter({
     required this.frames,
     required this.values,
+    required this.ceiling,
+    required this.from,
+    required this.to,
     required this.color,
     required this.grid,
   });
 
   final List<ProcessHistoryFrame> frames;
   final List<double?> values;
+  final double ceiling;
+  final DateTime from, to;
   final Color color, grid;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty || frames.isEmpty) return;
-    canvas.drawLine(
-      Offset(0, size.height - .5),
-      Offset(size.width, size.height - .5),
-      Paint()..color = grid,
-    );
-    final peak = values.nonNulls.fold<double>(0, math.max);
-    if (peak <= 0) return;
-    final first = frames.first.time.millisecondsSinceEpoch;
-    final span = frames.last.time.millisecondsSinceEpoch - first;
+    final lines = Paint()..color = grid;
+    for (final y in [.5, size.height / 2, size.height - .5]) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), lines);
+    }
+    final first = from.millisecondsSinceEpoch;
+    final span = to.millisecondsSinceEpoch - first;
     double x(int i) => span == 0
         ? size.width / 2
         : (frames[i].time.millisecondsSinceEpoch - first) / span * size.width;
-    double y(double v) => size.height - v / peak * (size.height - 2);
+    double y(double v) =>
+        size.height - (v / ceiling).clamp(0.0, 1.0) * (size.height - 1);
     final area = Path();
     final line = Path();
     var i = 0;
@@ -307,7 +454,10 @@ class _ReadingsPainter extends CustomPainter {
   @override
   bool shouldRepaint(_ReadingsPainter old) =>
       frames != old.frames ||
-      values != old.values ||
+      !listEquals(values, old.values) ||
+      ceiling != old.ceiling ||
+      from != old.from ||
+      to != old.to ||
       color != old.color ||
       grid != old.grid;
 }

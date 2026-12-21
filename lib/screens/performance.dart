@@ -8,6 +8,7 @@ import '../history_axis.dart';
 import '../history_chart_data.dart' show HistorySeriesKey;
 import '../performance_recorder.dart';
 import '../process_history.dart';
+import '../widgets/process_details.dart' show ProcessDetailsSource;
 import '../widgets/process_history_chart.dart';
 
 class PerformanceScreen extends StatefulWidget {
@@ -114,6 +115,21 @@ class _PerformanceScreenState extends State<PerformanceScreen>
   }
 
   late final _axis = HistoryAxis(this);
+
+  /// Usage details share the time range with the charts.
+  late final _detailsSource = ProcessDetailsSource(
+    frames: () => widget.recorder.frames,
+    updates: widget.recorder,
+    minutes: () => _minutes,
+    ranges: () => [
+      for (final m in historyRanges)
+        if (m <= _view.retentionMinutes) m,
+    ],
+    onRange: (minutes) {
+      if (mounted && minutes != _minutes) _range(minutes);
+    },
+    end: () => _windowEnd,
+  );
   late final _cursor = HistoryCursorController()..axis = _axis;
   final _palette = HistoryPalette();
   final _built = <HistoryMetric>{};
@@ -481,6 +497,7 @@ class _PerformanceScreenState extends State<PerformanceScreen>
                       cursorController: _cursor,
                       observeCursor: nearViewport,
                       palette: _palette,
+                      detailsSource: _detailsSource,
                     )
                   : SizedBox(height: estimatedExtent),
             ),
