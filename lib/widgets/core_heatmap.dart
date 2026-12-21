@@ -4,7 +4,9 @@ import 'dart:ui' show PointMode;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../history_axis.dart';
 import '../process_history.dart';
+import 'history_chart_painter.dart';
 
 /// Each lane corresponds to a logical processor's index in the recorded sample.
 class CoreHeatmapPainter extends CustomPainter {
@@ -13,14 +15,22 @@ class CoreHeatmapPainter extends CustomPainter {
     required this.coreCount,
     required this.colors,
     this.cursorFraction,
+    this.cursorMs,
     this.activeCore,
-  });
+    this.axis,
+  }) : super(repaint: axis);
 
   final List<ProcessHistoryFrame> frames;
   final int coreCount;
   final ColorScheme colors;
   final double? cursorFraction;
+
+  /// A held reading, which moves with [axis].
+  final int? cursorMs;
   final int? activeCore;
+
+  /// The moving time axis. Without one, the samples fill the chart.
+  final HistoryAxis? axis;
 
   // A chart's frame list is immutable for the lifetime of a time window.
   // Pointer movement changes only the guide and highlight. Release the geometry
@@ -52,8 +62,11 @@ class CoreHeatmapPainter extends CustomPainter {
     final lane = size.height / coreCount;
     final height = lane >= 4 ? lane - 1 : lane * .95;
     final stroke = Paint()..isAntiAlias = false;
+    final span = axis?.spanOf(frames) ?? frames.dataSpan;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
+    canvas.save();
+    HistoryChartPainter.placement(canvas, frames.dataSpan, span, size.width);
     // Keep an idle track distinct from missing data. Height shows actual
     // utilization in each lane, so a light load never looks like a full bar.
     stroke
@@ -73,6 +86,7 @@ class CoreHeatmapPainter extends CustomPainter {
       canvas.drawRawPoints(PointMode.lines, points, stroke);
       canvas.restore();
     }
+    canvas.restore();
     final core = activeCore;
     if (core != null && core >= 0 && core < coreCount) {
       canvas.drawRect(
@@ -80,7 +94,9 @@ class CoreHeatmapPainter extends CustomPainter {
         Paint()..color = colors.onSurface.withValues(alpha: .14),
       );
     }
-    if (cursorFraction case final fraction?) {
+    final fraction =
+        cursorFraction ?? (cursorMs == null ? null : span.position(cursorMs!));
+    if (fraction != null) {
       final x = size.width * fraction.clamp(0.0, 1.0);
       canvas.drawLine(
         Offset(x, 0),
@@ -99,6 +115,8 @@ class CoreHeatmapPainter extends CustomPainter {
       coreCount != oldDelegate.coreCount ||
       colors != oldDelegate.colors ||
       cursorFraction != oldDelegate.cursorFraction ||
+      cursorMs != oldDelegate.cursorMs ||
+      axis != oldDelegate.axis ||
       activeCore != oldDelegate.activeCore;
 }
 

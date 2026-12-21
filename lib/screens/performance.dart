@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart' show RenderSliver;
 import 'package:material_ui/material_ui.dart';
 
 import '../app_preferences.dart';
+import '../history_axis.dart';
 import '../history_chart_data.dart' show HistorySeriesKey;
 import '../performance_recorder.dart';
 import '../process_history.dart';
@@ -25,7 +26,8 @@ class PerformanceScreen extends StatefulWidget {
   State<PerformanceScreen> createState() => _PerformanceScreenState();
 }
 
-class _PerformanceScreenState extends State<PerformanceScreen> {
+class _PerformanceScreenState extends State<PerformanceScreen>
+    with SingleTickerProviderStateMixin {
   late final _local = AppPreferences();
   AppPreferences get _view => widget.preferences ?? _local;
   int get _minutes => _view.minutes;
@@ -55,6 +57,7 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
   void _live() {
     _cursor.clear();
     if (_windowEnd != null) setState(() => _windowEnd = null);
+    _moveAxis();
   }
 
   void _range(int minutes, {DateTime? end}) {
@@ -62,6 +65,19 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
       _view.minutes = minutes;
       _windowEnd = end;
     });
+    _moveAxis(jump: true);
+  }
+
+  /// Live charts glide to each new sample. An earlier period stays put.
+  void _moveAxis({bool jump = false}) {
+    _axis.durationMs = Duration(minutes: _minutes).inMilliseconds;
+    final end = _windowEnd ?? widget.recorder.frames.lastOrNull?.time;
+    if (end == null) return;
+    if (jump || _windowEnd != null) {
+      _axis.hold(end.millisecondsSinceEpoch);
+    } else {
+      _axis.follow(end.millisecondsSinceEpoch);
+    }
   }
 
   // Keep the time under the pointer stationary, except where the edges
@@ -73,8 +89,9 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
     if (minutes > _view.retentionMinutes) return;
     final all = widget.recorder.frames;
     if (all.isEmpty || window.isEmpty) return;
-    final left = window.first.time.millisecondsSinceEpoch;
-    final span = window.last.time.millisecondsSinceEpoch - left;
+    final shown = _axis.spanOf(window)!;
+    final left = shown.startMs.round();
+    final span = shown.spanMs.round();
     final duration = Duration(minutes: minutes).inMilliseconds;
     final earliest = all.first.time.millisecondsSinceEpoch + duration;
     final latest = all.last.time.millisecondsSinceEpoch;
@@ -96,13 +113,32 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
     );
   }
 
-  final _cursor = HistoryCursorController();
+  late final _axis = HistoryAxis(this);
+  late final _cursor = HistoryCursorController()..axis = _axis;
   final _palette = HistoryPalette();
   final _built = <HistoryMetric>{};
 
   @override
+  void initState() {
+    super.initState();
+    widget.recorder.addListener(_moveAxis);
+    _moveAxis(jump: true);
+  }
+
+  @override
+  void didUpdateWidget(PerformanceScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.recorder != widget.recorder) {
+      oldWidget.recorder.removeListener(_moveAxis);
+      widget.recorder.addListener(_moveAxis);
+    }
+  }
+
+  @override
   void dispose() {
+    widget.recorder.removeListener(_moveAxis);
     _cursor.dispose();
+    _axis.dispose();
     super.dispose();
   }
 
@@ -120,7 +156,20 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
         ? widget.settingsButton
         : null;
     final until = _windowEnd ?? frames.lastOrNull?.time;
-    final cutoff = until?.subtract(Duration(minutes: _minutes));
+    // A live chart trails the newest sample by up to an interval. Keep the
+    // samples just before its left edge, so that curves glide in and out.
+    final cutoff = until?.subtract(
+      Duration(minutes: _minutes, seconds: _windowEnd == null ? 6 : 0),
+    );
+    _axis
+      ..durationMs = Duration(minutes: _minutes).inMilliseconds
+      ..animate = !MediaQuery.disableAnimationsOf(context)
+      // Repaint after the axis moves about half a physical pixel.
+      ..minStepMs =
+          Duration(minutes: _minutes).inMilliseconds /
+          (MediaQuery.sizeOf(context).width *
+              MediaQuery.devicePixelRatioOf(context) *
+              2);
     final window = cutoff == null || until == null
         ? const <ProcessHistoryFrame>[]
         : [

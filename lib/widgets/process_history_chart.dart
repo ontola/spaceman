@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../history_axis.dart';
 import '../history_chart_data.dart';
 import '../process_history.dart';
 import 'core_heatmap.dart';
@@ -16,6 +17,8 @@ import 'process_actions.dart';
 import 'process_details.dart';
 
 export '../history_chart_data.dart' show HistoryMetric, HistoryScope;
+
+DateTime _at(double ms) => DateTime.fromMillisecondsSinceEpoch(ms.round());
 
 String _time(DateTime time) {
   final local = time.toLocal();
@@ -101,12 +104,12 @@ typedef _Reading = ({int ms, double toleranceMs});
 typedef _Inspection = ({Object source, _Position? position, _Reading? fixed});
 
 extension on _Position {
-  bool hitsTimeline(List<ProcessHistoryFrame> frames) =>
-      frames.spanMs != 0 || (x - .5).abs() <= radius;
+  bool hitsTimeline(HistorySpan span) =>
+      span.spanMs != 0 || (x - .5).abs() <= radius;
 
-  _Reading resolve(List<ProcessHistoryFrame> frames) => (
-    ms: frames.timeMs(0) + (frames.spanMs * x).round(),
-    toleranceMs: frames.spanMs * radius,
+  _Reading resolve(HistorySpan span) => (
+    ms: (span.startMs + span.spanMs * x).round(),
+    toleranceMs: span.spanMs * radius,
   );
 }
 
@@ -115,11 +118,17 @@ extension on _Position {
 class HistoryCursorController extends ChangeNotifier {
   _Inspection? _reading;
 
+  /// The shared, moving time axis of a screen's charts.
+  HistoryAxis? axis;
+
+  HistorySpan spanOf(List<ProcessHistoryFrame> frames) =>
+      axis?.spanOf(frames) ?? frames.dataSpan;
+
   bool get held => _reading?.fixed != null;
 
   _Reading? _resolve(List<ProcessHistoryFrame> frames) => frames.isEmpty
       ? null
-      : _reading?.fixed ?? _reading?.position?.resolve(frames);
+      : _reading?.fixed ?? _reading?.position?.resolve(spanOf(frames));
 
   DateTime? readingTime(List<ProcessHistoryFrame> frames) {
     final reading = _resolve(frames);
@@ -197,7 +206,8 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   double? get _cursorY {
     if (!_ownsCursor) return null;
     final point = _inspection._reading?.position;
-    return point == null || point.hitsTimeline(_chart.frames)
+    return point == null ||
+            point.hitsTimeline(_inspection.spanOf(_chart.frames))
         ? _selectedY
         : null;
   }
@@ -211,6 +221,24 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   }
 
   late HistoryChartData _chart;
+
+  /// A hovered position, which stays under the pointer as the axis moves.
+  double? get _hoverFraction {
+    final reading = _inspection._reading;
+    final point = reading?.position;
+    if (reading?.fixed != null || point == null) return null;
+    return point.hitsTimeline(_inspection.spanOf(_chart.frames))
+        ? point.x
+        : null;
+  }
+
+  /// Rebuilds [build] as the shared axis moves.
+  Widget _moving(Widget Function() build) {
+    final axis = _inspection.axis;
+    if (axis == null) return build();
+    return ListenableBuilder(listenable: axis, builder: (_, _) => build());
+  }
+
   late final _localPalette = HistoryPalette();
   List<double?> _bandHues = const [];
 
@@ -1031,11 +1059,12 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         return;
       }
 
+      final span = _inspection.spanOf(frames);
       if (_byCore) {
-        final reading = point.resolve(frames);
+        final reading = point.resolve(span);
         final sample = _inspection.held
             ? _selected
-            : point.hitsTimeline(frames)
+            : point.hitsTimeline(span)
             ? frames.sampleAt(reading.ms, reading.toleranceMs)
             : null;
         if (sample != null) {
@@ -1044,8 +1073,8 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         }
         return;
       }
-      if (!point.hitsTimeline(frames)) return;
-      final reading = point.resolve(frames);
+      if (!point.hitsTimeline(span)) return;
+      final reading = point.resolve(span);
       final index = frames.sampleAt(reading.ms, reading.toleranceMs);
       if (index == null) return;
       final hit = _chart.bandAt(index, reading.ms, y, reading.toleranceMs);
@@ -1176,36 +1205,41 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                                 onHorizontalDragCancel: _clearHover,
                                 child: Stack(
                                   children: [
-                                    CustomPaint(
-                                      key: const ValueKey(
-                                        'process-history-plot',
+                                    // The axis repaints only the plot.
+                                    RepaintBoundary(
+                                      child: CustomPaint(
+                                        key: const ValueKey(
+                                          'process-history-plot',
+                                        ),
+                                        size: size,
+                                        painter: _byCore
+                                            ? CoreHeatmapPainter(
+                                                frames: frames,
+                                                coreCount: _chart.bands.length,
+                                                colors: scheme,
+                                                cursorFraction: _hoverFraction,
+                                                cursorMs: _cursor,
+                                                activeCore: band,
+                                                axis: _inspection.axis,
+                                              )
+                                            : HistoryChartPainter(
+                                                _chart,
+                                                colors,
+                                                scheme.outlineVariant,
+                                                scheme.onSurface,
+                                                _cursor,
+                                                band,
+                                                _pin,
+                                                followed: widget.followed,
+                                                axis: _inspection.axis,
+                                                cursorFraction: _hoverFraction,
+                                              ),
                                       ),
-                                      size: size,
-                                      painter: _byCore
-                                          ? CoreHeatmapPainter(
-                                              frames: frames,
-                                              coreCount: _chart.bands.length,
-                                              colors: scheme,
-                                              cursorFraction: _cursor == null
-                                                  ? null
-                                                  : _chart.cursorPosition(
-                                                      _cursor!,
-                                                    ),
-                                              activeCore: band,
-                                            )
-                                          : HistoryChartPainter(
-                                              _chart,
-                                              colors,
-                                              scheme.outlineVariant,
-                                              scheme.onSurface,
-                                              _cursor,
-                                              band,
-                                              _pin,
-                                              followed: widget.followed,
-                                            ),
                                     ),
                                     if (band != null && selected != null)
-                                      _hoverLabel(size, selected, band),
+                                      _moving(
+                                        () => _hoverLabel(size, selected, band),
+                                      ),
                                   ],
                                 ),
                               ),
@@ -1220,8 +1254,21 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(_time(first), style: textStyle),
-                        if (first != last) Text(_time(last), style: textStyle),
+                        _moving(() {
+                          final span = _inspection.spanOf(frames);
+                          return Text(
+                            _time(_at(span.startMs)),
+                            style: textStyle,
+                          );
+                        }),
+                        if (first != last)
+                          _moving(() {
+                            final span = _inspection.spanOf(frames);
+                            return Text(
+                              _time(_at(span.startMs + span.spanMs)),
+                              style: textStyle,
+                            );
+                          }),
                       ],
                     ),
                   ],
@@ -1244,7 +1291,10 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         details?.contributors.take(widget.compact ? 1 : 3).toList() ?? [];
     final width = math.min(top.isEmpty ? 200.0 : 232.0, size.width);
     final height = 46.0 + top.length * 18;
-    final x = _chart.cursorPosition(_cursor!) * size.width;
+    final x =
+        (_hoverFraction ??
+            _inspection.spanOf(_chart.frames).position(_cursor!)) *
+        size.width;
     final left = x + 10 + width <= size.width ? x + 10 : x - width - 10;
     return Positioned(
       left: left.clamp(0.0, size.width - width),
