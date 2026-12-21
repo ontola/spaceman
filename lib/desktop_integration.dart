@@ -57,8 +57,22 @@ class DesktopIntegration {
     }
   }
 
-  /// Only a user action should change the startup registration. macOS has
-  /// no startup option and ignores [startWithWindows].
+  /// Whether SpaceMan can start at login: always on Windows, from macOS 13
+  /// (login items through SMAppService) on a Mac.
+  Future<bool> canStartAtLogin() async {
+    if (defaultTargetPlatform == TargetPlatform.windows) return true;
+    if (defaultTargetPlatform != TargetPlatform.macOS) return false;
+    try {
+      return await _channel.invokeMethod<bool>('canStartAtLogin') ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Only a user action should change the startup registration.
+  /// [startWithWindows] is a login item on macOS.
   Future<void> configure({
     required bool tray,
     required bool startWithWindows,

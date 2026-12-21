@@ -1,5 +1,6 @@
 import Cocoa
 import FlutterMacOS
+import ServiceManagement
 
 /// The menu bar icon. With it on, closing the window keeps SpaceMan running
 /// (and recording performance) without a Dock icon until the window is
@@ -19,6 +20,10 @@ final class DesktopIntegration: NSObject {
 
   var keepsRunning: Bool { statusItem != nil }
 
+  /// Whether macOS opened SpaceMan as a login item. Known once launching
+  /// finished, before Dart asks.
+  private var launchedAtLogin = false
+
   static func attach(window: NSWindow, messenger: FlutterBinaryMessenger) {
     shared = DesktopIntegration(window: window, messenger: messenger)
   }
@@ -33,19 +38,47 @@ final class DesktopIntegration: NSObject {
     NotificationCenter.default.addObserver(
       self, selector: #selector(windowWillClose),
       name: NSWindow.willCloseNotification, object: window)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(didFinishLaunching),
+      name: NSApplication.didFinishLaunchingNotification, object: nil)
+  }
+
+  // Posted while macOS handles the open event, which says whether this is
+  // a login launch.
+  @objc private func didFinishLaunching(_ notification: Notification) {
+    guard let event = NSAppleEventManager.shared().currentAppleEvent else { return }
+    launchedAtLogin =
+      event.eventID == kAEOpenApplication
+      && event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue
+        == keyAELaunchedAsLogInItem
   }
 
   private func handle(_ call: FlutterMethodCall, result: FlutterResult) {
     switch call.method {
     case "initialize":
       setStatusItem(call.arguments as? Bool == true)
-      // SpaceMan has no login item on macOS, so it always starts visible.
-      result(false)
+      // Opened at login with the menu bar icon on: start quietly in the
+      // menu bar, like closing the window would.
+      let background = launchedAtLogin && keepsRunning
+      if background {
+        window.orderOut(nil)
+        NSApp.setActivationPolicy(.accessory)
+      }
+      result(background)
+    case "canStartAtLogin":
+      if #available(macOS 13, *) { result(true) } else { result(false) }
     case "configure":
       guard let settings = call.arguments as? [String: Any],
         let tray = settings["tray"] as? Bool
       else {
         result(FlutterError(code: "settings", message: "Missing settings.", details: nil))
+        return
+      }
+      do {
+        try setLoginItem(settings["startWithWindows"] as? Bool == true)
+      } catch {
+        result(FlutterError(
+          code: "login", message: error.localizedDescription, details: nil))
         return
       }
       setStatusItem(tray)
@@ -72,6 +105,18 @@ final class DesktopIntegration: NSObject {
       result(nil)
     default:
       result(FlutterMethodNotImplemented)
+    }
+  }
+
+  /// Registers SpaceMan as a login item (macOS 13+). Older macOS has no
+  /// option for it, and Dart hides the switch there.
+  private func setLoginItem(_ enabled: Bool) throws {
+    guard #available(macOS 13, *) else { return }
+    let service = SMAppService.mainApp
+    if enabled {
+      if service.status != .enabled { try service.register() }
+    } else if service.status == .enabled || service.status == .requiresApproval {
+      try service.unregister()
     }
   }
 

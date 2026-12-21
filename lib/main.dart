@@ -21,6 +21,7 @@ import 'widgets/scan_header.dart';
 import 'widgets/delete_status_bar.dart';
 import 'widgets/selection_bar.dart';
 import 'widgets/update_banner.dart';
+import 'widgets/welcome.dart';
 import 'widgets/settings.dart';
 import 'widgets/sidebar.dart';
 import 'widgets/title_bar.dart';
@@ -30,6 +31,7 @@ Future<void> main(List<String> arguments) async {
   await RustLib.init();
   final model = AppModel();
   await model.prepare();
+  model.welcome = !model.preferences.welcomed;
   final diagnostics = model.diagnostics = Diagnostics(
     version: model.updates.version,
     crashReports: () => model.preferences.crashReports,
@@ -173,6 +175,16 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.model.welcome) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => showWelcome(widget.model),
+      );
+    }
+  }
+
   static List<({IconData icon, IconData active, String label})>
   get _destinations => [
     (

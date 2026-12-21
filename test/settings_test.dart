@@ -13,6 +13,7 @@ import 'package:spaceman/history_chart_data.dart';
 import 'package:spaceman/main.dart';
 import 'package:spaceman/process_history.dart';
 import 'package:spaceman/src/rust/core/performance.dart';
+import 'package:spaceman/widgets/welcome.dart';
 
 import 'support/fake_core.dart';
 
@@ -22,6 +23,10 @@ class _Desktop implements DesktopIntegration {
   bool tray = false;
   bool startup = false;
   bool shortcutAvailable = true;
+  bool loginItems = true;
+
+  @override
+  Future<bool> canStartAtLogin() async => loginItems;
   final shortcutChanges = <bool>[];
 
   @override
@@ -101,6 +106,7 @@ void main() {
       ..byCore = true
       ..scope = HistoryScope.applications
       ..tray = true
+      ..welcomed = true
       ..globalMonitorShortcut = true
       ..retentionMinutes = 360
       ..minutes = 60;
@@ -127,6 +133,7 @@ void main() {
     expect(reset.minutes, 5);
     expect(reset.expanded, isEmpty);
     expect(reset.tray, isTrue);
+    expect(reset.welcomed, isTrue);
     expect(reset.globalMonitorShortcut, isTrue);
     expect(reset.retentionMinutes, 360);
   });
@@ -304,6 +311,67 @@ void main() {
       expect(model.tab, AppModel.performanceTab);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets('the first-launch welcome applies its choices once', (
+    tester,
+  ) async {
+    final desktop = _Desktop();
+    final model = AppModel(desktop: desktop)
+      ..root = core.root
+      ..rootNode = core.node(core.root)
+      ..treemap = false;
+    addTearDown(model.dispose);
+    await tester.runAsync(model.prepare);
+    model
+      ..canStartAtLogin = true
+      ..welcome = !model.preferences.welcomed;
+    await tester.pumpWidget(SpaceManApp(model: model));
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome to SpaceMan'), findsOneWidget);
+    expect(find.text('Start with Windows'), findsOneWidget);
+    // Nothing changes before a button is pressed.
+    expect(desktop.tray, isFalse);
+
+    await tester.tap(find.text('Send reports and continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome to SpaceMan'), findsNothing);
+    expect(desktop.tray, isTrue);
+    expect(desktop.startup, isTrue);
+    expect(model.preferences.crashReports, isTrue);
+    expect(model.preferences.welcomed, isTrue);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets(
+    'the welcome can be declined, and hides login items macOS lacks',
+    (tester) async {
+      final desktop = _Desktop();
+      final model = AppModel(desktop: desktop)
+        ..root = core.root
+        ..rootNode = core.node(core.root)
+        ..treemap = false;
+      addTearDown(model.dispose);
+      await tester.runAsync(model.prepare);
+      model.welcome = true;
+      await tester.pumpWidget(
+        MaterialApp(navigatorKey: model.navigatorKey, home: const Scaffold()),
+      );
+      unawaited(showWelcome(model));
+      await tester.pumpAndSettle();
+      expect(find.text('Show in menu bar'), findsOneWidget);
+      expect(find.text('Open at login'), findsNothing);
+      await tester.tap(find.byType(Switch));
+      await tester.pump();
+      await tester.tap(find.text('Continue without reports'));
+      await tester.pumpAndSettle();
+      expect(find.text('Welcome to SpaceMan'), findsNothing);
+      expect(model.welcome, isFalse);
+      expect(desktop.tray, isFalse);
+      expect(model.preferences.tray, isFalse);
+      expect(model.preferences.crashReports, isFalse);
+      expect(model.preferences.welcomed, isTrue);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
 
   testWidgets('Ctrl+, opens Settings once', (tester) async {

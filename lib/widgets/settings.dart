@@ -196,6 +196,17 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       unawaited(prefs.save());
                     }, 'Reopen the last tab and restore graph settings.'),
                     if (Platform.isMacOS) ...[
+                      if (model.canStartAtLogin)
+                        toggle(
+                          'Open at login',
+                          prefs.startWithWindows,
+                          _savingDesktop
+                              ? null
+                              : (value) => _desktop(startup: value),
+                          prefs.tray
+                              ? 'Start in the menu bar without opening a window.'
+                              : null,
+                        ),
                       toggle(
                         'Show in menu bar',
                         prefs.tray,
