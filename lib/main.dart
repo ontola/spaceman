@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:spaceman/src/rust/frb_generated.dart';
 
 import 'app_model.dart';
+import 'desktop_integration.dart';
 import 'diagnostics.dart';
 import 'palette.dart';
 import 'platform.dart';
@@ -21,6 +22,8 @@ import 'widgets/delete_status_bar.dart';
 import 'widgets/selection_bar.dart';
 import 'widgets/update_banner.dart';
 import 'widgets/settings.dart';
+import 'widgets/sidebar.dart';
+import 'widgets/title_bar.dart';
 
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -196,8 +199,10 @@ class _HomePageState extends State<HomePage> {
       builder: (context, _) {
         final model = widget.model;
         if (model.access == DiskAccess.undecided) {
-          return Scaffold(
-            body: SafeArea(child: AccessIntro(model: model)),
+          return _framed(
+            Scaffold(
+              body: SafeArea(child: AccessIntro(model: model)),
+            ),
           );
         }
         final page = switch (model.tab) {
@@ -239,25 +244,50 @@ class _HomePageState extends State<HomePage> {
                   ],
                 );
                 if (!wide) {
-                  return Scaffold(
-                    body: SafeArea(child: body),
-                    bottomNavigationBar: NavigationBar(
-                      selectedIndex: model.tab,
-                      onDestinationSelected: widget.model.showTab,
-                      destinations: [
-                        for (final (i, d) in _destinations.indexed)
-                          NavigationDestination(
-                            icon: _badge(
-                              _icon(i, d.icon),
-                              i == 1 ? cleanupBadge : null,
+                  return _framed(
+                    Scaffold(
+                      body: SafeArea(child: body),
+                      bottomNavigationBar: NavigationBar(
+                        selectedIndex: model.tab,
+                        onDestinationSelected: widget.model.showTab,
+                        destinations: [
+                          for (final (i, d) in _destinations.indexed)
+                            NavigationDestination(
+                              icon: _badge(
+                                _icon(i, d.icon),
+                                i == 1 ? cleanupBadge : null,
+                              ),
+                              selectedIcon: _icon(i, d.active),
+                              label: d.label,
                             ),
-                            selectedIcon: _icon(i, d.active),
-                            label: d.label,
+                        ],
+                      ),
+                    ),
+                  );
+                }
+                if (!AppModel.onAndroid) {
+                  return Scaffold(
+                    body: Column(
+                      children: [
+                        if (DesktopIntegration.customTitleBar)
+                          TitleBar(
+                            desktop: model.desktop,
+                            sidebarWidth: Sidebar.width,
                           ),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Sidebar(model: model),
+                              const VerticalDivider(width: 1),
+                              Expanded(child: SafeArea(child: body)),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   );
                 }
+                // Android tablets keep the rail, with the Apps tab.
                 return Scaffold(
                   body: Row(
                     children: [
@@ -316,6 +346,16 @@ class _HomePageState extends State<HomePage> {
       },
     );
   }
+
+  /// Adds SpaceMan's own title bar above [page] where it draws one.
+  Widget _framed(Widget page) => DesktopIntegration.customTitleBar
+      ? Column(
+          children: [
+            TitleBar(desktop: widget.model.desktop),
+            Expanded(child: page),
+          ],
+        )
+      : page;
 
   /// The icon of tab [i]. Items marked do not touch fly to the one of
   /// the Do not touch tab.

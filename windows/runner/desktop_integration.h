@@ -7,6 +7,8 @@
 #include <shellapi.h>
 
 #include <memory>
+#include <string>
+#include <vector>
 
 // Owns the tray icon for precisely the lifetime of the Flutter window.
 class DesktopIntegration {
@@ -28,6 +30,12 @@ class DesktopIntegration {
   void RemoveTrayIcon();
   void Open(bool performance);
   void ShowMenu(POINT point);
+  // Draws [label] over a graph of [history] (0 to 100, oldest first) as the
+  // tray icon, or puts back the app icon when [label] is empty.
+  void ShowStatus(const std::wstring& tip, const std::wstring& label,
+                  const std::vector<double>& history);
+  HICON StatusIcon(const std::wstring& label,
+                   const std::vector<double>& history);
 
   HWND window_;
   bool background_;
@@ -36,6 +44,9 @@ class DesktopIntegration {
   RECT bounds_{};
   bool maximized_ = false;
   NOTIFYICONDATAW icon_{};
+  // What the tray icon shows, as named in Dart's MenuBarMetric.
+  std::string metric_ = "cpu";
+  HICON status_icon_ = nullptr;
   std::unique_ptr<flutter::MethodChannel<>> channel_;
 };
 

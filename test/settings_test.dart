@@ -25,6 +25,24 @@ class _Desktop implements DesktopIntegration {
   final shortcutChanges = <bool>[];
 
   @override
+  final maximized = ValueNotifier(false);
+
+  @override
+  Future<void> startWindowDrag() async {}
+
+  @override
+  Future<void> toggleMaximize() async {}
+
+  @override
+  Future<void> minimize() async {}
+
+  @override
+  Future<void> close() async {}
+
+  @override
+  Future<void> showSystemMenu() async {}
+
+  @override
   Future<bool> setMonitorShortcut(bool enabled) async {
     shortcutChanges.add(enabled);
     return !enabled || shortcutAvailable;
