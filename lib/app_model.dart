@@ -450,6 +450,8 @@ class AppModel extends ChangeNotifier {
     // Opening directly into the monitor should not create a disk spike.
     if (tab == performanceTab && !onAndroid) {
       _deferScan = true;
+      // Listing drives is cheap, and the sidebar shows them.
+      drives = await loadDrives();
       notifyListeners();
       return;
     }
