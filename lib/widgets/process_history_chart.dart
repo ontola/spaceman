@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../history_axis.dart';
 import '../history_chart_data.dart';
 import '../process_history.dart';
+import '../src/rust/core/performance.dart' show ProcessResourceLoad;
 import 'core_heatmap.dart';
 import 'core_readings.dart';
 import 'history_chart_painter.dart';
@@ -466,29 +467,45 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     _refresh(_chart, _chart.frames);
   });
 
+  /// A click opens the usage details. A secondary click opens a menu.
   void _processMenu(
     HistoryChartData chart,
     HistorySeriesKey key,
     int? index,
-    Offset global,
-  ) {
+    Offset global, {
+    bool menu = false,
+  }) {
     if (!mounted || chart.system || _chart.frames.isEmpty) return;
-    showProcessMenu(
-      context,
-      global: global,
-      processes: chart.processesFor(key, index),
-      latest: widget.latest ?? _chart.frames.last,
-      usage: (p) => chart.format(
-        chart.metric.value(
-          p,
-          frame: index == null ? null : chart.frames[index],
-        ),
-      ),
-      followed: widget.followed,
-      onFollow: widget.onFollow,
-      onDetails: (id, name) =>
-          showProcessDetails(context, chart.frames, id, name),
+    String usage(ProcessResourceLoad p) => chart.format(
+      chart.metric.value(p, frame: index == null ? null : chart.frames[index]),
     );
+    final processes = chart.processesFor(key, index);
+    final latest = widget.latest ?? _chart.frames.last;
+    void details(ProcessTarget target) =>
+        showProcessDetails(context, chart.frames, target);
+    if (menu) {
+      showProcessMenu(
+        context,
+        global: global,
+        processes: processes,
+        latest: latest,
+        usage: usage,
+        followed: widget.followed,
+        onFollow: widget.onFollow,
+        onDetails: details,
+      );
+    } else {
+      openProcessDetails(
+        context,
+        global: global,
+        processes: processes,
+        latest: latest,
+        usage: usage,
+        followed: widget.followed,
+        onFollow: widget.onFollow,
+        onDetails: details,
+      );
+    }
   }
 
   CoreBreakdown? _lastCore;
@@ -570,7 +587,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       ),
     );
     if (!mounted || result == null) return;
-    await showProcessMenu(
+    await openProcessDetails(
       context,
       global: result.position,
       processes: result.item.processes,
@@ -578,8 +595,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       usage: (p) => chart.format(data.share(p)),
       followed: widget.followed,
       onFollow: widget.onFollow,
-      onDetails: (id, name) =>
-          showProcessDetails(context, chart.frames, id, name),
+      onDetails: (target) => showProcessDetails(context, chart.frames, target),
     );
   }
 
@@ -587,7 +603,8 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     final chart = _chart;
     final index = otherAt ?? _selected;
     final picker = _ProcessPicker(
-      onMenu: (key, position) => _processMenu(chart, key, index, position),
+      onMenu: (key, position) =>
+          _processMenu(chart, key, index, position, menu: true),
       candidates: chart.candidates(index, otherOnly: otherAt != null),
       chart: chart,
       measured: index == null ? null : chart.frames[index].time,
@@ -1047,7 +1064,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         ? 220.0
         : 180.0;
     final textStyle = theme.textTheme.labelSmall;
-    void inspect(Offset p, Size size, {Offset? menuAt}) {
+    void inspect(Offset p, Size size, {Offset? menuAt, bool menu = false}) {
       final point = (
         x: (p.dx / size.width).clamp(0.0, 1.0),
         radius: HistoryChartGeometry.markerRadius / size.width,
@@ -1083,7 +1100,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       if (key == null) {
         _findProcess(otherAt: index);
       } else {
-        _processMenu(_chart, key, index, menuAt);
+        _processMenu(_chart, key, index, menuAt, menu: menu);
       }
     }
 
@@ -1121,10 +1138,16 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                   LayoutBuilder(
                     builder: (context, box) {
                       final size = Size(box.maxWidth, plotHeight);
+                      void openDetails(TapUpDetails details) => inspect(
+                        details.localPosition,
+                        size,
+                        menuAt: details.globalPosition,
+                      );
                       void openMenu(TapUpDetails details) => inspect(
                         details.localPosition,
                         size,
                         menuAt: details.globalPosition,
+                        menu: true,
                       );
 
                       return Semantics(
@@ -1195,7 +1218,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                                     widget.compact ||
                                         (_chart.system && !_byCore)
                                     ? null
-                                    : openMenu,
+                                    : openDetails,
                                 onSecondaryTapUp: _chart.system && !_byCore
                                     ? null
                                     : openMenu,
@@ -1405,6 +1428,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                               process,
                               index,
                               details.globalPosition,
+                              menu: true,
                             ),
                             child: name,
                           );
