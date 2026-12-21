@@ -95,9 +95,15 @@ Finder _panel(HistoryMetric metric) =>
 Future<void> _select(WidgetTester tester, String key, String value) async {
   final menu = find.byKey(ValueKey(key));
   if (menu.hitTestable().evaluate().isEmpty) await tester.ensureVisible(menu);
-  await tester.tap(menu);
-  await tester.pumpAndSettle();
-  await tester.tap(find.text(value).last);
+  if (tester.widget(menu) is SegmentedButton) {
+    // Wide windows show every option as a segment.
+    final label = value.replaceFirst('Last ', '');
+    await tester.tap(find.descendant(of: menu, matching: find.text(label)));
+  } else {
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(value).last);
+  }
   await tester.pumpAndSettle();
 }
 
@@ -523,7 +529,13 @@ void main() {
       );
       expect(find.byTooltip('Expand CPU'), findsOneWidget);
       expect(find.text('3 logical CPUs'), findsOneWidget);
-      expect(find.text('Last 1 min'), findsOneWidget);
+      final range = tester.widget(find.byKey(const ValueKey('history-range')));
+      expect(
+        range is SegmentedButton<int>
+            ? range.selected.single
+            : (range as DropdownButton<int>).value,
+        1,
+      );
       await tester.tap(find.byKey(const ValueKey('cpu-by-core')));
       await tester.pumpAndSettle();
       expect(find.text('Busiest core'), findsOneWidget);

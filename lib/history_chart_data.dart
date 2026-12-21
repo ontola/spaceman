@@ -61,6 +61,17 @@ enum HistoryMetric {
         diskActive => null,
       };
 
+  /// [value] for every process of [frame], without a lookup per process.
+  double frameScale(ProcessHistoryFrame frame) =>
+      this == cpu ? (_cpuFactors[frame] ??= _cpuFactor(frame)) : 1;
+
+  double? scaled(ProcessResourceLoad p, double scale) => this == cpu
+      ? switch (p.cpuPercent) {
+          final double v => v * scale,
+          null => null,
+        }
+      : value(p);
+
   double? interfaceTotal(ProcessHistoryFrame f) => switch (this) {
     network => switch ((f.receiveBytesPerSecond, f.sendBytesPerSecond)) {
       (final double rx, final double tx) => rx + tx,
@@ -395,12 +406,13 @@ class HistoryChartData {
   void _score(ProcessHistoryFrame f, int direction) {
     final peaks = <HistorySeriesKey, double>{};
     final clusters = <HistorySeriesKey, double?>{};
+    final scale = metric.frameScale(f);
     for (final p in f.processes) {
       final key = _identity(p, groupApps);
       final name = p.name.isEmpty ? 'Process ${p.pid}' : p.name;
       final score = _scores[key] ??= _Score(name);
       score.present += direction;
-      final v = metric.value(p, frame: f);
+      final v = metric.scaled(p, scale);
       if (_clusters) {
         final cluster = _appKey(p.appId);
         final members = (_scores[cluster] ??= _Score(name)).members;
@@ -469,8 +481,9 @@ class HistoryChartData {
     final values = <HistorySeriesKey, double>{};
     void add(HistorySeriesKey key, double value) =>
         values[key] = metric.combine(values[key] ?? 0, value);
+    final scale = metric.frameScale(frame);
     for (final process in frame.processes) {
-      final value = metric.value(process, frame: frame);
+      final value = metric.scaled(process, scale);
       if (value == null) continue;
       add(_identity(process, groupApps), value);
       if (clusters && _clusters) add(_appKey(process.appId), value);
@@ -535,8 +548,9 @@ class HistoryChartData {
     Map<HistorySeriesKey, int> indices,
   ) {
     final values = List<double?>.filled(bands.length, null);
+    final scale = metric.frameScale(f);
     for (final p in f.processes) {
-      final v = metric.value(p, frame: f);
+      final v = metric.scaled(p, scale);
       if (v == null) continue;
       final i = _bandOf(_identity(p, groupApps), indices) ?? (bands.length - 1);
       // Any measured process outside the leading bands belongs to Other.

@@ -227,12 +227,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('10:05:00'), findsWidgets);
       expect(find.byKey(const ValueKey('history-resume')), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('history-range')));
-      await tester.pumpAndSettle();
+      final ranges = find.byKey(const ValueKey('history-range'));
       for (final m in ['1 h', '6 h', '24 h']) {
-        expect(find.text('Last $m'), findsOneWidget);
+        expect(find.descendant(of: ranges, matching: find.text(m)), findsOne);
       }
-      await tester.tap(find.text('Last 24 h'));
+      // One click selects a range.
+      await tester.tap(
+        find.descendant(of: ranges, matching: find.text('24 h')),
+      );
       await tester.pumpAndSettle();
       expect(prefs.minutes, 1440);
     },
