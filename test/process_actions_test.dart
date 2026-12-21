@@ -86,6 +86,10 @@ Future<void> _tap(
   await tester.pumpAndSettle();
 }
 
+/// A secondary click opens the process menu.
+Future<void> _menu(WidgetTester tester, Finder finder) =>
+    _tap(tester, finder, buttons: kSecondaryMouseButton);
+
 bool _enabled(WidgetTester tester, String label) => tester
     .widget<PopupMenuItem>(
       find.ancestor(
@@ -123,14 +127,14 @@ void main() {
       await _display(tester, [
         _frame(0, [_process(9021)]),
       ], onToggleSize: () => expanded = true);
-      await _tap(tester, find.text('Editor.exe · 9021'));
+      await _menu(tester, find.text('Editor.exe · 9021'));
       expect(expanded, isFalse);
       expect(find.text('Editor.exe · PID 9021'), findsOneWidget);
       expect(find.text(_path), findsOneWidget);
       expect(find.textContaining('Show in '), findsOneWidget);
       await _tap(tester, find.text('Copy path'));
       expect(copied, _path);
-      await _tap(tester, find.text('Editor.exe · 9021'));
+      await _menu(tester, find.text('Editor.exe · 9021'));
       await _tap(tester, find.text('Copy PID'));
       expect(copied, '9021');
       await _tap(tester, plot);
@@ -282,7 +286,7 @@ void main() {
     await _display(tester, [
       _frame(0, [_process(9021)]),
     ]);
-    await _tap(tester, find.text('Editor.exe · 9021'));
+    await _menu(tester, find.text('Editor.exe · 9021'));
     await _tap(tester, find.text(end));
     await _display(tester, [
       _frame(2, [_process(9021, id: 'two')]),
@@ -303,7 +307,7 @@ void main() {
       await _display(tester, [
         _frame(0, [p], restored: p.pid == 9022),
       ]);
-      await _tap(tester, find.text('Editor.exe · ${p.pid}').hitTestable());
+      await _menu(tester, find.text('Editor.exe · ${p.pid}').hitTestable());
       expect(_enabled(tester, end), isFalse);
       expect(_enabled(tester, 'Copy path'), p.executablePath != null);
       expect(_enabled(tester, 'Copy PID'), isTrue);
@@ -324,7 +328,7 @@ void main() {
       ]);
       final names = find.text('Editor.exe · 9021');
       expect(names, findsNWidgets(2));
-      await _tap(tester, names.first);
+      await _menu(tester, names.first);
       expect(_enabled(tester, end), isFalse);
       expect(_enabled(tester, 'Copy path'), isFalse);
       expect(find.text('Historical sample only'), findsOneWidget);
@@ -347,7 +351,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('00:00:00'), findsNWidgets(2)); // Axis and held legend.
       expect(find.text('Live').hitTestable(), findsOneWidget);
-      await _tap(tester, find.text('Editor.exe · 9021').hitTestable());
+      await _menu(tester, find.text('Editor.exe · 9021').hitTestable());
       expect(find.text(_path), findsOneWidget);
       expect(_enabled(tester, end), isTrue);
     },
@@ -388,5 +392,39 @@ void main() {
     await tester.pumpAndSettle();
     await _tap(tester, find.byTooltip('Process actions'));
     expect(find.text('Editor.exe · PID 9029'), findsOneWidget);
+  });
+
+  testWidgets('a click opens usage details with history and actions', (
+    tester,
+  ) async {
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = call.arguments['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await _display(tester, [
+      _frame(0, [_process(9021, cpu: 10)]),
+      _frame(2, [_process(9021, cpu: 30)]),
+      _frame(4, [_process(9022, cpu: 5, id: 'two')]),
+      _frame(6, [_process(9021, cpu: 20)]),
+    ]);
+    await _tap(tester, find.text('Editor.exe · 9021'));
+    expect(find.text('Editor.exe · PID 9021'), findsOneWidget);
+    expect(find.text(_path), findsOneWidget);
+    expect(find.byKey(const ValueKey('process-details-cpu')), findsOneWidget);
+    expect(find.textContaining('Peak 30%'), findsOneWidget);
+    expect(find.text('Follow process'), findsNothing);
+    await _tap(tester, find.text('Copy path'));
+    expect(copied, _path);
+    await _tap(tester, find.text(end));
+    await _tap(tester, find.text('End process'));
+    expect(api.ended, [(9021, 'one')]);
+    expect(tester.takeException(), isNull);
   });
 }

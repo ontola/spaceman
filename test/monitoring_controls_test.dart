@@ -174,7 +174,7 @@ void main() {
       expect(_in('memory', editor), findsNothing);
       await tester.tap(_in('cpu', editor));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Follow process'));
+      await tester.tap(find.text('Follow'));
       await tester.pumpAndSettle();
       expect(prefs.following?.key, processKey(_load(24)));
       expect(_in('memory', editor), findsOneWidget);
@@ -194,11 +194,9 @@ void main() {
     await _display(tester);
     await tester.tap(_in('cpu', find.text('Editor · 134')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Usage details'));
-    await tester.pumpAndSettle();
     expect(find.text('Editor · PID 134'), findsOneWidget);
-    expect(find.text('72.0 s'), findsOneWidget);
-    expect(find.text('720 KB'), findsOneWidget);
+    expect(find.textContaining('72.0 s'), findsOneWidget);
+    expect(find.textContaining('720 KB'), findsOneWidget);
     expect(find.textContaining('10:05:00'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
