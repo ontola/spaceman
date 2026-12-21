@@ -11,6 +11,11 @@ import 'squarify.dart';
 /// Where a folder's treemap was last drawn: its area and every tile in it
 /// (nested ones too), in the coordinates of the Explore list area. Explore
 /// zooms between levels with it.
+/// The labels' font. The app leaves it to the platform; the screenshot tool
+/// names a real font, since tests draw unnamed text as boxes.
+@visibleForTesting
+String? debugTreemapFont;
+
 class TreemapLayout {
   const TreemapLayout(this.area, this.tiles);
 
@@ -492,6 +497,7 @@ class _Painter extends CustomPainter {
       text: TextSpan(
         text: s,
         style: TextStyle(
+          fontFamily: debugTreemapFont,
           fontSize: 11,
           color: color,
           fontWeight: bold ? FontWeight.w600 : FontWeight.w400,

@@ -240,6 +240,13 @@ iOS, Windows and Android:
 flutter test tool/generate_icons.dart
 ```
 
+The screenshots in `docs/screenshots/` (README and website) are drawn from
+sample data, so they can be redone after a UI change:
+
+```sh
+flutter test tool/screenshots_test.dart
+```
+
 ### macOS notes
 
 The app is not sandboxed, because it needs to read the whole disk and use the

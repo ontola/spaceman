@@ -111,9 +111,14 @@ class DesktopIntegration {
   /// Whether SpaceMan draws the title bar itself, running the sidebar up to
   /// the top of the window: macOS (behind the traffic lights) and Windows
   /// (with its own caption buttons). Never in tests.
-  static final customTitleBar =
-      (Platform.isMacOS || Platform.isWindows) &&
-      !Platform.environment.containsKey('FLUTTER_TEST');
+  static bool get customTitleBar =>
+      debugCustomTitleBar ??
+      ((Platform.isMacOS || Platform.isWindows) &&
+          !Platform.environment.containsKey('FLUTTER_TEST'));
+
+  /// Screenshots draw the title bar too.
+  @visibleForTesting
+  static bool? debugCustomTitleBar;
 
   /// Windows: whether the window is maximized, for the caption buttons.
   final maximized = ValueNotifier(false);
