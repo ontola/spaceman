@@ -871,7 +871,23 @@ class AppModel extends ChangeNotifier {
     _protectionChanged();
   }
 
-  List<core.NodeView> children(int id) => core.children(id: id);
+  /// Children of [id], largest first. Kept until the tree or what is
+  /// protected changes: the explorer and treemap ask on every rebuild, and
+  /// a scan's progress rebuilds many times a second.
+  List<core.NodeView> children(int id) {
+    if (!identical(_childrenOf, rootNode) ||
+        !identical(_childrenProtected, protectedPaths) ||
+        _children.length > 4000) {
+      _children.clear();
+      _childrenOf = rootNode;
+      _childrenProtected = protectedPaths;
+    }
+    return _children[id] ??= core.children(id: id);
+  }
+
+  final _children = <int, List<core.NodeView>>{};
+  core.NodeView? _childrenOf;
+  List<String>? _childrenProtected;
   List<core.NodeView> breadcrumbs(int id) => core.breadcrumbs(id: id);
 
   void open(int id) {

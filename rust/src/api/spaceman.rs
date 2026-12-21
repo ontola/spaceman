@@ -305,7 +305,7 @@ pub fn scan_dir(root: String, scan_id: u32, full: bool, skip_prompting_folders: 
                 opts.skip.extend(privacy::prompting_folders(&h));
             }
         }
-        let r = scan::scan_with_cache(&root, &opts, &progress, previous.as_ref());
+        let r = scan_pool().install(|| scan::scan_with_cache(&root, &opts, &progress, previous.as_ref()));
         finished.store(true, Ordering::Relaxed);
         r
     });
@@ -328,6 +328,20 @@ pub fn scan_dir(root: String, scan_id: u32, full: bool, skip_prompting_folders: 
             }
         });
     }
+}
+
+/// The threads a scan walks the disk with: all cores but one, so the UI
+/// (and the rest of the system) stays responsive while a scan runs.
+fn scan_pool() -> &'static rayon::ThreadPool {
+    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(cores.saturating_sub(1).max(1))
+            .thread_name(|i| format!("spaceman-scan-{i}"))
+            .build()
+            .expect("scan thread pool")
+    })
 }
 
 /// Makes the scan so far what the UI shows. False when there is nothing yet.
