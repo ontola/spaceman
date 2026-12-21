@@ -575,6 +575,7 @@ class AppModel extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    _scanEstimate = _estimateScan();
     _scanSub = core
         .scanDir(
           root: root,
@@ -612,6 +613,31 @@ class AppModel extends ChangeNotifier {
           },
         );
     notifyListeners();
+  }
+
+  /// What the running scan is expected to add up to: the size of the last
+  /// scan of this folder, or else the space in use on the drive it is the
+  /// root of. Null when there is no sensible guess.
+  int? _scanEstimate;
+
+  int? _estimateScan() {
+    final previous = live ? null : rootNode?.size;
+    if (previous != null && previous > 0) return previous;
+    if (rootDrive == null) return null;
+    final disk = diskSpace;
+    if (disk == null || disk.total <= 0) return null;
+    final used = disk.total - disk.free;
+    return used > 0 ? used : null;
+  }
+
+  /// How far the running scan is, from 0 to 1, measured against
+  /// [_scanEstimate]. Stays below 1 until the scan is done, since the
+  /// estimate is only a guess. Null when there is nothing to measure against.
+  double? get scanFraction {
+    final p = progress;
+    final estimate = _scanEstimate;
+    if (!scanning || p == null || estimate == null) return null;
+    return (p.bytes / estimate).clamp(0.0, 0.99);
   }
 
   /// Set between pressing Stop and the scanner handing over its results.

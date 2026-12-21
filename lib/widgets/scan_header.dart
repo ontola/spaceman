@@ -385,6 +385,7 @@ class _ScanDetails extends StatelessWidget {
     final p = model.progress;
     final missing = _notScanned();
     final scanning = model.scanning;
+    final fraction = model.scanFraction;
     final label = !scanning
         ? (space == null || space.total <= 0
               ? null
@@ -393,7 +394,9 @@ class _ScanDetails extends StatelessWidget {
         ? 'Stopping...'
         : p == null
         ? 'Starting scan...'
-        : 'Scanning · ${formatBytes(p.bytes)}';
+        : fraction == null
+        ? 'Scanning · ${formatBytes(p.bytes)}'
+        : 'Scanning ${(fraction * 100).floor()}% · ${formatBytes(p.bytes)}';
     if (label == null && missing == null) return const SizedBox.shrink();
     final summary = [
       if (space != null && space.total > 0)
@@ -410,6 +413,20 @@ class _ScanDetails extends StatelessWidget {
             box.maxWidth < 26 * MediaQuery.textScalerOf(context).scale(12);
         return Row(
           children: [
+            if (scanning) ...[
+              SizedBox.square(
+                dimension: 14,
+                child: CircularProgressIndicator(
+                  // Spins until there is something to measure against.
+                  value: p == null || model.stopping ? null : fraction,
+                  strokeWidth: 2,
+                  backgroundColor: fraction == null
+                      ? null
+                      : colors.primary.withValues(alpha: 0.15),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
             if (label != null)
               Flexible(
                 child: Tooltip(
