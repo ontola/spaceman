@@ -191,13 +191,23 @@ void main() {
   testWidgets('process details show the selected period and estimated totals', (
     tester,
   ) async {
-    await _display(tester);
+    final prefs = await _display(tester);
     await tester.tap(_in('cpu', find.text('Editor · 134')));
     await tester.pumpAndSettle();
     expect(find.text('Editor · PID 134'), findsOneWidget);
     expect(find.textContaining('72.0 s'), findsOneWidget);
     expect(find.textContaining('720 KB'), findsOneWidget);
     expect(find.textContaining('10:05:00'), findsWidgets);
+    // CPU uses its full scale, and the period follows the charts' setting.
+    expect(find.text('100%'), findsWidgets);
+    final ranges = find.byKey(const ValueKey('process-details-range'));
+    expect(tester.widget<SegmentedButton<int>>(ranges).selected, {
+      prefs.minutes,
+    });
+    await tester.tap(find.descendant(of: ranges, matching: find.text('1 min')));
+    await tester.pumpAndSettle();
+    expect(prefs.minutes, 1);
+    expect(tester.widget<SegmentedButton<int>>(ranges).selected, {1});
     expect(tester.takeException(), isNull);
   });
 

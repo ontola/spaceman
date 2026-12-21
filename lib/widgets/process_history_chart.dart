@@ -167,6 +167,7 @@ class ProcessHistoryChart extends StatefulWidget {
     this.historical = false,
     this.cursorController,
     this.palette,
+    this.detailsSource,
   }) : assert(
          metric != HistoryMetric.diskActive || scope == HistoryScope.system,
        );
@@ -185,6 +186,9 @@ class ProcessHistoryChart extends StatefulWidget {
   final void Function(double x, bool zoomIn)? onZoom;
   final HistoryCursorController? cursorController;
   final HistoryPalette? palette;
+
+  /// Lets the usage details choose their own period.
+  final ProcessDetailsSource? detailsSource;
   final List<ProcessHistoryFrame> frames;
 
   @override
@@ -481,8 +485,12 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     );
     final processes = chart.processesFor(key, index);
     final latest = widget.latest ?? _chart.frames.last;
-    void details(ProcessTarget target) =>
-        showProcessDetails(context, chart.frames, target);
+    void details(ProcessTarget target) => showProcessDetails(
+      context,
+      chart.frames,
+      target,
+      source: widget.detailsSource,
+    );
     if (menu) {
       showProcessMenu(
         context,
@@ -595,7 +603,12 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       usage: (p) => chart.format(data.share(p)),
       followed: widget.followed,
       onFollow: widget.onFollow,
-      onDetails: (target) => showProcessDetails(context, chart.frames, target),
+      onDetails: (target) => showProcessDetails(
+        context,
+        chart.frames,
+        target,
+        source: widget.detailsSource,
+      ),
     );
   }
 
