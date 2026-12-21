@@ -749,7 +749,19 @@ void main() {
       expect(find.text('Starting scan...'), findsOneWidget);
       core.scan!.add(scanUpdate(files: 1200, bytes: 3000000));
       await tester.pump();
-      expect(find.text('Scanning · 3.0 MB'), findsOneWidget);
+      // Measured against the previous scan of the same folder.
+      expect(model.scanFraction, isNotNull);
+      expect(
+        find.textContaining(RegExp(r'^Scanning \d+% · 3\.0 MB$')),
+        findsOneWidget,
+      );
+      final circle = tester.widget<CircularProgressIndicator>(
+        find.descendant(
+          of: find.byType(ScanHeader),
+          matching: find.byType(CircularProgressIndicator),
+        ),
+      );
+      expect(circle.value, model.scanFraction);
       await tester.tap(find.byTooltip('Stop scan'));
       await tester.pump();
       expect(find.text('Stopping...'), findsOneWidget);
