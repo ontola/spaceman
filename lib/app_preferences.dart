@@ -26,7 +26,12 @@ enum MenuBarMetric {
 /// a held timestamp here.
 class AppPreferences {
   bool tray = false;
+
+  /// Start at login: Windows' Run key, or a macOS login item.
   bool startWithWindows = false;
+
+  /// The first-launch welcome was answered, so it never shows again.
+  bool welcomed = false;
   bool globalMonitorShortcut = false;
   bool autoUpdates = true;
   bool crashReports = false;
@@ -51,6 +56,7 @@ class AppPreferences {
       if (json is! Map<String, dynamic>) return;
       tray = json['tray'] == true;
       startWithWindows = json['startWithWindows'] == true;
+      welcomed = json['welcomed'] == true;
       globalMonitorShortcut = json['globalMonitorShortcut'] == true;
       autoUpdates = json['autoUpdates'] != false;
       crashReports = json['crashReports'] == true;
@@ -100,6 +106,7 @@ class AppPreferences {
     final contents = jsonEncode({
       'tray': tray,
       'startWithWindows': startWithWindows,
+      'welcomed': welcomed,
       'globalMonitorShortcut': globalMonitorShortcut,
       'autoUpdates': autoUpdates,
       'crashReports': crashReports,

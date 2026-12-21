@@ -238,6 +238,13 @@ class AppModel extends ChangeNotifier {
   // Another application may have claimed the saved shortcut since last run.
   bool monitorShortcutActive = false;
 
+  /// Windows, or macOS 13 and later. Known once [startDesktop] ran.
+  bool canStartAtLogin = false;
+
+  /// Show the first-launch welcome. Only the app entry point sets it, so
+  /// tests and previews never see it.
+  bool welcome = false;
+
   /// Called only by the desktop app entry point, never by widget previews.
   Future<bool> startDesktop({bool openPerformance = false}) async {
     _exitListener = AppLifecycleListener(
@@ -270,6 +277,7 @@ class AppModel extends ChangeNotifier {
         }
       },
     );
+    canStartAtLogin = await desktop.canStartAtLogin();
     performance.addListener(updateMenuBar);
     if (background || openPerformance) tab = performanceTab;
     if (preferences.globalMonitorShortcut) {
