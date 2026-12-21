@@ -3,20 +3,31 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
+import '../history_axis.dart';
 import '../history_chart_data.dart';
 
 /// Drawing and hit testing use the same interpolation and isolated markers.
 extension HistoryChartGeometry on HistoryChartData {
   static const markerRadius = 1.5;
-  static final _cache = Expando<({Size size, List<Path> paths})>();
+  static final _cache =
+      Expando<({Size size, HistorySpan span, List<Path> paths})>();
 
-  List<Path> paths(Size size) {
+  /// The outlines for [span]. Once built for a chart, they are reused for a
+  /// moving axis: [placement] then maps them onto the current span.
+  ({HistorySpan span, List<Path> paths}) paths(Size size, [HistorySpan? span]) {
     final cached = _cache[this];
-    if (cached != null && cached.size == size) return cached.paths;
+    if (cached != null &&
+        cached.size == size &&
+        (span == null ||
+            cached.span == span ||
+            (cached.span.spanMs > 0 && span.spanMs > 0))) {
+      return (span: cached.span, paths: cached.paths);
+    }
+    final axis = span ?? frames.dataSpan;
     final n = frames.length;
     final xs = List.generate(
       n,
-      (i) => cursorPosition(frames.timeMs(i)) * size.width,
+      (i) => axis.position(frames.timeMs(i)) * size.width,
     );
     final bottoms = List<double>.filled(n, 0);
     double y(double value) => size.height * (1 - value / ceiling);
@@ -82,8 +93,8 @@ extension HistoryChartGeometry on HistoryChartData {
         series((i) => rows[i][b], fill: !overlay),
       if (showInterfaceTotal) series((i) => totals[i]),
     ];
-    _cache[this] = (size: size, paths: paths);
-    return paths;
+    _cache[this] = (size: size, span: axis, paths: paths);
+    return (span: axis, paths: paths);
   }
 
   bool _isolated(int i, int b) =>
@@ -140,12 +151,22 @@ class HistoryChartPainter extends CustomPainter {
     this.active,
     this.pin, {
     this.followed,
-  });
+    this.axis,
+    this.cursorFraction,
+  }) : super(repaint: axis);
   final HistoryChartData chart;
   final List<Color> colors;
   final Color grid, ink;
   final int? cursor, active;
   final HistorySeriesKey? pin, followed;
+
+  /// The moving time axis. Without one, the samples fill the chart.
+  final HistoryAxis? axis;
+
+  /// A hovered position stays under the pointer while the axis moves.
+  final double? cursorFraction;
+
+  HistorySpan get _span => axis?.spanOf(chart.frames) ?? chart.frames.dataSpan;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -158,7 +179,10 @@ class HistoryChartPainter extends CustomPainter {
     }
     canvas.save();
     canvas.clipRect(Offset.zero & size);
-    final paths = chart.paths(size);
+    final span = _span;
+    final (span: built, :paths) = chart.paths(size, span);
+    canvas.save();
+    placement(canvas, built, span, w);
     final tracking = followed != null && chart.bands.contains(followed);
     for (var b = 0; b < chart.bands.length; b++) {
       final highlighted =
@@ -181,8 +205,13 @@ class HistoryChartPainter extends CustomPainter {
           ..color = ink,
       );
     }
-    if (cursor != null) {
-      final x = chart.cursorPosition(cursor!) * w;
+    canvas.restore();
+    final x = cursorFraction != null
+        ? cursorFraction! * w
+        : cursor != null
+        ? span.position(cursor!) * w
+        : null;
+    if (x != null) {
       canvas.drawLine(
         Offset(x, 0),
         Offset(x, h),
@@ -194,6 +223,22 @@ class HistoryChartPainter extends CustomPainter {
     canvas.restore();
   }
 
+  /// Maps geometry laid out for [built] onto [current] with one transform,
+  /// so a gliding axis needs no new outlines.
+  static void placement(
+    Canvas canvas,
+    HistorySpan built,
+    HistorySpan current,
+    double width,
+  ) {
+    if (built == current || built.spanMs == 0 || current.spanMs == 0) return;
+    canvas.translate(
+      (built.startMs - current.startMs) / current.spanMs * width,
+      0,
+    );
+    canvas.scale(built.spanMs / current.spanMs, 1);
+  }
+
   @override
   bool shouldRepaint(HistoryChartPainter old) =>
       chart != old.chart ||
@@ -201,6 +246,8 @@ class HistoryChartPainter extends CustomPainter {
       ink != old.ink ||
       !listEquals(colors, old.colors) ||
       cursor != old.cursor ||
+      cursorFraction != old.cursorFraction ||
+      axis != old.axis ||
       active != old.active ||
       pin != old.pin ||
       followed != old.followed;

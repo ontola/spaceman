@@ -707,8 +707,6 @@ class HistoryChartData {
   }
 
   bool get overlay => system || metric == HistoryMetric.gpu;
-  double cursorPosition(int target) =>
-      frames.spanMs == 0 ? .5 : (target - frames.timeMs(0)) / frames.spanMs;
 
   String format(double? v) => metric.format(v, system: system);
 
