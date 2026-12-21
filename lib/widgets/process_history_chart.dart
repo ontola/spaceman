@@ -71,6 +71,10 @@ class HistoryPalette {
 /// in turn, so that every visible chart makes progress.
 abstract final class _HistoryRebuilds {
   static final _jobs = <bool Function()>[];
+
+  /// Preparation for a likely next choice. One small step per frame, and
+  /// only while no visible chart is catching up.
+  static final _idle = <bool Function()>[];
   static bool _scheduled = false;
 
   static void add(bool Function() job) {
@@ -78,10 +82,18 @@ abstract final class _HistoryRebuilds {
     _schedule();
   }
 
-  static void cancel(bool Function() job) => _jobs.remove(job);
+  static void addIdle(bool Function() job) {
+    if (!_idle.contains(job)) _idle.add(job);
+    _schedule();
+  }
+
+  static void cancel(bool Function() job) {
+    _jobs.remove(job);
+    _idle.remove(job);
+  }
 
   static void _schedule() {
-    if (_scheduled || _jobs.isEmpty) return;
+    if (_scheduled || (_jobs.isEmpty && _idle.isEmpty)) return;
     _scheduled = true;
     SchedulerBinding.instance
       ..addPostFrameCallback((_) {
@@ -96,6 +108,10 @@ abstract final class _HistoryRebuilds {
     while (_jobs.isNotEmpty && watch.elapsedMilliseconds < 12) {
       final job = _jobs.removeAt(0);
       if (!job()) _jobs.add(job);
+    }
+    if (_jobs.isEmpty && _idle.isNotEmpty) {
+      final job = _idle.removeAt(0);
+      if (!job()) _idle.add(job);
     }
     _schedule();
   }
@@ -296,8 +312,58 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   void _update() {
     if (_rebuildStep()) {
       _HistoryRebuilds.cancel(_advance);
+      _prepareOther();
     } else {
       _HistoryRebuilds.add(_advance);
+    }
+  }
+
+  /// The other grouping, built in the background, so that switching between
+  /// Processes and Applications is quick on long ranges too.
+  HistoryChartData? _other;
+
+  void _prepareOther() {
+    if (_byCore || _system || widget.frames.isEmpty) return;
+    final key = (widget.metric, !_groupApps, _bucket(widget.frames));
+    if (_earlier.containsKey(key)) return;
+    _HistoryRebuilds.addIdle(_buildOther);
+  }
+
+  bool _buildOther() {
+    if (!mounted || _byCore || _system) return true;
+    final target = widget.frames;
+    if (target.isEmpty) return true;
+    final apps = !_groupApps;
+    final key = (widget.metric, apps, _bucket(target));
+    if (_earlier.containsKey(key)) return true;
+    var other = _other;
+    if (other == null ||
+        other.groupApps != apps ||
+        other.metric != widget.metric) {
+      other = null;
+    }
+    final next = _nextWindow(
+      other?.frames ?? const [],
+      to: target,
+      grow: false,
+    );
+    other = _other = HistoryChartData.processes(
+      List.of(next),
+      widget.metric,
+      groupApps: apps,
+      previous: other,
+    );
+    if (!identical(next, target)) return false;
+    _other = null;
+    _remember(key, other);
+    return true;
+  }
+
+  void _remember((HistoryMetric, bool, int) key, HistoryChartData chart) {
+    _earlier.remove(key);
+    _earlier[key] = chart;
+    while (_earlier.length > 6) {
+      _earlier.remove(_earlier.keys.first);
     }
   }
 
@@ -343,11 +409,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         _compatible &&
         target.spanMs < _chart.frames.spanMs * .8;
     if (current != null && (cached != null || narrower || !_compatible)) {
-      _earlier.remove(current);
-      _earlier[current] = _chart;
-      while (_earlier.length > 6) {
-        _earlier.remove(_earlier.keys.first);
-      }
+      _remember(current, _chart);
     }
     if (cached != null) {
       // Incremental updates change a chart's state, so each is used once.
@@ -368,14 +430,18 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     return done;
   }
 
-  List<ProcessHistoryFrame> _nextWindow(List<ProcessHistoryFrame> current) {
-    final target = widget.frames;
+  List<ProcessHistoryFrame> _nextWindow(
+    List<ProcessHistoryFrame> current, {
+    List<ProcessHistoryFrame>? to,
+    bool grow = true,
+  }) {
+    final target = to ?? widget.frames;
     final rows = target.lastOrNull?.processes.length ?? 0;
     // Grow by half the window each time, so that a day of samples takes
     // a few steps rather than dozens.
     final step = math.max(
       math.max(8, 12000 ~/ math.max(1, rows)),
-      current.length ~/ 2,
+      grow ? current.length ~/ 2 : 0,
     );
     if (target.length <= step) return target;
     if (current.isEmpty ||
@@ -459,6 +525,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   @override
   void dispose() {
     _HistoryRebuilds.cancel(_advance);
+    _HistoryRebuilds.cancel(_buildOther);
     _detachCursor(widget.cursorController);
     _focus.dispose();
     super.dispose();
