@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../app_preferences.dart' show historyRanges;
 import '../history_axis.dart';
 import '../history_chart_data.dart';
 import '../process_history.dart';
@@ -92,7 +93,7 @@ abstract final class _HistoryRebuilds {
 
   static void _run() {
     final watch = Stopwatch()..start();
-    while (_jobs.isNotEmpty && watch.elapsedMilliseconds < 8) {
+    while (_jobs.isNotEmpty && watch.elapsedMilliseconds < 12) {
       final job = _jobs.removeAt(0);
       if (!job()) _jobs.add(job);
     }
@@ -306,11 +307,58 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       _refresh(_chart);
       return true;
     }
+    _resume();
     final next = _nextWindow(
       _compatible ? _chart.frames : const <ProcessHistoryFrame>[],
     );
     _refresh(_chart, next);
     return identical(next, widget.frames);
+  }
+
+  /// Charts of earlier ranges and groupings, so that switching back to one
+  /// only has to catch up on the samples since.
+  final _earlier = <(HistoryMetric, bool, int), HistoryChartData>{};
+
+  static int _bucket(List<ProcessHistoryFrame> frames) {
+    final minutes = frames.spanMs / 60000;
+    return historyRanges.firstWhere(
+      (r) => r >= minutes * .9,
+      orElse: () => historyRanges.last,
+    );
+  }
+
+  void _resume() {
+    final target = widget.frames;
+    if (target.isEmpty) return;
+    final wanted = (widget.metric, _groupApps, _bucket(target));
+    final current = _chart.system || _chart.frames.isEmpty
+        ? null
+        : (_chart.metric, _chart.groupApps, _bucket(_chart.frames));
+    if (current == wanted) return;
+    final cached = _earlier.remove(wanted);
+    // Narrowing a long window costs as much as building it. Keep the long one
+    // for later and start the short one afresh.
+    final narrower =
+        current != null &&
+        _compatible &&
+        target.spanMs < _chart.frames.spanMs * .8;
+    if (current != null && (cached != null || narrower || !_compatible)) {
+      _earlier.remove(current);
+      _earlier[current] = _chart;
+      while (_earlier.length > 6) {
+        _earlier.remove(_earlier.keys.first);
+      }
+    }
+    if (cached != null) {
+      // Incremental updates change a chart's state, so each is used once.
+      _chart = cached;
+    } else if (narrower) {
+      _chart = HistoryChartData.processes(
+        const [],
+        widget.metric,
+        groupApps: _groupApps,
+      );
+    }
   }
 
   bool _advance() {
@@ -323,7 +371,12 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   List<ProcessHistoryFrame> _nextWindow(List<ProcessHistoryFrame> current) {
     final target = widget.frames;
     final rows = target.lastOrNull?.processes.length ?? 0;
-    final step = math.max(8, 12000 ~/ math.max(1, rows));
+    // Grow by half the window each time, so that a day of samples takes
+    // a few steps rather than dozens.
+    final step = math.max(
+      math.max(8, 12000 ~/ math.max(1, rows)),
+      current.length ~/ 2,
+    );
     if (target.length <= step) return target;
     if (current.isEmpty ||
         current.first.time.isAfter(target.last.time) ||

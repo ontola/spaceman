@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show listEquals;
 
@@ -157,6 +158,39 @@ HistorySeriesKey _appKey(String app) =>
 HistorySeriesKey _identity(ProcessResourceLoad p, bool groupApps) =>
     groupApps ? _appKey(p.appId) : processKey(p);
 
+/// Small integer ids for series keys. Rankings add up readings of hundreds
+/// of processes in every sample, and an integer key is much cheaper to hash
+/// than a record.
+abstract final class _SeriesIds {
+  static final _ids = <HistorySeriesKey, int>{};
+  static final keys = <HistorySeriesKey>[];
+
+  static int idOf(HistorySeriesKey key) =>
+      _ids[key] ??= (keys..add(key)).length - 1;
+
+  static int? find(HistorySeriesKey? key) => key == null ? null : _ids[key];
+}
+
+/// The ids of each process in a sample: its own, and its app's.
+typedef _FrameIds = ({Int32List process, Int32List app});
+
+final _frameIds = Expando<_FrameIds>();
+
+/// Computed once per immutable sample and shared by every chart and range.
+_FrameIds _idsOf(ProcessHistoryFrame frame) =>
+    _frameIds[frame] ??= _computeIds(frame);
+
+_FrameIds _computeIds(ProcessHistoryFrame frame) {
+  final n = frame.processes.length;
+  final process = Int32List(n), app = Int32List(n);
+  for (var i = 0; i < n; i++) {
+    final p = frame.processes[i];
+    process[i] = _SeriesIds.idOf(processKey(p));
+    app[i] = _SeriesIds.idOf(_appKey(p.appId));
+  }
+  return (process: process, app: app);
+}
+
 /// [count] is the number of processes a cluster holds, otherwise 1.
 typedef HistoryCandidate = ({
   HistorySeriesKey key,
@@ -203,8 +237,8 @@ class _Score {
   double area = 0;
   int intervals = 0;
 
-  /// For a cluster: the samples each member process appears in.
-  final members = <HistorySeriesKey, int>{};
+  /// For a cluster: the samples each member process appears in, by id.
+  final members = <int, int>{};
 
   void addInterval(double left, double right, double seconds, int direction) {
     intervals += direction;
@@ -262,20 +296,20 @@ class HistoryChartData {
       }
     }
     _scoreIntervals(_predecessors, prior?._predecessors ?? const {}, 1);
+    final measured = <HistorySeriesKey>[];
     for (final e in _scores.entries) {
-      names[e.key] = e.value.name;
+      final key = _SeriesIds.keys[e.key];
+      names[key] = e.value.name;
+      if (e.value.measured > 0) measured.add(key);
     }
     bool single(HistorySeriesKey k) => !_clusters || !_isCluster(k);
-    final measured = _scores.keys
-        .where((k) => _scores[k]!.measured > 0)
-        .toList();
     final ranked = measured.where((k) => single(k) || _eligible(k)).toList()
       ..sort(_compareUsage);
     hasSeriesData = ranked.isNotEmpty;
     // Retain a local search pin alongside the shared process selection.
     final selected = <HistorySeriesKey>{
       if (pin != null && names.containsKey(pin)) pin,
-      if (followed != null && (_scores[followed]?.measured ?? 0) > 0) followed,
+      if (followed != null && (_scoreOf(followed)?.measured ?? 0) > 0) followed,
     };
     final visible = [...selected];
     final clustered = {
@@ -306,10 +340,14 @@ class HistoryChartData {
     }
 
     final reuseRows = prior != null && listEquals(prior.bands, bands);
+    final bandIds = {
+      for (final MapEntry(:key, :value) in indices.entries)
+        _SeriesIds.idOf(key): value,
+    };
     var peak = 0.0;
     for (final f in frames) {
       final values =
-          (reuseRows ? prior._rowsByFrame[f] : null) ?? _reduce(f, indices);
+          (reuseRows ? prior._rowsByFrame[f] : null) ?? _reduce(f, bandIds);
       _rowsByFrame[f] = values;
       final total = metric.interfaceTotal(f);
       totals.add(total);
@@ -398,24 +436,38 @@ class HistoryChartData {
     }
   }
 
-  late final Map<HistorySeriesKey, _Score> _scores;
+  late final Map<int, _Score> _scores;
+
+  _Score? _scoreOf(HistorySeriesKey key) {
+    final id = _SeriesIds.find(key);
+    return id == null ? null : _scores[id];
+  }
+
   final _predecessors = <ProcessHistoryFrame, ProcessHistoryFrame>{};
   late final List<int> legendOrder;
   final _rowsByFrame = <ProcessHistoryFrame, List<double?>>{};
 
   void _score(ProcessHistoryFrame f, int direction) {
-    final peaks = <HistorySeriesKey, double>{};
-    final clusters = <HistorySeriesKey, double?>{};
+    final peaks = <int, double>{};
+    final clusters = <int, double?>{};
     final scale = metric.frameScale(f);
-    for (final p in f.processes) {
-      final key = _identity(p, groupApps);
-      final name = p.name.isEmpty ? 'Process ${p.pid}' : p.name;
-      final score = _scores[key] ??= _Score(name);
+    final ids = _idsOf(f);
+    final own = groupApps ? ids.app : ids.process;
+    final processes = f.processes;
+    for (var i = 0; i < processes.length; i++) {
+      final p = processes[i];
+      final key = own[i];
+      var score = _scores[key];
+      if (score == null) {
+        _scores[key] = score = _Score(
+          p.name.isEmpty ? 'Process ${p.pid}' : p.name,
+        );
+      }
       score.present += direction;
       final v = metric.scaled(p, scale);
       if (_clusters) {
-        final cluster = _appKey(p.appId);
-        final members = (_scores[cluster] ??= _Score(name)).members;
+        final cluster = ids.app[i];
+        final members = (_scores[cluster] ??= _Score(score.name)).members;
         final n = (members[key] ?? 0) + direction;
         if (n == 0) {
           members.remove(key);
@@ -460,7 +512,7 @@ class HistoryChartData {
   /// A cluster is offered when it has at least three processes and none of
   /// them accounts for half of its usage. A dominant process stays on its own.
   bool _eligible(HistorySeriesKey key) {
-    final score = _scores[key];
+    final score = _scoreOf(key);
     if (score == null ||
         score.members.length < _clusterMinimum ||
         score.measured == 0) {
@@ -474,22 +526,34 @@ class HistoryChartData {
         );
   }
 
-  Map<HistorySeriesKey, double> _measuredValues(
+  Map<int, double> _measuredValues(
     ProcessHistoryFrame frame, {
     bool clusters = false,
   }) {
-    final values = <HistorySeriesKey, double>{};
-    void add(HistorySeriesKey key, double value) =>
-        values[key] = metric.combine(values[key] ?? 0, value);
+    final values = <int, double>{};
+    void add(int key, double value) {
+      final prior = values[key];
+      values[key] = prior == null ? value : metric.combine(prior, value);
+    }
+
     final scale = metric.frameScale(frame);
-    for (final process in frame.processes) {
-      final value = metric.scaled(process, scale);
+    final ids = _idsOf(frame);
+    final own = groupApps ? ids.app : ids.process;
+    final processes = frame.processes;
+    for (var i = 0; i < processes.length; i++) {
+      final value = metric.scaled(processes[i], scale);
       if (value == null) continue;
-      add(_identity(process, groupApps), value);
-      if (clusters && _clusters) add(_appKey(process.appId), value);
+      add(own[i], value);
+      if (clusters && _clusters) add(ids.app[i], value);
     }
     return values;
   }
+
+  /// [_measuredValues] by series key, for a single sample.
+  Map<HistorySeriesKey, double> _measuredByKey(ProcessHistoryFrame frame) => {
+    for (final MapEntry(:key, :value) in _measuredValues(frame).entries)
+      _SeriesIds.keys[key]: value,
+  };
 
   void _scoreIntervals(
     Map<ProcessHistoryFrame, ProcessHistoryFrame> intervals,
@@ -497,7 +561,7 @@ class HistoryChartData {
     int direction,
   ) {
     ProcessHistoryFrame? previousRight;
-    Map<HistorySeriesKey, double>? previousValues;
+    Map<int, double>? previousValues;
     for (final entry in intervals.entries) {
       final left = entry.value, right = entry.key;
       if (identical(retained[right], left)) continue;
@@ -543,18 +607,22 @@ class HistoryChartData {
     });
   }
 
-  List<double?> _reduce(
-    ProcessHistoryFrame f,
-    Map<HistorySeriesKey, int> indices,
-  ) {
+  List<double?> _reduce(ProcessHistoryFrame f, Map<int, int> indices) {
     final values = List<double?>.filled(bands.length, null);
     final scale = metric.frameScale(f);
-    for (final p in f.processes) {
-      final v = metric.scaled(p, scale);
+    final ids = _idsOf(f);
+    final own = groupApps ? ids.app : ids.process;
+    final processes = f.processes;
+    final other = bands.length - 1;
+    for (var i = 0; i < processes.length; i++) {
+      final v = metric.scaled(processes[i], scale);
       if (v == null) continue;
-      final i = _bandOf(_identity(p, groupApps), indices) ?? (bands.length - 1);
-      // Any measured process outside the leading bands belongs to Other.
-      values[i] = metric.combine(values[i] ?? 0, v);
+      // A process shown on its own wins over its cluster. Any measured
+      // process outside the leading bands belongs to Other.
+      final b =
+          indices[own[i]] ?? (_clusters ? indices[ids.app[i]] : null) ?? other;
+      final prior = values[b];
+      values[b] = prior == null ? v : metric.combine(prior, v);
     }
     return values;
   }
@@ -564,7 +632,7 @@ class HistoryChartData {
       indices[key] ?? (_clusters ? indices[_appKey(key.app)] : null);
 
   /// Processes in a cluster within the current window.
-  int clusterSize(HistorySeriesKey key) => _scores[key]?.members.length ?? 0;
+  int clusterSize(HistorySeriesKey key) => _scoreOf(key)?.members.length ?? 0;
 
   final List<ProcessHistoryFrame> frames;
   final HistoryMetric metric;
@@ -582,7 +650,7 @@ class HistoryChartData {
   late final double ceiling;
 
   int _compareUsage(HistorySeriesKey a, HistorySeriesKey b) {
-    final byUsage = _scores[a]!.compareUsage(_scores[b]!);
+    final byUsage = _scoreOf(a)!.compareUsage(_scoreOf(b)!);
     return byUsage == 0 ? _compareProcesses(a, b) : byUsage;
   }
 
@@ -617,7 +685,7 @@ class HistoryChartData {
   List<HistoryCandidate> candidates(int? index, {bool otherOnly = false}) {
     final values = index == null
         ? <HistorySeriesKey, double>{}
-        : _measuredValues(frames[index]);
+        : _measuredByKey(frames[index]);
     if (otherOnly) {
       final indices = {for (final (i, k) in bands.indexed) ?k: i};
       // Cluster what remains, so that a build's many compiler processes
