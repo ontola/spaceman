@@ -8,6 +8,12 @@ class MainFlutterWindow: NSWindow {
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
 
+    // SpaceMan draws its own title bar: the sidebar runs up to the top,
+    // under the traffic lights.
+    self.titleVisibility = .hidden
+    self.titlebarAppearsTransparent = true
+    self.styleMask.insert(.fullSizeContentView)
+
     RegisterGeneratedPlugins(registry: flutterViewController)
     DesktopIntegration.attach(
       window: self, messenger: flutterViewController.engine.binaryMessenger)

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show listEquals;
 
@@ -60,6 +61,17 @@ enum HistoryMetric {
         gpuMemory => p.gpuMemoryBytes,
         diskActive => null,
       };
+
+  /// [value] for every process of [frame], without a lookup per process.
+  double frameScale(ProcessHistoryFrame frame) =>
+      this == cpu ? (_cpuFactors[frame] ??= _cpuFactor(frame)) : 1;
+
+  double? scaled(ProcessResourceLoad p, double scale) => this == cpu
+      ? switch (p.cpuPercent) {
+          final double v => v * scale,
+          null => null,
+        }
+      : value(p);
 
   double? interfaceTotal(ProcessHistoryFrame f) => switch (this) {
     network => switch ((f.receiveBytesPerSecond, f.sendBytesPerSecond)) {
@@ -146,6 +158,39 @@ HistorySeriesKey _appKey(String app) =>
 HistorySeriesKey _identity(ProcessResourceLoad p, bool groupApps) =>
     groupApps ? _appKey(p.appId) : processKey(p);
 
+/// Small integer ids for series keys. Rankings add up readings of hundreds
+/// of processes in every sample, and an integer key is much cheaper to hash
+/// than a record.
+abstract final class _SeriesIds {
+  static final _ids = <HistorySeriesKey, int>{};
+  static final keys = <HistorySeriesKey>[];
+
+  static int idOf(HistorySeriesKey key) =>
+      _ids[key] ??= (keys..add(key)).length - 1;
+
+  static int? find(HistorySeriesKey? key) => key == null ? null : _ids[key];
+}
+
+/// The ids of each process in a sample: its own, and its app's.
+typedef _FrameIds = ({Int32List process, Int32List app});
+
+final _frameIds = Expando<_FrameIds>();
+
+/// Computed once per immutable sample and shared by every chart and range.
+_FrameIds _idsOf(ProcessHistoryFrame frame) =>
+    _frameIds[frame] ??= _computeIds(frame);
+
+_FrameIds _computeIds(ProcessHistoryFrame frame) {
+  final n = frame.processes.length;
+  final process = Int32List(n), app = Int32List(n);
+  for (var i = 0; i < n; i++) {
+    final p = frame.processes[i];
+    process[i] = _SeriesIds.idOf(processKey(p));
+    app[i] = _SeriesIds.idOf(_appKey(p.appId));
+  }
+  return (process: process, app: app);
+}
+
 /// [count] is the number of processes a cluster holds, otherwise 1.
 typedef HistoryCandidate = ({
   HistorySeriesKey key,
@@ -183,6 +228,79 @@ extension HistoryTimeAxis on List<ProcessHistoryFrame> {
   }
 }
 
+/// Scores by series id. Ids are dense, so a list beats a hash map here.
+class _ScoreTable {
+  var _list = List<_Score?>.filled(0, null, growable: false);
+
+  _Score? operator [](int id) => id < _list.length ? _list[id] : null;
+
+  void operator []=(int id, _Score score) {
+    if (id >= _list.length) {
+      final grown = List<_Score?>.filled(
+        math.max(id + 1, _SeriesIds.keys.length),
+        null,
+      );
+      grown.setRange(0, _list.length, _list);
+      _list = grown;
+    }
+    _list[id] = score;
+  }
+
+  void remove(int id) {
+    if (id < _list.length) _list[id] = null;
+  }
+
+  Iterable<(int, _Score)> get entries sync* {
+    for (var id = 0; id < _list.length; id++) {
+      final score = _list[id];
+      if (score != null) yield (id, score);
+    }
+  }
+}
+
+/// Readings of one sample by series id, reusable without allocation.
+class _Readings {
+  var _values = Float64List(0);
+  var _stamps = Int32List(0);
+  var _stamp = 0;
+  final touched = <int>[];
+
+  void clear() {
+    touched.clear();
+    if (++_stamp == 0x3fffffff) {
+      _stamps.fillRange(0, _stamps.length, 0);
+      _stamp = 1;
+    }
+    final size = _SeriesIds.keys.length;
+    if (_values.length < size) {
+      _values = Float64List(size + size ~/ 2);
+      _stamps = Int32List(size + size ~/ 2);
+    }
+  }
+
+  double? operator [](int id) => _stamps[id] == _stamp ? _values[id] : null;
+
+  void add(int id, double value, HistoryMetric metric) {
+    if (_stamps[id] == _stamp) {
+      final prior = _values[id];
+      _values[id] = prior.isNaN ? value : metric.combine(prior, value);
+    } else {
+      _stamps[id] = _stamp;
+      _values[id] = value;
+      touched.add(id);
+    }
+  }
+
+  /// A cluster without a measured member keeps no reading.
+  void mark(int id) {
+    if (_stamps[id] != _stamp) {
+      _stamps[id] = _stamp;
+      _values[id] = double.nan;
+      touched.add(id);
+    }
+  }
+}
+
 class _Score {
   _Score(this.name);
   final String name;
@@ -192,8 +310,8 @@ class _Score {
   double area = 0;
   int intervals = 0;
 
-  /// For a cluster: the samples each member process appears in.
-  final members = <HistorySeriesKey, int>{};
+  /// For a cluster: the ids of member processes in the window.
+  final members = <int>{};
 
   void addInterval(double left, double right, double seconds, int direction) {
     intervals += direction;
@@ -234,7 +352,7 @@ class HistoryChartData {
         : null;
     // On a live update, revisit only the samples entering or leaving the
     // window. A 15-minute window can contain hundreds of thousands of rows.
-    _scores = prior?._scores ?? {};
+    _scores = prior?._scores ?? _ScoreTable();
     for (final f in frames) {
       if (!(prior?._rowsByFrame.containsKey(f) ?? false)) _score(f, 1);
     }
@@ -251,20 +369,20 @@ class HistoryChartData {
       }
     }
     _scoreIntervals(_predecessors, prior?._predecessors ?? const {}, 1);
-    for (final e in _scores.entries) {
-      names[e.key] = e.value.name;
+    final measured = <HistorySeriesKey>[];
+    for (final (id, score) in _scores.entries) {
+      final key = _SeriesIds.keys[id];
+      names[key] = score.name;
+      if (score.measured > 0) measured.add(key);
     }
     bool single(HistorySeriesKey k) => !_clusters || !_isCluster(k);
-    final measured = _scores.keys
-        .where((k) => _scores[k]!.measured > 0)
-        .toList();
     final ranked = measured.where((k) => single(k) || _eligible(k)).toList()
       ..sort(_compareUsage);
     hasSeriesData = ranked.isNotEmpty;
     // Retain a local search pin alongside the shared process selection.
     final selected = <HistorySeriesKey>{
       if (pin != null && names.containsKey(pin)) pin,
-      if (followed != null && (_scores[followed]?.measured ?? 0) > 0) followed,
+      if (followed != null && (_scoreOf(followed)?.measured ?? 0) > 0) followed,
     };
     final visible = [...selected];
     final clustered = {
@@ -295,10 +413,17 @@ class HistoryChartData {
     }
 
     final reuseRows = prior != null && listEquals(prior.bands, bands);
+    // Band of each series id, -1 for none.
+    final bandIds = Int32List(_SeriesIds.keys.length)
+      ..fillRange(0, _SeriesIds.keys.length, -1);
+    for (final MapEntry(:key, :value) in indices.entries) {
+      final id = _SeriesIds.find(key);
+      if (id != null) bandIds[id] = value;
+    }
     var peak = 0.0;
     for (final f in frames) {
       final values =
-          (reuseRows ? prior._rowsByFrame[f] : null) ?? _reduce(f, indices);
+          (reuseRows ? prior._rowsByFrame[f] : null) ?? _reduce(f, bandIds);
       _rowsByFrame[f] = values;
       final total = metric.interfaceTotal(f);
       totals.add(total);
@@ -387,50 +512,73 @@ class HistoryChartData {
     }
   }
 
-  late final Map<HistorySeriesKey, _Score> _scores;
+  late final _ScoreTable _scores;
+  static final _scratch = _Readings();
+  static final _left = _Readings();
+  static final _right = _Readings();
+
+  _Score? _scoreOf(HistorySeriesKey key) {
+    final id = _SeriesIds.find(key);
+    return id == null ? null : _scores[id];
+  }
+
   final _predecessors = <ProcessHistoryFrame, ProcessHistoryFrame>{};
   late final List<int> legendOrder;
   final _rowsByFrame = <ProcessHistoryFrame, List<double?>>{};
 
   void _score(ProcessHistoryFrame f, int direction) {
-    final peaks = <HistorySeriesKey, double>{};
-    final clusters = <HistorySeriesKey, double?>{};
-    for (final p in f.processes) {
-      final key = _identity(p, groupApps);
-      final name = p.name.isEmpty ? 'Process ${p.pid}' : p.name;
-      final score = _scores[key] ??= _Score(name);
-      score.present += direction;
-      final v = metric.value(p, frame: f);
-      if (_clusters) {
-        final cluster = _appKey(p.appId);
-        final members = (_scores[cluster] ??= _Score(name)).members;
-        final n = (members[key] ?? 0) + direction;
-        if (n == 0) {
-          members.remove(key);
-        } else {
-          members[key] = n;
-        }
-        clusters[cluster] = v == null
-            ? clusters[cluster]
-            : metric.combine(clusters[cluster] ?? 0, v);
+    final ids = _idsOf(f);
+    // Applications and clusters combine their processes first.
+    final combined = _scratch..clear();
+    final scale = metric.frameScale(f);
+    final own = groupApps ? ids.app : ids.process;
+    final processes = f.processes;
+    final peaks = groupApps && metric == HistoryMetric.gpu;
+    for (var i = 0; i < processes.length; i++) {
+      final p = processes[i];
+      final key = own[i];
+      var score = _scores[key];
+      if (score == null) {
+        _scores[key] = score = _Score(
+          p.name.isEmpty ? 'Process ${p.pid}' : p.name,
+        );
       }
+      final v = metric.scaled(p, scale);
+      if (groupApps) {
+        // An application counts once per sample.
+        if (v == null) {
+          combined.mark(key);
+        } else {
+          combined.add(key, v, peaks ? HistoryMetric.gpu : metric);
+        }
+        continue;
+      }
+      score.present += direction;
       if (v != null) {
         score.measured += direction;
-        if (groupApps && metric == HistoryMetric.gpu) {
-          peaks[key] = math.max(peaks[key] ?? 0, v);
+        score.sum += direction * v;
+      }
+      if (_clusters) {
+        final cluster = ids.app[i];
+        final members = (_scores[cluster] ??= _Score(score.name)).members;
+        if (score.present == 0) {
+          members.remove(key);
+        } else if (direction > 0 && score.present == 1) {
+          members.add(key);
+        }
+        if (v == null) {
+          combined.mark(cluster);
         } else {
-          score.sum += direction * v;
+          combined.add(cluster, v, metric);
         }
       }
       if (score.present == 0) _scores.remove(key);
     }
-    for (final e in peaks.entries) {
-      _scores[e.key]?.sum += direction * e.value;
-    }
-    for (final MapEntry(:key, :value) in clusters.entries) {
+    for (final key in combined.touched) {
       final score = _scores[key]!;
+      final value = combined[key]!;
       score.present += direction;
-      if (value != null) {
+      if (!value.isNaN) {
         score.measured += direction;
         score.sum += direction * value;
       }
@@ -448,7 +596,7 @@ class HistoryChartData {
   /// A cluster is offered when it has at least three processes and none of
   /// them accounts for half of its usage. A dominant process stays on its own.
   bool _eligible(HistorySeriesKey key) {
-    final score = _scores[key];
+    final score = _scoreOf(key);
     if (score == null ||
         score.members.length < _clusterMinimum ||
         score.measured == 0) {
@@ -457,25 +605,34 @@ class HistoryChartData {
     double weight(_Score s) => score.area > 0 ? s.area : s.sum;
     final total = weight(score);
     return total > 0 &&
-        score.members.keys.every(
+        score.members.every(
           (m) => weight(_scores[m] ?? _Score('')) < total * .5,
         );
   }
 
-  Map<HistorySeriesKey, double> _measuredValues(
-    ProcessHistoryFrame frame, {
+  _Readings _measuredValues(
+    ProcessHistoryFrame frame,
+    _Readings values, {
     bool clusters = false,
   }) {
-    final values = <HistorySeriesKey, double>{};
-    void add(HistorySeriesKey key, double value) =>
-        values[key] = metric.combine(values[key] ?? 0, value);
-    for (final process in frame.processes) {
-      final value = metric.value(process, frame: frame);
+    values.clear();
+    final scale = metric.frameScale(frame);
+    final ids = _idsOf(frame);
+    final own = groupApps ? ids.app : ids.process;
+    final processes = frame.processes;
+    for (var i = 0; i < processes.length; i++) {
+      final value = metric.scaled(processes[i], scale);
       if (value == null) continue;
-      add(_identity(process, groupApps), value);
-      if (clusters && _clusters) add(_appKey(process.appId), value);
+      values.add(own[i], value, metric);
+      if (clusters && _clusters) values.add(ids.app[i], value, metric);
     }
     return values;
+  }
+
+  /// [_measuredValues] by series key, for a single sample.
+  Map<HistorySeriesKey, double> _measuredByKey(ProcessHistoryFrame frame) {
+    final values = _measuredValues(frame, _scratch);
+    return {for (final id in values.touched) _SeriesIds.keys[id]: values[id]!};
   }
 
   void _scoreIntervals(
@@ -484,23 +641,27 @@ class HistoryChartData {
     int direction,
   ) {
     ProcessHistoryFrame? previousRight;
-    Map<HistorySeriesKey, double>? previousValues;
+    var left = _left, right = _right;
     for (final entry in intervals.entries) {
-      final left = entry.value, right = entry.key;
-      if (identical(retained[right], left)) continue;
-      final leftValues = identical(left, previousRight)
-          ? previousValues!
-          : _measuredValues(left, clusters: true);
-      final rightValues = _measuredValues(right, clusters: true);
-      final seconds = right.time.difference(left.time).inMicroseconds / 1e6;
-      for (final e in rightValues.entries) {
-        final before = leftValues[e.key];
+      final from = entry.value, to = entry.key;
+      if (identical(retained[to], from)) continue;
+      if (identical(from, previousRight)) {
+        // The previous right edge is this interval's left edge.
+        final swap = left;
+        left = right;
+        right = swap;
+      } else {
+        _measuredValues(from, left, clusters: true);
+      }
+      _measuredValues(to, right, clusters: true);
+      final seconds = to.time.difference(from.time).inMicroseconds / 1e6;
+      for (final id in right.touched) {
+        final before = left[id];
         if (before != null) {
-          _scores[e.key]!.addInterval(before, e.value, seconds, direction);
+          _scores[id]!.addInterval(before, right[id]!, seconds, direction);
         }
       }
-      previousRight = right;
-      previousValues = rightValues;
+      previousRight = to;
     }
   }
 
@@ -530,17 +691,25 @@ class HistoryChartData {
     });
   }
 
-  List<double?> _reduce(
-    ProcessHistoryFrame f,
-    Map<HistorySeriesKey, int> indices,
-  ) {
+  List<double?> _reduce(ProcessHistoryFrame f, Int32List bandIds) {
     final values = List<double?>.filled(bands.length, null);
-    for (final p in f.processes) {
-      final v = metric.value(p, frame: f);
+    final scale = metric.frameScale(f);
+    final ids = _idsOf(f);
+    final own = groupApps ? ids.app : ids.process;
+    final processes = f.processes;
+    final other = bands.length - 1;
+    for (var i = 0; i < processes.length; i++) {
+      final v = metric.scaled(processes[i], scale);
       if (v == null) continue;
-      final i = _bandOf(_identity(p, groupApps), indices) ?? (bands.length - 1);
-      // Any measured process outside the leading bands belongs to Other.
-      values[i] = metric.combine(values[i] ?? 0, v);
+      // A process shown on its own wins over its cluster. Any measured
+      // process outside the leading bands belongs to Other.
+      var b = own[i] < bandIds.length ? bandIds[own[i]] : -1;
+      if (b < 0 && _clusters && ids.app[i] < bandIds.length) {
+        b = bandIds[ids.app[i]];
+      }
+      if (b < 0) b = other;
+      final prior = values[b];
+      values[b] = prior == null ? v : metric.combine(prior, v);
     }
     return values;
   }
@@ -550,7 +719,7 @@ class HistoryChartData {
       indices[key] ?? (_clusters ? indices[_appKey(key.app)] : null);
 
   /// Processes in a cluster within the current window.
-  int clusterSize(HistorySeriesKey key) => _scores[key]?.members.length ?? 0;
+  int clusterSize(HistorySeriesKey key) => _scoreOf(key)?.members.length ?? 0;
 
   final List<ProcessHistoryFrame> frames;
   final HistoryMetric metric;
@@ -568,7 +737,7 @@ class HistoryChartData {
   late final double ceiling;
 
   int _compareUsage(HistorySeriesKey a, HistorySeriesKey b) {
-    final byUsage = _scores[a]!.compareUsage(_scores[b]!);
+    final byUsage = _scoreOf(a)!.compareUsage(_scoreOf(b)!);
     return byUsage == 0 ? _compareProcesses(a, b) : byUsage;
   }
 
@@ -603,7 +772,7 @@ class HistoryChartData {
   List<HistoryCandidate> candidates(int? index, {bool otherOnly = false}) {
     final values = index == null
         ? <HistorySeriesKey, double>{}
-        : _measuredValues(frames[index]);
+        : _measuredByKey(frames[index]);
     if (otherOnly) {
       final indices = {for (final (i, k) in bands.indexed) ?k: i};
       // Cluster what remains, so that a build's many compiler processes
@@ -693,8 +862,6 @@ class HistoryChartData {
   }
 
   bool get overlay => system || metric == HistoryMetric.gpu;
-  double cursorPosition(int target) =>
-      frames.spanMs == 0 ? .5 : (target - frames.timeMs(0)) / frames.spanMs;
 
   String format(double? v) => metric.format(v, system: system);
 

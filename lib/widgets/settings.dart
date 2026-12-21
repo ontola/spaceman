@@ -261,6 +261,41 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                             : (value) => _desktop(tray: value),
                         'Minimize or close to keep recording. Choose Exit in the tray to quit.',
                       ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Tray shows',
+                              style: prefs.tray
+                                  ? null
+                                  : TextStyle(color: theme.disabledColor),
+                            ),
+                          ),
+                          DropdownButton<MenuBarMetric>(
+                            key: const ValueKey('tray-metric'),
+                            value: prefs.menuBarMetric,
+                            onChanged: prefs.tray
+                                ? (value) {
+                                    if (value == null) return;
+                                    setState(
+                                      () => model.setMenuBarMetric(value),
+                                    );
+                                  }
+                                : null,
+                            items: [
+                              for (final m in MenuBarMetric.values)
+                                DropdownMenuItem(
+                                  value: m,
+                                  child: Text(
+                                    m == MenuBarMetric.icon
+                                        ? 'Icon only'
+                                        : '${m.label} graph',
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
                       toggle(
                         'Use Ctrl+Alt+M system-wide',
                         prefs.globalMonitorShortcut,

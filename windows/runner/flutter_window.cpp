@@ -1,8 +1,37 @@
 #include "flutter_window.h"
 
+#include <commctrl.h>
+#include <windowsx.h>
+
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+
+// The edge where the window can be resized, as thick as the native frame.
+int ResizeBorder(HWND window) {
+  const UINT dpi = GetDpiForWindow(window);
+  return GetSystemMetricsForDpi(SM_CYFRAME, dpi) +
+         GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+}
+
+// SpaceMan draws its own title bar, so the Flutter view covers the whole
+// window. Its top edge is left to the window, for resizing.
+LRESULT CALLBACK ViewProc(HWND view, UINT message, WPARAM wparam, LPARAM lparam,
+                          UINT_PTR, DWORD_PTR) {
+  if (message == WM_NCHITTEST) {
+    const HWND window = GetAncestor(view, GA_ROOT);
+    POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+    ScreenToClient(window, &point);
+    if (!IsZoomed(window) && point.y < ResizeBorder(window)) {
+      return HTTRANSPARENT;
+    }
+  }
+  return DefSubclassProc(view, message, wparam, lparam);
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project, bool background)
     : project_(project), background_(background) {}
@@ -27,7 +56,13 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   desktop_->Connect(flutter_controller_->engine()->messenger());
-  SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  const HWND view = flutter_controller_->view()->GetNativeWindow();
+  SetChildContent(view);
+  SetWindowSubclass(view, ViewProc, 1, 0);
+  // Recalculate the frame without the native title bar (see WM_NCCALCSIZE).
+  SetWindowPos(GetHandle(), nullptr, 0, 0, 0, 0,
+               SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                   SWP_NOACTIVATE);
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     desktop_->OnFirstFrame();
@@ -42,6 +77,10 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  if (flutter_controller_ && flutter_controller_->view()) {
+    RemoveWindowSubclass(flutter_controller_->view()->GetNativeWindow(),
+                         ViewProc, 1);
+  }
   desktop_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -58,6 +97,34 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (desktop_ && desktop_->HandleMessage(message, wparam, lparam)) {
     return 0;
   }
+  switch (message) {
+    case WM_NCCALCSIZE: {
+      if (!wparam) break;
+      // Keep the native borders and shadow, but not the title bar: SpaceMan
+      // draws its own, with the caption buttons.
+      auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
+      const LONG top = params->rgrc[0].top;
+      DefWindowProc(hwnd, message, wparam, lparam);
+      params->rgrc[0].top = top;
+      // A maximized window hangs over the screen edge by its frame.
+      if (IsZoomed(hwnd)) params->rgrc[0].top += ResizeBorder(hwnd);
+      return 0;
+    }
+    case WM_NCHITTEST: {
+      const LRESULT hit = DefWindowProc(hwnd, message, wparam, lparam);
+      if (hit != HTCLIENT || IsZoomed(hwnd)) return hit;
+      POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+      ScreenToClient(hwnd, &point);
+      const int border = ResizeBorder(hwnd);
+      if (point.y >= border) return hit;
+      RECT client;
+      GetClientRect(hwnd, &client);
+      if (point.x < border * 2) return HTTOPLEFT;
+      if (point.x >= client.right - border * 2) return HTTOPRIGHT;
+      return HTTOP;
+    }
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

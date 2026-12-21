@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -23,10 +26,17 @@ class DesktopIntegration {
           onOpenPerformance();
         case 'setMenuBarMetric' when onMenuBarMetric != null:
           onMenuBarMetric(call.arguments as String);
+        case 'windowMaximized':
+          maximized.value = call.arguments as bool;
         default:
           throw MissingPluginException();
       }
     });
+    if (customTitleBar && Platform.isWindows) {
+      unawaited(
+        _window('isMaximized').then((v) => maximized.value = v == true),
+      );
+    }
     try {
       return await _channel.invokeMethod<bool>('initialize', tray) ?? false;
     } on MissingPluginException {
@@ -61,15 +71,15 @@ class DesktopIntegration {
   }
 
   /// Shows [label] and a graph of [history] (oldest first, 0 to 100) in
-  /// the macOS menu bar, or only the icon when [label] is null. [metric]
-  /// is checked in the icon's menu.
+  /// the macOS menu bar or the Windows tray icon, or only the icon when
+  /// [label] is null. [metric] is checked in the icon's menu.
   Future<void> setMenuBarStatus({
     required String metric,
     String? title,
     String? label,
     List<double> history = const [],
   }) async {
-    if (defaultTargetPlatform != TargetPlatform.macOS) return;
+    if (!_hasTray) return;
     try {
       await _channel.invokeMethod<void>('setStatus', {
         'metric': metric,
@@ -83,4 +93,39 @@ class DesktopIntegration {
       // The graph is decoration; never let it break monitoring.
     }
   }
+
+  /// Whether SpaceMan draws the title bar itself, running the sidebar up to
+  /// the top of the window: macOS (behind the traffic lights) and Windows
+  /// (with its own caption buttons). Never in tests.
+  static final customTitleBar =
+      (Platform.isMacOS || Platform.isWindows) &&
+      !Platform.environment.containsKey('FLUTTER_TEST');
+
+  /// Windows: whether the window is maximized, for the caption buttons.
+  final maximized = ValueNotifier(false);
+
+  Future<Object?> _window(String method) async {
+    if (!customTitleBar) return null;
+    try {
+      return await _channel.invokeMethod<Object>(method);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// Moves the window with the mouse, from a press on the title bar.
+  Future<void> startWindowDrag() => _window('startDrag');
+
+  /// A double-click on the title bar.
+  Future<void> toggleMaximize() => _window('toggleMaximize');
+
+  Future<void> minimize() => _window('minimize');
+
+  Future<void> close() => _window('close');
+
+  /// Windows: the window menu (restore, move, size...), from a right-click
+  /// on the title bar.
+  Future<void> showSystemMenu() => _window('showSystemMenu');
 }

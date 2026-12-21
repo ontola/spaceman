@@ -174,7 +174,7 @@ void main() {
       expect(_in('memory', editor), findsNothing);
       await tester.tap(_in('cpu', editor));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Follow process'));
+      await tester.tap(find.text('Follow'));
       await tester.pumpAndSettle();
       expect(prefs.following?.key, processKey(_load(24)));
       expect(_in('memory', editor), findsOneWidget);
@@ -191,15 +191,23 @@ void main() {
   testWidgets('process details show the selected period and estimated totals', (
     tester,
   ) async {
-    await _display(tester);
+    final prefs = await _display(tester);
     await tester.tap(_in('cpu', find.text('Editor · 134')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Usage details'));
-    await tester.pumpAndSettle();
     expect(find.text('Editor · PID 134'), findsOneWidget);
-    expect(find.text('72.0 s'), findsOneWidget);
-    expect(find.text('720 KB'), findsOneWidget);
+    expect(find.textContaining('72.0 s'), findsOneWidget);
+    expect(find.textContaining('720 KB'), findsOneWidget);
     expect(find.textContaining('10:05:00'), findsWidgets);
+    // CPU uses its full scale, and the period follows the charts' setting.
+    expect(find.text('100%'), findsWidgets);
+    final ranges = find.byKey(const ValueKey('process-details-range'));
+    expect(tester.widget<SegmentedButton<int>>(ranges).selected, {
+      prefs.minutes,
+    });
+    await tester.tap(find.descendant(of: ranges, matching: find.text('1 min')));
+    await tester.pumpAndSettle();
+    expect(prefs.minutes, 1);
+    expect(tester.widget<SegmentedButton<int>>(ranges).selected, {1});
     expect(tester.takeException(), isNull);
   });
 
@@ -227,12 +235,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('10:05:00'), findsWidgets);
       expect(find.byKey(const ValueKey('history-resume')), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('history-range')));
-      await tester.pumpAndSettle();
+      final ranges = find.byKey(const ValueKey('history-range'));
       for (final m in ['1 h', '6 h', '24 h']) {
-        expect(find.text('Last $m'), findsOneWidget);
+        expect(find.descendant(of: ranges, matching: find.text(m)), findsOne);
       }
-      await tester.tap(find.text('Last 24 h'));
+      // One click selects a range.
+      await tester.tap(
+        find.descendant(of: ranges, matching: find.text('24 h')),
+      );
       await tester.pumpAndSettle();
       expect(prefs.minutes, 1440);
     },

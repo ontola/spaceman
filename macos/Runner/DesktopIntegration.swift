@@ -58,6 +58,18 @@ final class DesktopIntegration: NSObject {
         label: status?["label"] as? String,
         history: (status?["history"] as? [NSNumber])?.map(\.doubleValue) ?? [])
       result(nil)
+    // SpaceMan's own title bar.
+    case "startDrag":
+      if let event = NSApp.currentEvent { window.performDrag(with: event) }
+      result(nil)
+    case "toggleMaximize":
+      // Double-clicking a title bar does what the user chose in Settings.
+      switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+      case "Minimize": window.performMiniaturize(nil)
+      case "None": break
+      default: window.performZoom(nil)
+      }
+      result(nil)
     default:
       result(FlutterMethodNotImplemented)
     }

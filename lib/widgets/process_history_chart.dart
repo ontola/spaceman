@@ -3,11 +3,15 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart' show GestureBinding, PointerScrollEvent;
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../app_preferences.dart' show historyRanges;
+import '../history_axis.dart';
 import '../history_chart_data.dart';
 import '../process_history.dart';
+import '../src/rust/core/performance.dart' show ProcessResourceLoad;
 import 'core_heatmap.dart';
 import 'core_readings.dart';
 import 'history_chart_painter.dart';
@@ -15,6 +19,8 @@ import 'process_actions.dart';
 import 'process_details.dart';
 
 export '../history_chart_data.dart' show HistoryMetric, HistoryScope;
+
+DateTime _at(double ms) => DateTime.fromMillisecondsSinceEpoch(ms.round());
 
 String _time(DateTime time) {
   final local = time.toLocal();
@@ -61,17 +67,67 @@ class HistoryPalette {
   }
 }
 
+/// Runs chart rebuild steps after each frame within a small time budget,
+/// in turn, so that every visible chart makes progress.
+abstract final class _HistoryRebuilds {
+  static final _jobs = <bool Function()>[];
+
+  /// Preparation for a likely next choice. One small step per frame, and
+  /// only while no visible chart is catching up.
+  static final _idle = <bool Function()>[];
+  static bool _scheduled = false;
+
+  static void add(bool Function() job) {
+    if (!_jobs.contains(job)) _jobs.add(job);
+    _schedule();
+  }
+
+  static void addIdle(bool Function() job) {
+    if (!_idle.contains(job)) _idle.add(job);
+    _schedule();
+  }
+
+  static void cancel(bool Function() job) {
+    _jobs.remove(job);
+    _idle.remove(job);
+  }
+
+  static void _schedule() {
+    if (_scheduled || (_jobs.isEmpty && _idle.isEmpty)) return;
+    _scheduled = true;
+    SchedulerBinding.instance
+      ..addPostFrameCallback((_) {
+        _scheduled = false;
+        _run();
+      })
+      ..ensureVisualUpdate();
+  }
+
+  static void _run() {
+    final watch = Stopwatch()..start();
+    while (_jobs.isNotEmpty && watch.elapsedMilliseconds < 12) {
+      final job = _jobs.removeAt(0);
+      if (!job()) _jobs.add(job);
+    }
+    if (_jobs.isEmpty && _idle.isNotEmpty) {
+      final job = _idle.removeAt(0);
+      if (!job()) _idle.add(job);
+    }
+    _schedule();
+  }
+}
+
 typedef _Position = ({double x, double radius});
 typedef _Reading = ({int ms, double toleranceMs});
 typedef _Inspection = ({Object source, _Position? position, _Reading? fixed});
 
 extension on _Position {
-  bool hitsTimeline(List<ProcessHistoryFrame> frames) =>
-      frames.spanMs != 0 || (x - .5).abs() <= radius;
+  bool hitsTimeline(HistorySpan span) =>
+      span.spanMs != 0 || (x - .5).abs() <= radius;
 
-  _Reading resolve(List<ProcessHistoryFrame> frames) => (
-    ms: frames.timeMs(0) + (frames.spanMs * x).round(),
-    toleranceMs: frames.spanMs * radius,
+  _Reading resolve(HistorySpan span) => (
+    ms: (span.startMs + span.spanMs * x).round(),
+    toleranceMs: span.spanMs * radius,
   );
 }
 
@@ -80,11 +136,17 @@ extension on _Position {
 class HistoryCursorController extends ChangeNotifier {
   _Inspection? _reading;
 
+  /// The shared, moving time axis of a screen's charts.
+  HistoryAxis? axis;
+
+  HistorySpan spanOf(List<ProcessHistoryFrame> frames) =>
+      axis?.spanOf(frames) ?? frames.dataSpan;
+
   bool get held => _reading?.fixed != null;
 
   _Reading? _resolve(List<ProcessHistoryFrame> frames) => frames.isEmpty
       ? null
-      : _reading?.fixed ?? _reading?.position?.resolve(frames);
+      : _reading?.fixed ?? _reading?.position?.resolve(spanOf(frames));
 
   DateTime? readingTime(List<ProcessHistoryFrame> frames) {
     final reading = _resolve(frames);
@@ -122,6 +184,7 @@ class ProcessHistoryChart extends StatefulWidget {
     this.historical = false,
     this.cursorController,
     this.palette,
+    this.detailsSource,
   }) : assert(
          metric != HistoryMetric.diskActive || scope == HistoryScope.system,
        );
@@ -140,6 +203,9 @@ class ProcessHistoryChart extends StatefulWidget {
   final void Function(double x, bool zoomIn)? onZoom;
   final HistoryCursorController? cursorController;
   final HistoryPalette? palette;
+
+  /// Lets the usage details choose their own period.
+  final ProcessDetailsSource? detailsSource;
   final List<ProcessHistoryFrame> frames;
 
   @override
@@ -162,7 +228,8 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   double? get _cursorY {
     if (!_ownsCursor) return null;
     final point = _inspection._reading?.position;
-    return point == null || point.hitsTimeline(_chart.frames)
+    return point == null ||
+            point.hitsTimeline(_inspection.spanOf(_chart.frames))
         ? _selectedY
         : null;
   }
@@ -176,6 +243,24 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   }
 
   late HistoryChartData _chart;
+
+  /// A hovered position, which stays under the pointer as the axis moves.
+  double? get _hoverFraction {
+    final reading = _inspection._reading;
+    final point = reading?.position;
+    if (reading?.fixed != null || point == null) return null;
+    return point.hitsTimeline(_inspection.spanOf(_chart.frames))
+        ? point.x
+        : null;
+  }
+
+  /// Rebuilds [build] as the shared axis moves.
+  Widget _moving(Widget Function() build) {
+    final axis = _inspection.axis;
+    if (axis == null) return build();
+    return ListenableBuilder(listenable: axis, builder: (_, _) => build());
+  }
+
   late final _localPalette = HistoryPalette();
   List<double?> _bandHues = const [];
 
@@ -183,7 +268,13 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   void initState() {
     super.initState();
     _attachCursor();
-    _refresh();
+    if (_byCore || _system) {
+      _refresh();
+    } else {
+      final first = _nextWindow(const []);
+      _refresh(null, first);
+      if (!identical(first, widget.frames)) _HistoryRebuilds.add(_advance);
+    }
   }
 
   @override
@@ -201,14 +292,182 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         widget.followed != oldWidget.followed ||
         widget.byCore != oldWidget.byCore ||
         !listEquals(widget.frames, _chart.frames)) {
-      _refresh(_chart);
+      _update();
     } else if (widget.palette != oldWidget.palette && !_byCore) {
       _bandHues = (widget.palette ?? _localPalette)._assign(_chart.bands);
     }
   }
 
-  void _refresh([HistoryChartData? previous]) {
-    final frames = List.of(widget.frames);
+  /// Whether the current chart can be updated incrementally to the widget.
+  bool get _compatible =>
+      !_chart.system &&
+      !_byCore &&
+      !_system &&
+      _chart.metric == widget.metric &&
+      _chart.groupApps == _groupApps;
+
+  // Rebuilding a process chart costs time in proportion to the samples that
+  // enter or leave its window. After a range or scope change, take the window
+  // there in steps across frames, so that the controls respond at once.
+  void _update() {
+    if (_rebuildStep()) {
+      _HistoryRebuilds.cancel(_advance);
+      _prepareOther();
+    } else {
+      _HistoryRebuilds.add(_advance);
+    }
+  }
+
+  /// The other grouping, built in the background, so that switching between
+  /// Processes and Applications is quick on long ranges too.
+  HistoryChartData? _other;
+
+  void _prepareOther() {
+    if (_byCore || _system || widget.frames.isEmpty) return;
+    final key = (widget.metric, !_groupApps, _bucket(widget.frames));
+    if (_earlier.containsKey(key)) return;
+    _HistoryRebuilds.addIdle(_buildOther);
+  }
+
+  bool _buildOther() {
+    if (!mounted || _byCore || _system) return true;
+    final target = widget.frames;
+    if (target.isEmpty) return true;
+    final apps = !_groupApps;
+    final key = (widget.metric, apps, _bucket(target));
+    if (_earlier.containsKey(key)) return true;
+    var other = _other;
+    if (other == null ||
+        other.groupApps != apps ||
+        other.metric != widget.metric) {
+      other = null;
+    }
+    final next = _nextWindow(
+      other?.frames ?? const [],
+      to: target,
+      grow: false,
+    );
+    other = _other = HistoryChartData.processes(
+      List.of(next),
+      widget.metric,
+      groupApps: apps,
+      previous: other,
+    );
+    if (!identical(next, target)) return false;
+    _other = null;
+    _remember(key, other);
+    return true;
+  }
+
+  void _remember((HistoryMetric, bool, int) key, HistoryChartData chart) {
+    _earlier.remove(key);
+    _earlier[key] = chart;
+    while (_earlier.length > 6) {
+      _earlier.remove(_earlier.keys.first);
+    }
+  }
+
+  /// Whether the chart has reached the widget's window.
+  bool _rebuildStep() {
+    if (_byCore || _system) {
+      _refresh(_chart);
+      return true;
+    }
+    _resume();
+    final next = _nextWindow(
+      _compatible ? _chart.frames : const <ProcessHistoryFrame>[],
+    );
+    _refresh(_chart, next);
+    return identical(next, widget.frames);
+  }
+
+  /// Charts of earlier ranges and groupings, so that switching back to one
+  /// only has to catch up on the samples since.
+  final _earlier = <(HistoryMetric, bool, int), HistoryChartData>{};
+
+  static int _bucket(List<ProcessHistoryFrame> frames) {
+    final minutes = frames.spanMs / 60000;
+    return historyRanges.firstWhere(
+      (r) => r >= minutes * .9,
+      orElse: () => historyRanges.last,
+    );
+  }
+
+  void _resume() {
+    final target = widget.frames;
+    if (target.isEmpty) return;
+    final wanted = (widget.metric, _groupApps, _bucket(target));
+    final current = _chart.system || _chart.frames.isEmpty
+        ? null
+        : (_chart.metric, _chart.groupApps, _bucket(_chart.frames));
+    if (current == wanted) return;
+    final cached = _earlier.remove(wanted);
+    // Narrowing a long window costs as much as building it. Keep the long one
+    // for later and start the short one afresh.
+    final narrower =
+        current != null &&
+        _compatible &&
+        target.spanMs < _chart.frames.spanMs * .8;
+    if (current != null && (cached != null || narrower || !_compatible)) {
+      _remember(current, _chart);
+    }
+    if (cached != null) {
+      // Incremental updates change a chart's state, so each is used once.
+      _chart = cached;
+    } else if (narrower) {
+      _chart = HistoryChartData.processes(
+        const [],
+        widget.metric,
+        groupApps: _groupApps,
+      );
+    }
+  }
+
+  bool _advance() {
+    if (!mounted) return true;
+    var done = true;
+    setState(() => done = _rebuildStep());
+    return done;
+  }
+
+  List<ProcessHistoryFrame> _nextWindow(
+    List<ProcessHistoryFrame> current, {
+    List<ProcessHistoryFrame>? to,
+    bool grow = true,
+  }) {
+    final target = to ?? widget.frames;
+    final rows = target.lastOrNull?.processes.length ?? 0;
+    // Grow by half the window each time, so that a day of samples takes
+    // a few steps rather than dozens.
+    final step = math.max(
+      math.max(8, 12000 ~/ math.max(1, rows)),
+      grow ? current.length ~/ 2 : 0,
+    );
+    if (target.length <= step) return target;
+    if (current.isEmpty ||
+        current.first.time.isAfter(target.last.time) ||
+        current.last.time.isBefore(target.first.time)) {
+      return target.sublist(target.length - step);
+    }
+    final first = current.first.time;
+    if (target.first.time.isBefore(first)) {
+      // Extend to the left. Samples within the shared interval are reused.
+      final shared = target.indexWhere((f) => !f.time.isBefore(first));
+      return shared <= step ? target : target.sublist(shared - step);
+    }
+    final leaving = current.indexWhere(
+      (f) => !f.time.isBefore(target.first.time),
+    );
+    if (leaving <= step) return target;
+    return [...current.sublist(step, leaving), ...target];
+  }
+
+  void _refresh([
+    HistoryChartData? previous,
+    List<ProcessHistoryFrame>? window,
+  ]) {
+    final complete = window == null || identical(window, widget.frames);
+    final frames = List.of(window ?? widget.frames);
     _chart = _byCore
         ? HistoryChartData.cores(frames)
         : _system
@@ -222,11 +481,14 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
             previous: previous,
           );
     if (!_byCore) {
-      if (!_chart.names.containsKey(_pin)) _pin = null;
+      if (complete && !_chart.names.containsKey(_pin)) _pin = null;
       _bandHues = (widget.palette ?? _localPalette)._assign(_chart.bands);
     }
     final fixed = _inspection._reading?.fixed;
-    if (widget.observeCursor && fixed != null && _outsideWindow(fixed.ms)) {
+    if (widget.observeCursor &&
+        fixed != null &&
+        complete &&
+        _outsideWindow(fixed.ms)) {
       // Sibling panels can still be building when the recorded window changes.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted &&
@@ -262,6 +524,8 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
 
   @override
   void dispose() {
+    _HistoryRebuilds.cancel(_advance);
+    _HistoryRebuilds.cancel(_buildOther);
     _detachCursor(widget.cursorController);
     _focus.dispose();
     super.dispose();
@@ -324,32 +588,52 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
 
   void _setPin(HistorySeriesKey? key) => setState(() {
     _pin = key;
-    _refresh(_chart);
+    _refresh(_chart, _chart.frames);
   });
 
+  /// A click opens the usage details. A secondary click opens a menu.
   void _processMenu(
     HistoryChartData chart,
     HistorySeriesKey key,
     int? index,
-    Offset global,
-  ) {
+    Offset global, {
+    bool menu = false,
+  }) {
     if (!mounted || chart.system || _chart.frames.isEmpty) return;
-    showProcessMenu(
-      context,
-      global: global,
-      processes: chart.processesFor(key, index),
-      latest: widget.latest ?? _chart.frames.last,
-      usage: (p) => chart.format(
-        chart.metric.value(
-          p,
-          frame: index == null ? null : chart.frames[index],
-        ),
-      ),
-      followed: widget.followed,
-      onFollow: widget.onFollow,
-      onDetails: (id, name) =>
-          showProcessDetails(context, chart.frames, id, name),
+    String usage(ProcessResourceLoad p) => chart.format(
+      chart.metric.value(p, frame: index == null ? null : chart.frames[index]),
     );
+    final processes = chart.processesFor(key, index);
+    final latest = widget.latest ?? _chart.frames.last;
+    void details(ProcessTarget target) => showProcessDetails(
+      context,
+      chart.frames,
+      target,
+      source: widget.detailsSource,
+    );
+    if (menu) {
+      showProcessMenu(
+        context,
+        global: global,
+        processes: processes,
+        latest: latest,
+        usage: usage,
+        followed: widget.followed,
+        onFollow: widget.onFollow,
+        onDetails: details,
+      );
+    } else {
+      openProcessDetails(
+        context,
+        global: global,
+        processes: processes,
+        latest: latest,
+        usage: usage,
+        followed: widget.followed,
+        onFollow: widget.onFollow,
+        onDetails: details,
+      );
+    }
   }
 
   CoreBreakdown? _lastCore;
@@ -431,7 +715,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       ),
     );
     if (!mounted || result == null) return;
-    await showProcessMenu(
+    await openProcessDetails(
       context,
       global: result.position,
       processes: result.item.processes,
@@ -439,8 +723,12 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       usage: (p) => chart.format(data.share(p)),
       followed: widget.followed,
       onFollow: widget.onFollow,
-      onDetails: (id, name) =>
-          showProcessDetails(context, chart.frames, id, name),
+      onDetails: (target) => showProcessDetails(
+        context,
+        chart.frames,
+        target,
+        source: widget.detailsSource,
+      ),
     );
   }
 
@@ -448,7 +736,8 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     final chart = _chart;
     final index = otherAt ?? _selected;
     final picker = _ProcessPicker(
-      onMenu: (key, position) => _processMenu(chart, key, index, position),
+      onMenu: (key, position) =>
+          _processMenu(chart, key, index, position, menu: true),
       candidates: chart.candidates(index, otherOnly: otherAt != null),
       chart: chart,
       measured: index == null ? null : chart.frames[index].time,
@@ -908,7 +1197,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         ? 220.0
         : 180.0;
     final textStyle = theme.textTheme.labelSmall;
-    void inspect(Offset p, Size size, {Offset? menuAt}) {
+    void inspect(Offset p, Size size, {Offset? menuAt, bool menu = false}) {
       final point = (
         x: (p.dx / size.width).clamp(0.0, 1.0),
         radius: HistoryChartGeometry.markerRadius / size.width,
@@ -920,11 +1209,12 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         return;
       }
 
+      final span = _inspection.spanOf(frames);
       if (_byCore) {
-        final reading = point.resolve(frames);
+        final reading = point.resolve(span);
         final sample = _inspection.held
             ? _selected
-            : point.hitsTimeline(frames)
+            : point.hitsTimeline(span)
             ? frames.sampleAt(reading.ms, reading.toleranceMs)
             : null;
         if (sample != null) {
@@ -933,8 +1223,8 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         }
         return;
       }
-      if (!point.hitsTimeline(frames)) return;
-      final reading = point.resolve(frames);
+      if (!point.hitsTimeline(span)) return;
+      final reading = point.resolve(span);
       final index = frames.sampleAt(reading.ms, reading.toleranceMs);
       if (index == null) return;
       final hit = _chart.bandAt(index, reading.ms, y, reading.toleranceMs);
@@ -943,7 +1233,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       if (key == null) {
         _findProcess(otherAt: index);
       } else {
-        _processMenu(_chart, key, index, menuAt);
+        _processMenu(_chart, key, index, menuAt, menu: menu);
       }
     }
 
@@ -981,10 +1271,16 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                   LayoutBuilder(
                     builder: (context, box) {
                       final size = Size(box.maxWidth, plotHeight);
+                      void openDetails(TapUpDetails details) => inspect(
+                        details.localPosition,
+                        size,
+                        menuAt: details.globalPosition,
+                      );
                       void openMenu(TapUpDetails details) => inspect(
                         details.localPosition,
                         size,
                         menuAt: details.globalPosition,
+                        menu: true,
                       );
 
                       return Semantics(
@@ -1055,7 +1351,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                                     widget.compact ||
                                         (_chart.system && !_byCore)
                                     ? null
-                                    : openMenu,
+                                    : openDetails,
                                 onSecondaryTapUp: _chart.system && !_byCore
                                     ? null
                                     : openMenu,
@@ -1065,36 +1361,41 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                                 onHorizontalDragCancel: _clearHover,
                                 child: Stack(
                                   children: [
-                                    CustomPaint(
-                                      key: const ValueKey(
-                                        'process-history-plot',
+                                    // The axis repaints only the plot.
+                                    RepaintBoundary(
+                                      child: CustomPaint(
+                                        key: const ValueKey(
+                                          'process-history-plot',
+                                        ),
+                                        size: size,
+                                        painter: _byCore
+                                            ? CoreHeatmapPainter(
+                                                frames: frames,
+                                                coreCount: _chart.bands.length,
+                                                colors: scheme,
+                                                cursorFraction: _hoverFraction,
+                                                cursorMs: _cursor,
+                                                activeCore: band,
+                                                axis: _inspection.axis,
+                                              )
+                                            : HistoryChartPainter(
+                                                _chart,
+                                                colors,
+                                                scheme.outlineVariant,
+                                                scheme.onSurface,
+                                                _cursor,
+                                                band,
+                                                _pin,
+                                                followed: widget.followed,
+                                                axis: _inspection.axis,
+                                                cursorFraction: _hoverFraction,
+                                              ),
                                       ),
-                                      size: size,
-                                      painter: _byCore
-                                          ? CoreHeatmapPainter(
-                                              frames: frames,
-                                              coreCount: _chart.bands.length,
-                                              colors: scheme,
-                                              cursorFraction: _cursor == null
-                                                  ? null
-                                                  : _chart.cursorPosition(
-                                                      _cursor!,
-                                                    ),
-                                              activeCore: band,
-                                            )
-                                          : HistoryChartPainter(
-                                              _chart,
-                                              colors,
-                                              scheme.outlineVariant,
-                                              scheme.onSurface,
-                                              _cursor,
-                                              band,
-                                              _pin,
-                                              followed: widget.followed,
-                                            ),
                                     ),
                                     if (band != null && selected != null)
-                                      _hoverLabel(size, selected, band),
+                                      _moving(
+                                        () => _hoverLabel(size, selected, band),
+                                      ),
                                   ],
                                 ),
                               ),
@@ -1109,8 +1410,21 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(_time(first), style: textStyle),
-                        if (first != last) Text(_time(last), style: textStyle),
+                        _moving(() {
+                          final span = _inspection.spanOf(frames);
+                          return Text(
+                            _time(_at(span.startMs)),
+                            style: textStyle,
+                          );
+                        }),
+                        if (first != last)
+                          _moving(() {
+                            final span = _inspection.spanOf(frames);
+                            return Text(
+                              _time(_at(span.startMs + span.spanMs)),
+                              style: textStyle,
+                            );
+                          }),
                       ],
                     ),
                   ],
@@ -1133,7 +1447,10 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         details?.contributors.take(widget.compact ? 1 : 3).toList() ?? [];
     final width = math.min(top.isEmpty ? 200.0 : 232.0, size.width);
     final height = 46.0 + top.length * 18;
-    final x = _chart.cursorPosition(_cursor!) * size.width;
+    final x =
+        (_hoverFraction ??
+            _inspection.spanOf(_chart.frames).position(_cursor!)) *
+        size.width;
     final left = x + 10 + width <= size.width ? x + 10 : x - width - 10;
     return Positioned(
       left: left.clamp(0.0, size.width - width),
@@ -1244,6 +1561,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                               process,
                               index,
                               details.globalPosition,
+                              menu: true,
                             ),
                             child: name,
                           );

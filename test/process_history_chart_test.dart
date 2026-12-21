@@ -91,6 +91,7 @@ Future<void> pinProcess(WidgetTester tester, String name) async {
 }
 
 void main() {
+  _rangeSwitchTests();
   testWidgets(
     'hover and keyboard inspect historical values and recorded gaps',
     (tester) async {
@@ -295,4 +296,40 @@ void main() {
     // The sample totals 108% across processes, so the pinned 6% scales to 5.6%.
     expect(find.text('5.6%'), findsOneWidget);
   });
+}
+
+void _rangeSwitchTests() {
+  testWidgets(
+    'switching back to a longer range reuses its chart and matches a fresh one',
+    (tester) async {
+      // Enough processes that a day of samples is built in several steps.
+      List<ProcessHistoryFrame> day(int last) => [
+        for (var m = 0; m <= last; m++)
+          frame(m * 60, [
+            for (var p = 0; p < 300; p++)
+              process('P$p', p + 1, cpu: ((p * 7 + m) % 13) / (p + 1)),
+          ]),
+      ];
+      final long = day(600);
+      final short = long.sublist(long.length - 5);
+      String legend() => [
+        for (final t in tester.widgetList<Text>(find.byType(Text)))
+          t.data ?? '',
+      ].join('|');
+      await showChart(tester, long);
+      await showChart(tester, short);
+      final extended = [...long, ...day(602).sublist(601)];
+      await showChart(tester, extended);
+      final reused = legend();
+      await tester.pumpWidget(const SizedBox());
+      await showChart(tester, extended);
+      expect(reused, legend());
+      // Applications were prepared in the background meanwhile.
+      await showChart(tester, extended, scope: HistoryScope.applications);
+      final prepared = legend();
+      await tester.pumpWidget(const SizedBox());
+      await showChart(tester, extended, scope: HistoryScope.applications);
+      expect(prepared, legend());
+    },
+  );
 }

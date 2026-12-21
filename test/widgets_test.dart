@@ -14,6 +14,7 @@ import 'package:spaceman/src/rust/api/spaceman.dart';
 import 'package:spaceman/widgets/item_actions.dart';
 import 'package:spaceman/widgets/not_scanned.dart';
 import 'package:spaceman/widgets/scan_header.dart';
+import 'package:spaceman/widgets/sidebar.dart';
 import 'package:spaceman/widgets/treemap.dart';
 
 import 'support/fake_core.dart';
@@ -73,10 +74,10 @@ void main() {
       find.ancestor(of: find.text(name), matching: find.byType(ListTile));
 
   group('home', () {
-    testWidgets('wide windows get a side rail with the tabs', (tester) async {
+    testWidgets('wide windows get a sidebar with the tabs', (tester) async {
       core.suggestionList = [suggestion(core, at('Movies'))];
       await start(tester);
-      expect(find.byType(NavigationRail), findsOneWidget);
+      expect(find.byType(Sidebar), findsOneWidget);
       for (final tab in [
         'Explore',
         'Clean up',
@@ -87,6 +88,39 @@ void main() {
       }
       // The number of suggestions sits on the Clean up tab.
       expect(find.widgetWithText(Badge, '1'), findsOneWidget);
+    });
+
+    testWidgets('the sidebar lists drives and opens them', (tester) async {
+      final other = Directory('${tmp.path}/usb')..createSync();
+      final mainPath = core.root;
+      debugDrives = () => [
+        Drive(path: mainPath, name: 'Main', total: 400, free: 100, main: true),
+        Drive(path: other.path, name: 'USB', total: 100, free: 95),
+      ];
+      addTearDown(() => debugDrives = () => const []);
+      await start(tester);
+      final sidebar = find.byType(Sidebar);
+      Finder inSidebar(Finder f) => find.descendant(of: sidebar, matching: f);
+      expect(inSidebar(find.text('Main')), findsOneWidget);
+      expect(inSidebar(find.text('75%')), findsOneWidget);
+      expect(inSidebar(find.text('5%')), findsOneWidget);
+
+      // Performance sits in the card at the bottom.
+      await tester.tap(inSidebar(find.text('Performance')));
+      await tester.pumpAndSettle();
+      expect(model.tab, AppModel.performanceTab);
+
+      // A drive opens in Explore.
+      core.reset(root: other.path, files: {'usb.bin': 4000000});
+      await tester.tap(inSidebar(find.text('USB')));
+      for (var i = 0; i < 40 && model.root != other.path; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
+      expect(model.root, other.path);
+      expect(model.tab, 0);
     });
 
     testWidgets('narrow windows get a bottom bar', (tester) async {
@@ -217,8 +251,15 @@ void main() {
         await tester.pumpAndSettle();
         expect(model.selection.keys, [at('new.dat')]);
         expect(model.root, e.path);
-        expect(find.text('E:'), findsOneWidget);
-        expect(find.text('D:'), findsNothing);
+        final header = find.byType(ScanHeader);
+        expect(
+          find.descendant(of: header, matching: find.text('E:')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: header, matching: find.text('D:')),
+          findsNothing,
+        );
         await mouse.removePointer();
       },
     );
@@ -458,9 +499,9 @@ void main() {
       addTearDown(() => debugDrives = () => const []);
       await start(tester, width: 1024);
 
-      final drive = find.text('D:');
-      final percent = find.text('71%');
       final header = find.byType(ScanHeader);
+      final drive = find.descendant(of: header, matching: find.text('D:'));
+      final percent = find.descendant(of: header, matching: find.text('71%'));
       final refresh = find.byTooltip('Rescan (right-click for a full rescan)');
       final toggle = find.byTooltip('List');
       expect(drive, findsOneWidget);
@@ -694,9 +735,13 @@ void main() {
       ];
       addTearDown(() => debugDrives = () => const []);
       await start(tester);
-      // The main drive appears once, in the drive selector.
+      // The main drive appears once in the drive selector, and in the sidebar.
       expect(model.root, core.root);
-      expect(find.text('Macintosh HD'), findsOneWidget);
+      final header = find.byType(ScanHeader);
+      expect(
+        find.descendant(of: header, matching: find.text('Macintosh HD')),
+        findsOneWidget,
+      );
       await tester.tap(find.byIcon(Icons.arrow_drop_down));
       await tester.pumpAndSettle();
       for (final (name, used) in [('Macintosh HD', '80%'), ('USB', '50%')]) {
@@ -717,7 +762,7 @@ void main() {
       expect(find.text('Choose folder...'), findsOneWidget);
       core.reset(root: other.path, files: {'usb.bin': 4000000});
       core.cachedScanAt = 123;
-      await tester.tap(find.text('USB'));
+      await tester.tap(find.widgetWithText(MenuItemButton, 'USB'));
       // Remembering the choice writes a file: let real time pass.
       for (var i = 0; i < 40 && core.lastScan?.root != other.path; i++) {
         await tester.runAsync(
@@ -736,7 +781,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(model.selection.keys, [at('usb.bin')]);
       expect(model.root, other.path);
-      expect(find.text('Macintosh HD'), findsNothing);
+      expect(
+        find.descendant(of: header, matching: find.text('Macintosh HD')),
+        findsNothing,
+      );
       await mouse.removePointer();
     });
 
