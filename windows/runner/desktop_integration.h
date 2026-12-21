@@ -30,12 +30,12 @@ class DesktopIntegration {
   void RemoveTrayIcon();
   void Open(bool performance);
   void ShowMenu(POINT point);
-  // Draws [label] over a graph of [history] (0 to 100, oldest first) as the
-  // tray icon, or puts back the app icon when [label] is empty.
+  // Shows a graph of [history] (0 to 100, oldest first) as the tray icon,
+  // with [tip] as its tooltip, or puts back the app icon when [label] is
+  // empty.
   void ShowStatus(const std::wstring& tip, const std::wstring& label,
                   const std::vector<double>& history);
-  HICON StatusIcon(const std::wstring& label,
-                   const std::vector<double>& history);
+  HICON StatusIcon(const std::vector<double>& history);
 
   HWND window_;
   bool background_;

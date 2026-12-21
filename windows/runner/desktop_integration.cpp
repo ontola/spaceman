@@ -335,7 +335,7 @@ void DesktopIntegration::ShowStatus(const std::wstring& tip,
                                     const std::vector<double>& history) {
   if (!icon_.hWnd) return;
   HICON previous = status_icon_;
-  status_icon_ = label.empty() ? nullptr : StatusIcon(label, history);
+  status_icon_ = label.empty() ? nullptr : StatusIcon(history);
   icon_.hIcon = status_icon_ ? status_icon_
                              : LoadIconW(GetModuleHandleW(nullptr),
                                          MAKEINTRESOURCEW(IDI_APP_ICON));
@@ -345,8 +345,7 @@ void DesktopIntegration::ShowStatus(const std::wstring& tip,
   if (previous) DestroyIcon(previous);
 }
 
-HICON DesktopIntegration::StatusIcon(const std::wstring& label,
-                                     const std::vector<double>& history) {
+HICON DesktopIntegration::StatusIcon(const std::vector<double>& history) {
   const UINT dpi = GetDpiForWindow(window_);
   const int size = GetSystemMetricsForDpi(SM_CXSMICON, dpi);
   const bool light = LightTaskbar();
@@ -363,78 +362,56 @@ HICON DesktopIntegration::StatusIcon(const std::wstring& label,
   HDC dc = CreateCompatibleDC(screen);
   ReleaseDC(nullptr, screen);
 
-  // The number, drawn white on black: its brightness is its coverage.
-  void* text_bits = nullptr;
-  HBITMAP text = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &text_bits, nullptr, 0);
   // The icon itself, with straight (not premultiplied) alpha.
   void* icon_bits = nullptr;
   HBITMAP color = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &icon_bits, nullptr, 0);
   HBITMAP mask = CreateBitmap(size, size, 1, 1, nullptr);
-  if (!text || !color || !mask) {
-    if (text) DeleteObject(text);
+  if (!color || !mask) {
     if (color) DeleteObject(color);
     if (mask) DeleteObject(mask);
     DeleteDC(dc);
     return nullptr;
   }
-  auto* glyphs = static_cast<DWORD*>(text_bits);
   auto* pixels = static_cast<DWORD*>(icon_bits);
-  std::fill(glyphs, glyphs + size * size, 0);
   std::fill(pixels, pixels + size * size, 0);
 
-  // Only the number for percentages; network speed has no room.
-  std::wstring number = label;
-  if (!number.empty() && number.back() == L'%') {
-    number.pop_back();
-  } else {
-    number.clear();
+  // A graph of the last readings, like the macOS menu bar's: a frame, the
+  // area under the line filled, the line itself solid. The value is in the
+  // tooltip; a number does not fit next to a graph in a tray icon.
+  const COLORREF accent = light ? RGB(0x00, 0x5F, 0xB8) : RGB(0x4C, 0xC2, 0xFF);
+  auto put = [&](int x, int y, COLORREF c, BYTE alpha) {
+    if (x < 0 || y < 0 || x >= size || y >= size) return;
+    pixels[y * size + x] = (static_cast<DWORD>(alpha) << 24) |
+                           (static_cast<DWORD>(GetRValue(c)) << 16) |
+                           (static_cast<DWORD>(GetGValue(c)) << 8) |
+                           GetBValue(c);
+  };
+  const COLORREF frame = RGB(ink, ink, ink);
+  for (int k = 0; k < size; ++k) {
+    put(k, 0, frame, 0x70);
+    put(k, size - 1, frame, 0x70);
+    put(0, k, frame, 0x70);
+    put(size - 1, k, frame, 0x70);
   }
-  if (!number.empty()) {
-    HGDIOBJ old_bitmap = SelectObject(dc, text);
-    const int height = -MulDiv(size, number.size() > 2 ? 9 : 12, 16);
-    HFONT font = CreateFontW(height, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                             CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
-                             DEFAULT_PITCH, L"Segoe UI");
-    HGDIOBJ old_font = SelectObject(dc, font);
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(255, 255, 255));
-    RECT box{0, -1, size, size - 1};
-    DrawTextW(dc, number.c_str(), static_cast<int>(number.size()), &box,
-              DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
-    GdiFlush();
-    SelectObject(dc, old_font);
-    DeleteObject(font);
-    SelectObject(dc, old_bitmap);
-  }
-
-  // The graph: columns from the bottom, faint behind the number.
-  const BYTE graph_alpha = number.empty() ? 0xE0 : 0x60;
-  for (int x = 0; x < size; ++x) {
-    if (history.empty()) break;
+  const int inner = size - 2;
+  const auto count = static_cast<int>(history.size());
+  for (int x = 0; x < inner && count > 0; ++x) {
     // Fewer readings than pixels: the newest at the right edge.
-    const auto count = static_cast<int>(history.size());
-    const int at = count <= size ? x - (size - count) : x * count / size;
+    const int at = count <= inner ? x - (inner - count) : x * count / inner;
     if (at < 0) continue;
-    const double value = std::clamp(history[static_cast<size_t>(at)], 0.0, 100.0);
-    const int bar = static_cast<int>(std::lround(value / 100.0 * size));
-    for (int y = size - bar; y < size; ++y) {
-      pixels[y * size + x] = (static_cast<DWORD>(graph_alpha) << 24) |
-                             (ink << 16) | (ink << 8) | ink;
+    const double value =
+        std::clamp(history[static_cast<size_t>(at)], 0.0, 100.0);
+    const int bar = std::max(1, static_cast<int>(std::lround(value / 100.0 * inner)));
+    const int top = 1 + inner - bar;
+    for (int y = top; y <= inner; ++y) {
+      put(x + 1, y, accent, y == top ? 0xFF : 0x90);
     }
   }
-  for (int i = 0; i < size * size; ++i) {
-    const BYTE coverage = static_cast<BYTE>(glyphs[i] & 0xFF);
-    const BYTE alpha = std::max(static_cast<BYTE>(pixels[i] >> 24), coverage);
-    pixels[i] = (static_cast<DWORD>(alpha) << 24) | (ink << 16) | (ink << 8) | ink;
-  }
-
   ICONINFO icon{};
   icon.fIcon = TRUE;
   icon.hbmColor = color;
   icon.hbmMask = mask;
   HICON result = CreateIconIndirect(&icon);
-  DeleteObject(text);
   DeleteObject(color);
   DeleteObject(mask);
   DeleteDC(dc);
