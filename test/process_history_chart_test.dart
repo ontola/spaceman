@@ -324,6 +324,12 @@ void _rangeSwitchTests() {
       await tester.pumpWidget(const SizedBox());
       await showChart(tester, extended);
       expect(reused, legend());
+      // Applications were prepared in the background meanwhile.
+      await showChart(tester, extended, scope: HistoryScope.applications);
+      final prepared = legend();
+      await tester.pumpWidget(const SizedBox());
+      await showChart(tester, extended, scope: HistoryScope.applications);
+      expect(prepared, legend());
     },
   );
 }
