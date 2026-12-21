@@ -61,7 +61,6 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
     _save(() {
       _view.minutes = minutes;
       _windowEnd = end;
-      _built.clear();
     });
   }
 
@@ -129,7 +128,6 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
               if (!frame.time.isBefore(cutoff) && !frame.time.isAfter(until))
                 frame,
           ];
-    final following = _view.following;
     return CustomScrollView(
       slivers: [
         if (window.isEmpty || recorder.failed || recorder.isLoading)
@@ -180,145 +178,211 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
           ),
         if (window.isNotEmpty) ...[
           PinnedHeaderSliver(
-            child: ColoredBox(
-              color: theme.colorScheme.surface,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 8,
-                ),
-                child: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 16,
-                  children: [
-                    Wrap(
-                      spacing: 14,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text('Performance', style: theme.textTheme.titleLarge),
-                        ListenableBuilder(
-                          listenable: _cursor,
-                          builder: (context, _) {
-                            final time =
-                                (_cursor.readingTime(window) ??
-                                        window.last.time)
-                                    .toLocal();
-                            String pad(int n) => n.toString().padLeft(2, '0');
-                            final clock =
-                                '${pad(time.hour)}:${pad(time.minute)}:${pad(time.second)}';
-                            return Tooltip(
-                              message: _cursor.held && _windowEnd != null
-                                  ? 'Release the reading in this time range'
-                                  : _cursor.held
-                                  ? 'Press Space or click to return to live readings'
-                                  : 'Hover to compare readings. Press Space to hold.',
-                              child: TextButton.icon(
-                                key: const ValueKey('history-clock'),
-                                onPressed: _cursor.held ? _cursor.clear : null,
-                                style: TextButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                  disabledForegroundColor:
-                                      theme.colorScheme.onSurfaceVariant,
-                                ),
-                                icon: Icon(
-                                  _cursor.held
-                                      ? Icons.play_circle_outline
-                                      : Icons.schedule,
-                                  size: 16,
-                                ),
-                                label: Text(
-                                  clock,
-                                  style: const TextStyle(
-                                    fontFeatures: [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                    if (following != null)
-                      InputChip(
-                        key: const ValueKey('history-follow'),
-                        avatar: const Icon(Icons.track_changes, size: 16),
-                        label: Text(
-                          '${following.name} · ${following.key.pid}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        deleteButtonTooltipMessage: 'Stop following',
-                        onDeleted: () => _follow(following.key, following.name),
-                      ),
-                    Wrap(
-                      spacing: 12,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (_windowEnd != null)
-                          TextButton.icon(
-                            key: const ValueKey('history-resume'),
-                            onPressed: _live,
-                            icon: const Icon(
-                              Icons.play_circle_outline,
-                              size: 16,
-                            ),
-                            label: const Text('Live'),
-                          ),
-                        DropdownButton<HistoryScope>(
-                          key: const ValueKey('history-grouping'),
-                          value: _scope,
-                          isDense: true,
-                          items: [
-                            for (final scope in HistoryScope.values)
-                              DropdownMenuItem(
-                                value: scope,
-                                child: Text(scope.label),
-                              ),
-                          ],
-                          onChanged: (scope) {
-                            if (scope == null || scope == _scope) return;
-                            _save(() {
-                              _view.scope = scope;
-                              _view.following = null;
-                              _built.clear();
-                            });
-                          },
-                        ),
-                        DropdownButton<int>(
-                          key: const ValueKey('history-range'),
-                          value: _minutes,
-                          isDense: true,
-                          hint: const Text('Time range'),
-                          items: [
-                            for (final m in historyRanges)
-                              if (m <= _view.retentionMinutes)
-                                DropdownMenuItem(
-                                  value: m,
-                                  child: Text(
-                                    _windowEnd != null && m == _minutes
-                                        ? historyDuration(m)
-                                        : 'Last ${historyDuration(m)}',
-                                  ),
-                                ),
-                          ],
-                          onChanged: (m) {
-                            if (m != null) _range(m);
-                          },
-                        ),
-                        ?settings,
-                      ],
-                    ),
-                  ],
-                ),
-              ),
+            child: LayoutBuilder(
+              builder: (context, box) =>
+                  _header(context, box.maxWidth, window, settings),
             ),
           ),
           for (final metric in HistoryMetric.values) _timeline(metric, window),
         ],
         const SliverToBoxAdapter(child: SizedBox(height: 12)),
       ],
+    );
+  }
+
+  Widget _header(
+    BuildContext context,
+    double width,
+    List<ProcessHistoryFrame> window,
+    Widget? settings,
+  ) {
+    final theme = Theme.of(context);
+    final following = _view.following;
+    return ColoredBox(
+      color: theme.colorScheme.surface,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 16,
+          children: [
+            Wrap(
+              spacing: 14,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('Performance', style: theme.textTheme.titleLarge),
+                ListenableBuilder(
+                  listenable: _cursor,
+                  builder: (context, _) {
+                    final time =
+                        (_cursor.readingTime(window) ?? window.last.time)
+                            .toLocal();
+                    String pad(int n) => n.toString().padLeft(2, '0');
+                    final clock =
+                        '${pad(time.hour)}:${pad(time.minute)}:${pad(time.second)}';
+                    return Tooltip(
+                      message: _cursor.held && _windowEnd != null
+                          ? 'Release the reading in this time range'
+                          : _cursor.held
+                          ? 'Press Space or click to return to live readings'
+                          : 'Hover to compare readings. Press Space to hold.',
+                      child: TextButton.icon(
+                        key: const ValueKey('history-clock'),
+                        onPressed: _cursor.held ? _cursor.clear : null,
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          disabledForegroundColor:
+                              theme.colorScheme.onSurfaceVariant,
+                        ),
+                        icon: Icon(
+                          _cursor.held
+                              ? Icons.play_circle_outline
+                              : Icons.schedule,
+                          size: 16,
+                        ),
+                        label: Text(
+                          clock,
+                          style: const TextStyle(
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+            if (following != null)
+              InputChip(
+                key: const ValueKey('history-follow'),
+                avatar: const Icon(Icons.track_changes, size: 16),
+                label: Text(
+                  '${following.name} · ${following.key.pid}',
+                  overflow: TextOverflow.ellipsis,
+                ),
+                deleteButtonTooltipMessage: 'Stop following',
+                onDeleted: () => _follow(following.key, following.name),
+              ),
+            Wrap(
+              spacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (_windowEnd != null)
+                  TextButton.icon(
+                    key: const ValueKey('history-resume'),
+                    onPressed: _live,
+                    icon: const Icon(Icons.play_circle_outline, size: 16),
+                    label: const Text('Live'),
+                  ),
+                _scopeControl(wide: width >= 1000),
+                _rangeControl(wide: width >= 640),
+                ?settings,
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _setScope(HistoryScope scope) {
+    if (scope == _scope) return;
+    _save(() {
+      _view.scope = scope;
+      _view.following = null;
+    });
+  }
+
+  /// Every option takes one click when there is room for all of them.
+  Widget _scopeControl({required bool wide}) {
+    if (wide) {
+      return _segments<HistoryScope>(
+        key: const ValueKey('history-grouping'),
+        values: HistoryScope.values,
+        selected: _scope,
+        label: (scope) => scope.label,
+        onSelected: _setScope,
+      );
+    }
+    return DropdownButton<HistoryScope>(
+      key: const ValueKey('history-grouping'),
+      value: _scope,
+      isDense: true,
+      items: [
+        for (final scope in HistoryScope.values)
+          DropdownMenuItem(value: scope, child: Text(scope.label)),
+      ],
+      onChanged: (scope) {
+        if (scope != null) _setScope(scope);
+      },
+    );
+  }
+
+  Widget _rangeControl({required bool wide}) {
+    final ranges = [
+      for (final m in historyRanges)
+        if (m <= _view.retentionMinutes) m,
+    ];
+    if (wide) {
+      return _segments<int>(
+        key: const ValueKey('history-range'),
+        values: ranges,
+        selected: _minutes,
+        label: historyDuration,
+        onSelected: (m) {
+          if (m != _minutes) _range(m);
+        },
+      );
+    }
+    return DropdownButton<int>(
+      key: const ValueKey('history-range'),
+      value: _minutes,
+      isDense: true,
+      hint: const Text('Time range'),
+      items: [
+        for (final m in ranges)
+          DropdownMenuItem(
+            value: m,
+            child: Text(
+              _windowEnd != null && m == _minutes
+                  ? historyDuration(m)
+                  : 'Last ${historyDuration(m)}',
+            ),
+          ),
+      ],
+      onChanged: (m) {
+        if (m != null) _range(m);
+      },
+    );
+  }
+
+  Widget _segments<T>({
+    required Key key,
+    required List<T> values,
+    required T selected,
+    required String Function(T) label,
+    required void Function(T) onSelected,
+  }) {
+    return SegmentedButton<T>(
+      key: key,
+      showSelectedIcon: false,
+      style: SegmentedButton.styleFrom(
+        visualDensity: const VisualDensity(horizontal: -3, vertical: -3),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        textStyle: Theme.of(context).textTheme.labelMedium,
+      ),
+      segments: [
+        for (final value in values)
+          ButtonSegment(value: value, label: Text(label(value))),
+      ],
+      selected: {if (values.contains(selected)) selected},
+      emptySelectionAllowed: true,
+      // Clicking the selected option again leaves it selected.
+      onSelectionChanged: (chosen) {
+        if (chosen.isNotEmpty) onSelected(chosen.single);
+      },
     );
   }
 

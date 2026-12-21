@@ -396,7 +396,15 @@ void main() {
         expect(checks, 2);
         await tap(find.byTooltip('Close'));
         expect(find.text('Settings'), findsNothing);
-        expect(find.text('Last 1 h'), findsOneWidget);
+        final range = tester.widget(
+          find.byKey(const ValueKey('history-range')),
+        );
+        expect(
+          range is SegmentedButton<int>
+              ? range.selected.single
+              : (range as DropdownButton<int>).value,
+          60,
+        );
         expect(tester.takeException(), isNull);
       },
     );
