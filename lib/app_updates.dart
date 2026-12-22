@@ -52,7 +52,7 @@ class AppUpdates extends ChangeNotifier {
   int _generation = 0;
 
   // Checked against pubspec.yaml in app_updates_test.dart and the tag in CI.
-  String get version => '0.4.0';
+  String get version => '0.4.1';
   String? availableVersion;
   String? status;
   bool busy = false;
