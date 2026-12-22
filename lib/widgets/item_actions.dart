@@ -237,30 +237,45 @@ class FolderBar extends StatelessWidget {
         builder: (context, c) {
           // Phones: just the buttons.
           final narrow = c.maxWidth < 600;
+          final button = Tooltip(
+            message: showKeyHints
+                ? 'Space toggles the hovered or focused item, otherwise this folder.'
+                : '',
+            child: (selected ? FilledButton.tonalIcon : FilledButton.icon)(
+              onPressed: select.enabled
+                  ? () => runAction(context, ItemAction.select, model, folder)
+                  : null,
+              icon: Icon(select.icon, size: 20),
+              label: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(narrow ? select.label : '${select.label} this folder'),
+                    if (showKeyHints &&
+                        select.enabled &&
+                        c.maxWidth >= 460) ...[
+                      const SizedBox(width: 10),
+                      const _SpaceHint(),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          );
           return Padding(
             padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
             child: Row(
               children: [
-                Tooltip(
-                  message: showKeyHints
-                      ? 'Space selects the item under the mouse instead'
-                      : '',
-                  child:
-                      (selected ? FilledButton.tonalIcon : FilledButton.icon)(
-                        onPressed: select.enabled
-                            ? () => runAction(
-                                context,
-                                ItemAction.select,
-                                model,
-                                folder,
-                              )
-                            : null,
-                        icon: Icon(select.icon, size: 20),
-                        label: Text(
-                          narrow ? select.label : '${select.label} this folder',
-                        ),
-                      ),
-                ),
+                if (narrow)
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: button,
+                    ),
+                  )
+                else
+                  button,
                 const SizedBox(width: 8),
                 if (!narrow) ...[
                   const SizedBox(width: 8),
@@ -287,18 +302,39 @@ class FolderBar extends StatelessWidget {
                     flex: 2,
                     child: Text(
                       '↑↓←→ move  ·  Enter open  ·  $upKeys up  ·  '
-                      'Space select  ·  Right-click for more  ·  ? help',
+                      '${select.enabled ? '' : 'Space select  ·  '}Right-click for more  ·  ? help',
                       style: muted,
                       textAlign: TextAlign.end,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                ] else
+                ] else if (!narrow)
                   const Spacer(),
               ],
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _SpaceHint extends StatelessWidget {
+  const _SpaceHint();
+
+  @override
+  Widget build(BuildContext context) {
+    final color =
+        DefaultTextStyle.of(context).style.color ??
+        Theme.of(context).colorScheme.onPrimary;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border.all(color: color.withValues(alpha: .45)),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        child: Text('Space', style: TextStyle(fontSize: 11)),
       ),
     );
   }

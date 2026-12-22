@@ -508,6 +508,64 @@ void main() {
       expect(model.selection, isEmpty);
     });
 
+    testWidgets(
+      'the button and Space highlight the open folder and show the selection',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        await start(tester);
+        model.open(core.idOf(at('Movies')));
+        await tester.pumpAndSettle();
+        final overlay = find.byKey(const ValueKey('selected-folder-map'));
+        expect(overlay, findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(FolderBar),
+            matching: find.text('Space'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Select this folder'));
+        await tester.pumpAndSettle();
+        expect(overlay, findsOneWidget);
+        expect(
+          tester.getSize(overlay),
+          treemapLayouts[model.currentId]!.area.size,
+        );
+        expect(find.text(at('Movies')), findsOneWidget);
+        await tester.tap(find.byTooltip('Hide selected items'));
+        await tester.pumpAndSettle();
+        expect(find.text(at('Movies')), findsNothing);
+        await tester.tap(find.byTooltip('Clear selection'));
+        await tester.pumpAndSettle();
+        expect(overlay, findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(overlay, findsOneWidget);
+        expect(find.text(at('Movies')), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(overlay, findsNothing);
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+
+    testWidgets(
+      'a narrow selection panel keeps the path and actions available',
+      (tester) async {
+        await start(tester, width: 390);
+        model.open(core.idOf(at('Movies')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Select'));
+        await tester.pumpAndSettle();
+        expect(find.text(at('Movies')), findsOneWidget);
+        expect(find.byTooltip('Remove from selection'), findsOneWidget);
+        await tester.tap(find.byTooltip('Remove from selection'));
+        await tester.pumpAndSettle();
+        expect(model.selection, isEmpty);
+      },
+    );
+
     testWidgets('the bar acts on the open folder', (tester) async {
       await start(tester, list: true);
       // The scanned folder itself can not be removed.
@@ -1091,7 +1149,11 @@ void main() {
     testWidgets('the selection bar lists and protects items', (tester) async {
       await start(tester, list: true);
       await selectMovies(tester);
-      await tester.tap(find.text('1 selected, 7.0 MB'));
+      expect(find.text(at('Movies')), findsOneWidget);
+      await tester.tap(find.byTooltip('Hide selected items'));
+      await tester.pumpAndSettle();
+      expect(find.text(at('Movies')), findsNothing);
+      await tester.tap(find.byTooltip('Show selected items'));
       await tester.pumpAndSettle();
       expect(find.text(at('Movies')), findsOneWidget);
       await tester.tap(find.widgetWithText(OutlinedButton, 'Do not touch'));

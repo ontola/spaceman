@@ -16,7 +16,7 @@ class SelectionBar extends StatefulWidget {
 }
 
 class _SelectionBarState extends State<SelectionBar> {
-  bool _expanded = false;
+  bool _expanded = true;
 
   @override
   Widget build(BuildContext context) {
@@ -33,76 +33,130 @@ class _SelectionBarState extends State<SelectionBar> {
           const Divider(height: 1),
           if (_expanded)
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 240),
-              child: ListView(
+              constraints: BoxConstraints(
+                maxHeight: (MediaQuery.sizeOf(context).height * .25).clamp(
+                  64.0,
+                  240.0,
+                ),
+              ),
+              child: ListView.builder(
+                primary: false,
                 shrinkWrap: true,
-                children: [
-                  for (final node in items)
-                    ListTile(
-                      dense: true,
-                      title: Text(node.name, overflow: TextOverflow.ellipsis),
-                      subtitle: Text(
-                        node.path,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(formatBytes(node.size)),
-                          IconButton(
-                            tooltip: 'Remove from selection',
-                            icon: const Icon(Icons.close, size: 18),
-                            onPressed: () => model.setSelected(node, false),
-                          ),
-                        ],
-                      ),
+                itemCount: items.length,
+                itemBuilder: (context, index) {
+                  final node = items[index];
+                  return ListTile(
+                    dense: true,
+                    title: Text(
+                      node.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                ],
+                    subtitle: Text(
+                      node.path,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(formatBytes(node.size)),
+                        IconButton(
+                          tooltip: 'Remove from selection',
+                          icon: const Icon(Icons.close, size: 18),
+                          onPressed: () => model.setSelected(node, false),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: 'Clear selection',
-                  icon: const Icon(Icons.close),
-                  onPressed: model.clearSelection,
-                ),
-                TextButton.icon(
-                  onPressed: () => setState(() => _expanded = !_expanded),
-                  icon: Icon(_expanded ? Icons.expand_more : Icons.expand_less),
-                  label: Text(
-                    '${items.length} selected, ${formatBytes(model.selectionSize)}',
-                    style: theme.textTheme.titleSmall,
-                  ),
-                ),
-                const Spacer(),
-                OutlinedButton.icon(
-                  onPressed: model.protectSelection,
-                  icon: const Icon(Icons.lock_outline),
-                  label: const Text('Do not touch'),
-                ),
-                if (hasTrash) ...[
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        confirmAndDelete(context, model, permanent: true),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: theme.colorScheme.error,
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final compact = box.maxWidth < 800;
+                final summary = Tooltip(
+                  message: _expanded
+                      ? 'Hide selected items'
+                      : 'Show selected items',
+                  child: TextButton.icon(
+                    onPressed: () => setState(() => _expanded = !_expanded),
+                    icon: Icon(
+                      _expanded ? Icons.expand_more : Icons.expand_less,
                     ),
-                    icon: const Icon(Icons.delete_forever_outlined),
-                    label: const Text('Delete permanently'),
+                    label: Text(
+                      '${items.length} selected, ${formatBytes(model.selectionSize)}',
+                      style: theme.textTheme.titleSmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                ],
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: () => confirmAndDelete(context, model),
-                  icon: const Icon(Icons.delete_outline),
-                  label: Text(hasTrash ? 'Move to $trashName' : 'Delete'),
-                ),
-              ],
+                );
+                return Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Clear selection',
+                      icon: const Icon(Icons.close),
+                      onPressed: model.clearSelection,
+                    ),
+                    if (compact) ...[
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: summary,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Do not touch',
+                        onPressed: model.protectSelection,
+                        icon: const Icon(Icons.lock_outline),
+                      ),
+                      if (hasTrash)
+                        IconButton(
+                          tooltip: 'Delete permanently',
+                          color: theme.colorScheme.error,
+                          onPressed: () =>
+                              confirmAndDelete(context, model, permanent: true),
+                          icon: const Icon(Icons.delete_forever_outlined),
+                        ),
+                      IconButton.filled(
+                        tooltip: hasTrash ? 'Move to $trashName' : 'Delete',
+                        onPressed: () => confirmAndDelete(context, model),
+                        icon: const Icon(Icons.delete_outline),
+                      ),
+                    ] else ...[
+                      summary,
+                      const Spacer(),
+                      OutlinedButton.icon(
+                        onPressed: model.protectSelection,
+                        icon: const Icon(Icons.lock_outline),
+                        label: const Text('Do not touch'),
+                      ),
+                      if (hasTrash) ...[
+                        const SizedBox(width: 8),
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              confirmAndDelete(context, model, permanent: true),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: theme.colorScheme.error,
+                          ),
+                          icon: const Icon(Icons.delete_forever_outlined),
+                          label: const Text('Delete permanently'),
+                        ),
+                      ],
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: () => confirmAndDelete(context, model),
+                        icon: const Icon(Icons.delete_outline),
+                        label: Text(hasTrash ? 'Move to $trashName' : 'Delete'),
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
           ),
         ],

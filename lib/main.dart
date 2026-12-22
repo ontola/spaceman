@@ -276,7 +276,8 @@ class _HomePageState extends State<HomePage> {
                       const Divider(height: 1),
                     ],
                     Expanded(child: page),
-                    if (model.tab < 2) SelectionBar(model: model),
+                    if (model.tab < 2 && model.selection.isNotEmpty)
+                      SelectionBar(model: model),
                     DeleteStatusBar(model: model),
                   ],
                 );

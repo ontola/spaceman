@@ -24,7 +24,7 @@ import '../widgets/treemap.dart';
 /// The keyboard moves a focus ring (arrows), opens folders (Enter, or Right
 /// in the list) and ticks items for removal (Backspace or Delete; without
 /// a focused item they act on the one under the pointer). Space ticks the
-/// item under the pointer, or else the focused one.
+/// item under the pointer, the focused item, or the open folder.
 class ExplorerScreen extends StatefulWidget {
   const ExplorerScreen({super.key, required this.model});
 
@@ -124,7 +124,15 @@ class _ExplorerScreenState extends State<ExplorerScreen>
   void _toggleRemoval({bool pointerFirst = false}) {
     final focused = _focused;
     final node = pointerFirst ? _hovered ?? focused : focused ?? _hovered;
-    if (node == null) return;
+    if (node == null) {
+      if (pointerFirst) {
+        final folder = model.breadcrumbs(model.currentId).lastOrNull;
+        if (folder != null && model.canRemove(folder)) {
+          runAction(context, ItemAction.select, model, folder);
+        }
+      }
+      return;
+    }
     String? hint;
     if (model.live) {
       hint = 'Wait until the scan is done to select items for removal.';
@@ -170,6 +178,7 @@ class _ExplorerScreenState extends State<ExplorerScreen>
   void _go(int id) {
     if (id == model.currentId) return;
     final from = model.currentId;
+    _hovered = null;
     // Going up, the folder we came out of keeps the focus.
     final fromCrumbs = model.breadcrumbs(from);
     _focusPath = fromCrumbs.length > model.breadcrumbs(id).length
@@ -397,7 +406,7 @@ class _ExplorerScreenState extends State<ExplorerScreen>
           const SingleActivator(LogicalKeyboardKey.enter): _openFocused,
           const SingleActivator(LogicalKeyboardKey.backspace): _toggleRemoval,
           const SingleActivator(LogicalKeyboardKey.delete): _toggleRemoval,
-          // Space works on what the mouse points at, then the focus.
+          // Space prefers the pointer, then focus, then the open folder.
           const SingleActivator(LogicalKeyboardKey.space): () =>
               _toggleRemoval(pointerFirst: true),
           const SingleActivator(LogicalKeyboardKey.backspace, meta: true):
