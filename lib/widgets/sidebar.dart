@@ -444,9 +444,7 @@ class _SystemCard extends StatelessWidget {
         ];
         return Material(
           // No fill of its own; when open, the same grey as an open drive.
-          color: selected
-              ? scheme.surfaceContainerHighest
-              : Colors.transparent,
+          color: selected ? scheme.surfaceContainerHighest : Colors.transparent,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
