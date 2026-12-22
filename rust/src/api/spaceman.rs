@@ -25,6 +25,9 @@ struct State {
     // a read lock. Publishing a result always requires the state write lock.
     scan: Mutex<ScanSession>,
     tree: Option<Tree>,
+    // At most one other index: the containing drive while browsing its
+    // folders, or a fresh folder to graft into the next drive scan.
+    related: Option<Tree>,
     /// The running scan so far, shown while there is no `tree` yet.
     live: Option<Live>,
     protect: ProtectList,
@@ -35,6 +38,8 @@ struct State {
 #[derive(Default)]
 struct ScanSession {
     id: u32,
+    // Only a switch to an in-memory snapshot may bypass the filesystem walk.
+    navigating: bool,
     progress: Option<Arc<ScanProgress>>,
 }
 
@@ -43,6 +48,7 @@ impl ScanSession {
         if let Some(old) = self.progress.replace(Arc::default()) {
             old.cancel.store(true, Ordering::Relaxed);
         }
+        self.navigating = false;
         self.id = self.id.wrapping_add(1);
         self.id
     }
@@ -61,6 +67,26 @@ impl State {
         (scan.id == id && scan.progress.is_some()).then_some(self)
     }
 
+    fn select_root(&mut self, root: &Path) -> bool {
+        self.live = None;
+        self.scan.get_mut().unwrap().navigating = true;
+        if self.related.as_ref().is_some_and(|t| t.root_path == root) {
+            self.tree = self.related.take();
+            return true;
+        }
+        if self.tree.as_ref().is_some_and(|t| t.root_path == root) {
+            return true;
+        }
+        // Keep the widest index, so sibling folders share it as well.
+        if !self.related.as_ref().is_some_and(|t| root.starts_with(&t.root_path)) {
+            self.related = self.tree.take().filter(|t| {
+                !t.partial && (root.starts_with(&t.root_path) || t.root_path.starts_with(root))
+            });
+        }
+        self.tree = self.related.as_ref().and_then(|t| t.subtree(root));
+        self.tree.is_some()
+    }
+
     /// None means this worker was superseded. Otherwise return whether
     /// the new tree should be cached. A failed scan has no tree.
     fn finish_scan(&mut self, id: u32, tree: Option<Tree>) -> Option<bool> {
@@ -72,6 +98,7 @@ impl State {
         if tree.partial && state.tree.as_ref().is_some_and(|t| t.root_path == tree.root_path && !t.partial) {
             return Some(false);
         }
+        state.related = None;
         state.tree = Some(tree);
         Some(true)
     }
@@ -218,10 +245,18 @@ pub fn begin_scan() -> u32 {
 /// Loads the cached result of an earlier scan of `root`, so it can be shown
 /// right away. Returns the time of that scan (seconds since the epoch).
 pub fn load_cached_scan(root: String, scan_id: u32) -> Option<i64> {
+    {
+        let mut state = STATE.write().unwrap();
+        let state = state.for_scan(scan_id)?;
+        if state.select_root(Path::new(&root)) {
+            return state.tree.as_ref().map(|t| t.scanned_at);
+        }
+    }
     let cached = previous_scan(Path::new(&root));
     let mut state = STATE.write().unwrap();
     let state = state.for_scan(scan_id)?;
     state.live = None;
+    state.scan.get_mut().unwrap().navigating = false;
     state.tree = cached;
     state.tree.as_ref().map(|t| t.scanned_at)
 }
@@ -260,15 +295,45 @@ pub fn disk_space(path: String) -> Option<DiskSpace> {
 /// permission (Desktop, Documents, ...) are left out.
 pub fn scan_dir(root: String, scan_id: u32, full: bool, skip_prompting_folders: bool, sink: StreamSink<ScanUpdate>) {
     let root = PathBuf::from(root);
-    let (progress, show_live) = {
+    let mut opts = ScanOptions { skip: scan::default_skips(&root), ..Default::default() };
+    if skip_prompting_folders {
+        if let Some(h) = home() {
+            opts.skip.extend(privacy::prompting_folders(&h));
+        }
+    }
+    let (progress, show_live, recent) = {
         let mut state = STATE.write().unwrap();
         let Some(state) = state.for_scan(scan_id) else { return };
         state.live = None;
         if state.tree.as_ref().is_some_and(|t| t.root_path != root) {
             state.tree = None;
         }
-        let progress = state.scan.get_mut().unwrap().progress.clone().unwrap();
-        (progress, state.tree.is_none())
+        let session = state.scan.get_mut().unwrap();
+        if !full && session.navigating {
+            if let Some(tree) = state.tree.as_ref().filter(|t| scan::can_reuse(t, &opts)) {
+                let top = tree.root().unwrap();
+                session.progress = None;
+                let result = ScanUpdate {
+                    files: top.file_count as i64,
+                    dirs: 0,
+                    bytes: top.size as i64,
+                    errors: tree.unreadable.len() as i64,
+                    elapsed_ms: 0,
+                    done: true,
+                    partial: false,
+                    error: None,
+                    live: false,
+                };
+                let _ = sink.add(result);
+                return;
+            }
+        }
+        let recent = if !full {
+            state.related.take().filter(|t| t.root_path.starts_with(&root) && t.root_path != root)
+        } else {
+            None
+        };
+        (session.progress.clone().unwrap(), state.tree.is_none(), recent)
     };
     let start = Instant::now();
     let update = |done: bool, error: Option<String>, live: bool| ScanUpdate {
@@ -299,13 +364,10 @@ pub fn scan_dir(root: String, scan_id: u32, full: bool, skip_prompting_folders: 
             }
         });
         let previous = if full { None } else { previous_scan(&root) };
-        let mut opts = ScanOptions { live: show_live, skip: scan::default_skips(&root), ..Default::default() };
-        if skip_prompting_folders {
-            if let Some(h) = home() {
-                opts.skip.extend(privacy::prompting_folders(&h));
-            }
-        }
-        let r = scan_pool().install(|| scan::scan_with_cache(&root, &opts, &progress, previous.as_ref()));
+        opts.live = show_live;
+        let r = scan_pool().install(|| {
+            scan::scan_with_recent(&root, &opts, &progress, previous.as_ref(), recent.as_ref())
+        });
         finished.store(true, Ordering::Relaxed);
         r
     });
@@ -625,6 +687,7 @@ fn delete_inner(
             match result {
                 Ok(()) => {
                     let mut state = state.write().unwrap();
+                    state.related = None;
                     if let Some(tree) = state.tree.as_mut() {
                         if let Some(id) = tree.find(&target) {
                             let n = &tree.nodes[id as usize];
@@ -821,6 +884,7 @@ mod tests {
             let tree = scan::scan(&root, &ScanOptions::default(), &ScanProgress::default()).unwrap();
             let state = State {
                 tree: Some(tree),
+                related: None,
                 scan: Mutex::default(),
                 live: None,
                 protect: ProtectList::load(tmp.path().join("config/protected.json")),
@@ -845,6 +909,43 @@ mod tests {
         fn root_size(&self) -> u64 {
             self.state.read().unwrap().tree.as_ref().unwrap().root().unwrap().size
         }
+    }
+
+    #[test]
+    fn switching_between_drive_and_folders_keeps_the_drive_index() {
+        let f = Fixture::new(&[("a/item", 2 * MB), ("a/nested/small", 10), ("b/other", 20)]);
+        let mut state = f.state.write().unwrap();
+        let original = state.tree.as_ref().unwrap().nodes.as_ptr();
+        state.scan.get_mut().unwrap().begin();
+        assert!(state.select_root(&f.root().join("a")));
+        let folder = state.tree.as_ref().unwrap();
+        assert!(scan::can_reuse(folder, &ScanOptions::default()));
+        assert_eq!(folder.root().unwrap().file_count, 2);
+        assert!(folder.root().unwrap().parent.is_none());
+        let item = folder.find(&f.root().join("a/item")).unwrap();
+        assert_eq!(folder.path(item), f.root().join("a/item"));
+        assert!(folder.find(&f.root().join("b")).is_none());
+        assert!(state.select_root(&f.root().join("b")));
+        assert_eq!(state.tree.as_ref().unwrap().root().unwrap().file_count, 1);
+        assert!(state.select_root(&f.root()));
+        assert_eq!(state.tree.as_ref().unwrap().nodes.as_ptr(), original);
+        assert!(state.scan.get_mut().unwrap().navigating);
+        // A manual refresh has no preceding root selection.
+        state.scan.get_mut().unwrap().begin();
+        assert!(!state.scan.get_mut().unwrap().navigating);
+    }
+
+    #[test]
+    fn a_folder_rescan_invalidates_the_parked_drive() {
+        let f = Fixture::new(&[("folder/item", 12)]);
+        let mut state = f.state.write().unwrap();
+        let folder = f.root().join("folder");
+        assert!(state.select_root(&folder));
+        let id = state.scan.get_mut().unwrap().begin();
+        let new_tree = scan::scan(&folder, &ScanOptions::default(), &ScanProgress::default()).unwrap();
+        state.finish_scan(id, Some(new_tree));
+        assert!(!state.select_root(&f.root()));
+        assert_eq!(state.related.as_ref().unwrap().root_path, folder);
     }
 
     #[test]

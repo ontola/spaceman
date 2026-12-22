@@ -127,6 +127,36 @@ impl Tree {
         Some(cur)
     }
 
+    /// Rebase a finished branch so callers still see node zero as the root.
+    pub fn subtree(&self, path: &Path) -> Option<Tree> {
+        let id = self.find(path)?;
+        if self.get(id)?.kind != NodeKind::Dir || self.partial {
+            return None;
+        }
+        let mut tree = Tree {
+            root_path: path.into(),
+            scanned_at: self.scanned_at,
+            skipped: self.skipped.clone(),
+            unreadable: self.unreadable.iter().filter(|p| p.starts_with(path)).cloned().collect(),
+            ..Default::default()
+        };
+        tree.append_branch(self, id, None);
+        tree.nodes[0].name = "".into();
+        Some(tree)
+    }
+
+    pub(super) fn append_branch(&mut self, source: &Tree, id: NodeId, parent: Option<NodeId>) -> NodeId {
+        let new_id = self.nodes.len() as NodeId;
+        let node = &source.nodes[id as usize];
+        self.nodes.push(Node { parent, children: Vec::new(), ..node.clone() });
+        let children = node.children.iter().copied()
+            .filter(|&child| source.get(child).is_some())
+            .map(|child| self.append_branch(source, child, Some(new_id)))
+            .collect();
+        self.nodes[new_id as usize].children = children;
+        new_id
+    }
+
     /// Marks a node as removed and subtracts its size from all ancestors.
     pub fn remove(&mut self, id: NodeId) {
         if id == Self::ROOT || self.get(id).is_none() {
