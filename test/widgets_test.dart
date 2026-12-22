@@ -109,6 +109,8 @@ void main() {
       await tester.tap(inSidebar(find.text('Performance')));
       await tester.pumpAndSettle();
       expect(model.tab, AppModel.performanceTab);
+      // The scanned drive folds up while Performance shows.
+      expect(inSidebar(find.text('Explore')), findsNothing);
 
       // A drive opens in Explore.
       core.reset(root: other.path, files: {'usb.bin': 4000000});
@@ -121,6 +123,8 @@ void main() {
       }
       expect(model.root, other.path);
       expect(model.tab, 0);
+      await tester.pump();
+      expect(inSidebar(find.text('Explore')), findsOneWidget);
     });
 
     testWidgets('narrow windows get a bottom bar', (tester) async {

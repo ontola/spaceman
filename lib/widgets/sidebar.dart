@@ -62,8 +62,11 @@ class _SidebarState extends State<Sidebar> {
     final model = widget.model;
     final theme = Theme.of(context);
     final tall = MediaQuery.sizeOf(context).height > 560;
-    final open = model.drives.indexWhere((d) => d.path == model.root);
-    final folder = model.root.isNotEmpty && open < 0;
+    final scanned = model.drives.indexWhere((d) => d.path == model.root);
+    final folder = model.root.isNotEmpty && scanned < 0;
+    // Expanded only while one of its own views shows, not on Performance.
+    final expanded = model.tab != AppModel.performanceTab;
+    final open = expanded ? scanned : -1;
     final cleanup = model.suggestions.isEmpty
         ? null
         : '${model.suggestions.length}';
@@ -102,10 +105,10 @@ class _SidebarState extends State<Sidebar> {
                         icon: Icons.folder_outlined,
                         name: _folderName(model.root),
                         tooltip: model.root,
-                        open: true,
+                        open: expanded,
                         onTap: () => _open(model.root),
                       ),
-                      tabs,
+                      if (expanded) tabs,
                     ],
                     if (canPickFolder)
                       _Row(
@@ -126,11 +129,20 @@ class _SidebarState extends State<Sidebar> {
               child: _SystemCard(model: model),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(6, 6, 10, 8),
+              // No bottom padding: the astronaut stands on the window's edge.
+              padding: const EdgeInsets.fromLTRB(6, 6, 10, 0),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  if (tall) const HelpButton(),
-                  SettingsButton(model: model),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        if (tall) const HelpButton(),
+                        SettingsButton(model: model),
+                      ],
+                    ),
+                  ),
                   const Spacer(),
                   if (tall)
                     canOpenUrl
@@ -431,13 +443,12 @@ class _SystemCard extends StatelessWidget {
           if (hasGpu) (MenuBarMetric.gpu, scheme.secondary),
         ];
         return Material(
-          color: scheme.surfaceContainer,
+          // Selected like the Explore row: a tinted fill, no outline.
+          color: selected
+              ? scheme.secondaryContainer
+              : scheme.surfaceContainerHigh,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            side: BorderSide(
-              color: selected ? scheme.primary : scheme.outlineVariant,
-              width: selected ? 1.5 : 1,
-            ),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
