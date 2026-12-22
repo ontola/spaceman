@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'batteries.dart';
@@ -18,6 +18,9 @@ class BatteryHistory extends ChangeNotifier {
   File? _file;
   Timer? _timer;
   bool _disposed = false;
+  AppLifecycleListener? _lifecycle;
+  bool _reading = false;
+  bool _paused = false;
   Future<void> _writing = Future.value();
 
   set retention(Duration duration) {
@@ -50,22 +53,41 @@ class BatteryHistory extends ChangeNotifier {
   static int _minute(DateTime time) => time.millisecondsSinceEpoch ~/ 60000;
 
   Future<void> startRecording() async {
-    if (!Platform.isMacOS) return;
+    if (!Platform.isMacOS && !Platform.isAndroid) return;
     try {
       final cache = await getApplicationCacheDirectory();
       await restore(File('${cache.path}/battery-history.json'), DateTime.now());
     } on Exception {
       // Live readings still work without a cache.
     }
-    if (!_disposed) await _poll();
+    if (_disposed) return;
+    if (Platform.isAndroid) {
+      _paused =
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused;
+      _lifecycle = AppLifecycleListener(
+        onPause: () {
+          _paused = true;
+          _timer?.cancel();
+        },
+        onResume: () {
+          _paused = false;
+          unawaited(_poll());
+        },
+      );
+    }
+    await _poll();
   }
 
   Future<void> _poll() async {
+    if (_paused || _reading || _disposed) return;
+    _timer?.cancel();
+    _reading = true;
     try {
       final readings = await readBatteries();
       if (!_disposed) await record(readings, DateTime.now());
     } finally {
-      if (!_disposed) {
+      _reading = false;
+      if (!_disposed && !_paused) {
         final delay = 60000 - DateTime.now().millisecondsSinceEpoch % 60000;
         _timer = Timer(Duration(milliseconds: delay), _poll);
       }
@@ -122,6 +144,7 @@ class BatteryHistory extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _lifecycle?.dispose();
     _timer?.cancel();
     super.dispose();
   }

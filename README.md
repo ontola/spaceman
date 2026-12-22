@@ -294,6 +294,11 @@ logo and screenshots are copied in from `assets/` and `docs/screenshots/`.
 
 ### Android notes
 
+Open Performance from the file access screen or the navigation bar. The
+monitor works without file access. It shows the counters available on the
+device and records battery level once a minute while the app is in the
+foreground. Tap This device to see the charge history.
+
 SpaceMan scans shared storage (`/storage/emulated/0`) and needs *All files
 access* (`MANAGE_EXTERNAL_STORAGE`) for that; the app asks on first start.
 Android has no trash for apps, so removing deletes permanently. Other apps'

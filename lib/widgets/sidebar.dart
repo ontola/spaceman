@@ -694,6 +694,7 @@ class BatterySection extends StatelessWidget {
                   : () => showBatteryHistory(context, history!, battery.name),
               child: _ReadingRow(
                 icon: switch (battery.kind) {
+                  BatteryKind.device => Icons.smartphone,
                   BatteryKind.laptop => Icons.laptop_mac,
                   BatteryKind.mouse => Icons.mouse_outlined,
                   BatteryKind.headphones => Icons.headphones,

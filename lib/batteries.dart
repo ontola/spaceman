@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-enum BatteryKind { laptop, headphones, mouse, keyboard, accessory }
+import 'package:flutter/services.dart';
+
+enum BatteryKind { device, laptop, headphones, mouse, keyboard, accessory }
 
 class Battery {
   const Battery(this.name, this.kind, this.percent, {this.status});
@@ -24,7 +26,31 @@ Future<String> _read(String executable, List<String> arguments) async {
   return '';
 }
 
+Future<List<Battery>> readAndroidBattery() async {
+  const channel = MethodChannel('spaceman/storage');
+  try {
+    final data = await channel.invokeMapMethod<String, Object?>('battery');
+    if (data case {'percent': int level, 'charging': bool charging}
+        when level >= 0 && level <= 100) {
+      return [
+        Battery(
+          'This device',
+          BatteryKind.device,
+          level,
+          status: charging ? 'Charging' : null,
+        ),
+      ];
+    }
+  } on MissingPluginException {
+    return const [];
+  } on PlatformException {
+    return const [];
+  }
+  return const [];
+}
+
 Future<List<Battery>> readBatteries() async {
+  if (Platform.isAndroid) return readAndroidBattery();
   if (!Platform.isMacOS) return const [];
   final output = await Future.wait([
     _read('/usr/bin/pmset', ['-g', 'accps']),

@@ -17,11 +17,13 @@ class PerformanceScreen extends StatefulWidget {
     required this.recorder,
     this.preferences,
     this.settingsButton,
+    this.batterySection,
   });
 
   final PerformanceRecorder recorder;
   final AppPreferences? preferences;
   final Widget? settingsButton;
+  final Widget? batterySection;
 
   @override
   State<PerformanceScreen> createState() => _PerformanceScreenState();
@@ -248,8 +250,16 @@ class _PerformanceScreenState extends State<PerformanceScreen>
                   _header(context, box.maxWidth, window, settings),
             ),
           ),
-          for (final metric in HistoryMetric.values) _timeline(metric, window),
         ],
+        if (widget.batterySection case final batteries?)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: batteries,
+            ),
+          ),
+        if (window.isNotEmpty)
+          for (final metric in HistoryMetric.values) _timeline(metric, window),
         const SliverToBoxAdapter(child: SizedBox(height: 12)),
       ],
     );

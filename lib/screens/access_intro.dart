@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../app_model.dart';
@@ -14,7 +12,9 @@ import '../widgets/logo.dart';
 /// On Android it asks for "All files access" instead: without it SpaceMan
 /// would only see its own files.
 class AccessIntro extends StatefulWidget {
-  const AccessIntro({super.key, required this.model});
+  const AccessIntro({super.key, required this.model, this.onPerformance});
+
+  final VoidCallback? onPerformance;
 
   final AppModel model;
 
@@ -51,7 +51,7 @@ class _AccessIntroState extends State<AccessIntro> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    if (Platform.isAndroid) return const _AndroidAccess();
+    if (AppModel.onAndroid) return _AndroidAccess(widget.onPerformance);
     final theme = Theme.of(context);
     return Center(
       child: SingleChildScrollView(
@@ -137,7 +137,8 @@ class _AccessIntroState extends State<AccessIntro> with WidgetsBindingObserver {
 }
 
 class _AndroidAccess extends StatelessWidget {
-  const _AndroidAccess();
+  const _AndroidAccess(this.onPerformance);
+  final VoidCallback? onPerformance;
 
   @override
   Widget build(BuildContext context) {
@@ -188,6 +189,12 @@ class _AndroidAccess extends StatelessWidget {
                 icon: const Icon(Icons.folder_open),
                 label: const Text('Allow access'),
               ),
+              if (onPerformance != null)
+                TextButton.icon(
+                  onPressed: onPerformance,
+                  icon: const Icon(Icons.speed),
+                  label: const Text('Open Performance without file access'),
+                ),
             ],
           ),
         ),

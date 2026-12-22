@@ -40,7 +40,9 @@ class AppPreferences {
   int retentionMinutes = 1440;
   int tab = 0;
   int minutes = 5;
-  HistoryScope scope = HistoryScope.processes;
+  HistoryScope scope = Platform.isAndroid
+      ? HistoryScope.system
+      : HistoryScope.processes;
   bool byCore = false;
   final expanded = <HistoryMetric>{};
   DateTime? lastCheck;

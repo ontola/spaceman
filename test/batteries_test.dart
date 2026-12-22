@@ -1,9 +1,28 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spaceman/batteries.dart';
 import 'package:spaceman/widgets/sidebar.dart';
 
 void main() {
+  testWidgets('Android accepts zero battery and omits unavailable levels', (
+    tester,
+  ) async {
+    const channel = MethodChannel('spaceman/storage');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var percent = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'battery');
+      return {'percent': percent, 'charging': true};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final battery = (await readAndroidBattery()).single;
+    expect(battery.percent, 0);
+    expect(battery.status, 'Charging');
+    percent = -1;
+    expect(await readAndroidBattery(), isEmpty);
+  });
+
   test('matches a headset whose level is only available in pmset', () {
     const power = ' -WH-1000XM3 (id=123) 50%; discharging present: true';
     const bluetooth =

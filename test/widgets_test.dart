@@ -213,6 +213,37 @@ void main() {
       expect(find.byType(NavigationRail), findsNothing);
     });
 
+    testWidgets(
+      'Android Performance and battery history work without file access',
+      (tester) async {
+        await start(tester, width: 390);
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        await tester.runAsync(
+          () => model.batteries.record([
+            const Battery(
+              'This device',
+              BatteryKind.device,
+              73,
+              status: 'Charging',
+            ),
+          ], DateTime.now()),
+        );
+        model.showAccessIntro();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open Performance without file access'));
+        await tester.pumpAndSettle();
+        expect(find.text('Performance'), findsOneWidget);
+        expect(find.text('73%'), findsOneWidget);
+        expect(find.text('Charging'), findsOneWidget);
+        await tester.tap(find.text('This device'));
+        await tester.pumpAndSettle();
+        expect(find.text('Battery level · Last 15 min'), findsOneWidget);
+        expect(model.access, DiskAccess.undecided);
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+
     testWidgets('asks about access first when undecided', (tester) async {
       await start(tester);
       model.showAccessIntro();
