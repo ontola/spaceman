@@ -456,6 +456,38 @@ void main() {
       expect(model.currentId, 0);
     });
 
+    testWidgets('back returns to the previous folder, not the parent', (
+      tester,
+    ) async {
+      await start(tester, list: true);
+      final target = core.idOf(at('code/app/target'));
+      model.open(target);
+      await tester.pumpAndSettle();
+      // The breadcrumbs jump to the top in one go; back jumps down again.
+      await tester.tap(find.byTooltip('Back to scan root'));
+      await tester.pumpAndSettle();
+      expect(model.currentId, 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(model.currentId, target);
+      // And back again leaves three levels at once, the way it came.
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(model.currentId, 0);
+      // Forward undoes it.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      expect(model.currentId, target);
+      // Up is still one level.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      expect(model.currentId, core.idOf(at('code/app')));
+    });
+
     testWidgets('back goes up a folder, then to Explore', (tester) async {
       await start(tester, list: true);
       await tester.tap(find.text('Movies'));

@@ -594,6 +594,8 @@ class AppModel extends ChangeNotifier {
     rootNode = null;
     currentId = 0;
     _currentPath = null;
+    _backStack.clear();
+    _forwardStack.clear();
     scannedAt = null;
     loadingCache = true;
     selection.clear();
@@ -988,10 +990,63 @@ class AppModel extends ChangeNotifier {
   List<String>? _childrenProtected;
   List<core.NodeView> breadcrumbs(int id) => core.breadcrumbs(id: id);
 
+  /// Opens folder [id] in the explorer, remembering where the user was so
+  /// [back] can return there, however far away that is.
   void open(int id) {
+    if (id != currentId) {
+      _backStack.add(_currentPath);
+      _forwardStack.clear();
+    }
+    _show(id);
+  }
+
+  void _show(int id) {
     currentId = id;
     _currentPath = id == 0 ? null : core.breadcrumbs(id: id).lastOrNull?.path;
     notifyListeners();
+  }
+
+  /// Folders opened before (and, after going back, after) the current one,
+  /// by path so they survive a rescan; null is the scan root. Like a web
+  /// browser: back returns to the previous folder, not its parent.
+  final _backStack = <String?>[];
+  final _forwardStack = <String?>[];
+
+  /// Folder [back] would open, or null when there is no earlier folder.
+  int? get backId => _peek(_backStack)?.$2;
+
+  /// Folder [forward] would open, or null.
+  int? get forwardId => _peek(_forwardStack)?.$2;
+
+  /// Index and id of the newest entry of [stack] that still exists and is
+  /// not the open folder (folders can be removed in the meantime).
+  (int, int)? _peek(List<String?> stack) {
+    if (rootNode == null) return null;
+    for (var i = stack.length - 1; i >= 0; i--) {
+      final path = stack[i];
+      final id = path == null ? 0 : core.nodeAt(path: path)?.id;
+      if (id != null && id != currentId) return (i, id);
+    }
+    return null;
+  }
+
+  /// Returns to the previously opened folder. False if there is none.
+  bool back() => _step(_backStack, _forwardStack);
+
+  /// Undoes a [back]. False if there is nothing to redo.
+  bool forward() => _step(_forwardStack, _backStack);
+
+  bool _step(List<String?> from, List<String?> to) {
+    final found = _peek(from);
+    if (found == null) {
+      from.clear();
+      return false;
+    }
+    final (i, id) = found;
+    from.removeRange(i, from.length);
+    to.add(_currentPath);
+    _show(id);
+    return true;
   }
 
   /// Path of the open folder, to find it again in a new tree (ids differ
