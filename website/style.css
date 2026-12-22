@@ -103,6 +103,15 @@ h1 span { color: #a9c5ff }
 .intro .note { margin-top: 18px; font-size: 14px; color: #abb9d4 }
 .note a { text-decoration: underline }
 
+/* Hero preview: the disk treemap, or the performance demo. */
+.showcase { min-width: 0; display: grid; gap: 16px }
+.switch { justify-self: start; display: flex; gap: 4px; padding: 4px; border-radius: 11px; background: #080f2099; border: 1px solid #abc4ff26 }
+.switch button { display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 8px; font-size: 14px; font-weight: 600; color: #afbdd7 }
+.switch svg { width: 17px; height: 17px }
+.switch button:hover { color: #fff }
+.switch [aria-pressed="true"] { color: #fff; background: #304874 }
+#space-preview .shot { border-radius: 16px; box-shadow: 0 32px 80px #02061b66; outline-color: #abc4ff40 }
+
 /* The interactive chart uses sample readings only. */
 #demo {
   --pad: clamp(20px, 2vw, 30px);
@@ -166,8 +175,8 @@ figcaption span { font-size: 12px; font-weight: 530; letter-spacing: .01em; marg
 .keys { display: flex; align-items: center; white-space: nowrap; gap: 10px; color: var(--blue) }
 .keys kbd { font-size: 18px; font-weight: 600; padding: 7px 12px; border-radius: 8px; border-bottom-width: 4px }
 .shortcut p { margin-top: 6px; font-size: 16px }
-#disk .split p:not(.eyebrow) { margin-top: 16px }
-#disk h3 { margin-top: 26px }
+.screens .phone { width: min(46%, 300px); margin: 0 auto }
+.badge svg { width: 30px; height: 30px; margin: 0 10px }
 .stats { margin-top: 50px; border-top: 1px solid var(--rule); padding: 30px 0 22px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px }
 .stats strong { display: block; font-size: 34px; line-height: 1.2; margin-bottom: 5px; letter-spacing: -.04em; color: var(--ink) }
 .small { font-size: 14px }
@@ -224,7 +233,7 @@ footer .brand { color: var(--ink); font-size: 20px }
 }
 @media (max-width: 650px) {
   nav { gap: 15px }
-  nav a[href="#disk"], nav a[href="#faq"] { display: none }
+  nav a[href="#performance"], nav a[href="#faq"] { display: none }
   .brand { font-size: 20px; gap: 7px }
   nav img { width: 34px }
   #demo { --pad: 16px; padding-top: 16px; border-radius: 15px }
@@ -251,7 +260,7 @@ footer .brand { color: var(--ink); font-size: 20px }
   footer .brand { width: 100% }
 }
 @media (max-width: 460px) {
-  nav a[href="#performance"] { display: none }
+  nav a[href="#disk"] { display: none }
   .actions .tour-link { font-size: 14px; gap: 4px }
   .actions { gap: 14px }
   #legend li { display: grid; gap: 0 }
