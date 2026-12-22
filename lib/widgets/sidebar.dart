@@ -443,10 +443,10 @@ class _SystemCard extends StatelessWidget {
           if (hasGpu) (MenuBarMetric.gpu, scheme.secondary),
         ];
         return Material(
-          // Selected like the Explore row: a tinted fill, no outline.
+          // No fill of its own; when open, the same grey as an open drive.
           color: selected
-              ? scheme.secondaryContainer
-              : scheme.surfaceContainerHigh,
+              ? scheme.surfaceContainerHighest
+              : Colors.transparent,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
