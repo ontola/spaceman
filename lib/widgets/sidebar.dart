@@ -151,14 +151,25 @@ class _SidebarState extends State<Sidebar> {
                       ),
                     // Nothing to scan yet: still reach the tabs.
                     if (model.root.isEmpty) tabs,
-                    ListenableBuilder(
-                      listenable: model.batteries,
-                      builder: (_, _) => BatterySection(
-                        levels: model.batteries.levels,
-                        history: model.batteries,
-                      ),
-                    ),
                   ],
+                ),
+              ),
+            ),
+            // Keep both monitors in view while drives and folders scroll.
+            // A long device list can scroll without crowding out navigation.
+            ListenableBuilder(
+              listenable: model.batteries,
+              builder: (_, _) => ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * .3,
+                ),
+                child: SingleChildScrollView(
+                  primary: false,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: BatterySection(
+                    levels: model.batteries.levels,
+                    history: model.batteries,
+                  ),
                 ),
               ),
             ),

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:spaceman/app_model.dart';
+import 'package:spaceman/batteries.dart';
 import 'package:spaceman/drives.dart';
 import 'package:spaceman/format.dart';
 import 'package:spaceman/main.dart';
@@ -89,6 +90,40 @@ void main() {
       }
       // The number of suggestions sits on the Clean up tab.
       expect(find.widgetWithText(Badge, '1'), findsOneWidget);
+    });
+
+    testWidgets('Batteries stays above Performance as drives scroll', (
+      tester,
+    ) async {
+      debugDrives = () => [
+        for (var i = 0; i < 40; i++)
+          Drive(path: '/drive$i', name: 'Drive $i', total: 100, free: 50),
+      ];
+      addTearDown(() => debugDrives = () => const []);
+      await start(tester);
+      await tester.runAsync(
+        () => model.batteries.record([
+          const Battery('MacBook', BatteryKind.laptop, 75),
+        ], DateTime.now()),
+      );
+      await tester.pumpAndSettle();
+      final batteries = find.text('BATTERIES');
+      final performance = find.text('PERFORMANCE');
+      final position = tester.getTopLeft(batteries);
+      expect(position.dx, tester.getTopLeft(performance).dx);
+      expect(
+        tester.getBottomLeft(find.text('MacBook')).dy,
+        closeTo(tester.getTopLeft(performance).dy, 24),
+      );
+      final drive = find.descendant(
+        of: find.byType(Sidebar),
+        matching: find.text('Drive 0'),
+      );
+      final before = tester.getTopLeft(drive).dy;
+      await tester.drag(drive, const Offset(0, -250));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(drive).dy, lessThan(before));
+      expect(tester.getTopLeft(batteries), position);
     });
 
     testWidgets('the sidebar lists drives and opens them', (tester) async {
