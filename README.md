@@ -97,6 +97,10 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   Separate receive/send readings use Windows performance tracing when permitted.
   macOS reads directional counters through `nettop`. Linux and Android show
   interface traffic totals.
+- **Batteries** on macOS shows the laptop and connected accessories that
+  report a charge level. Click a device in the sidebar for a larger chart.
+  SpaceMan records device names and percentages locally once a minute while
+  running, using the history duration in Settings.
 - **Do not touch**: protect any file or folder. Protected items, and
   everything inside them, are never suggested and cannot be removed.
 - Removing moves items to the Trash, so it can be undone. Folders that apps

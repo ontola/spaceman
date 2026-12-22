@@ -1,0 +1,128 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'batteries.dart';
+
+typedef BatteryPoint = ({int minute, int percent});
+
+class BatteryHistory extends ChangeNotifier {
+  final _samples = <int, Map<String, int>>{};
+  List<Battery> levels = const [];
+  int end = 0;
+  int _minutes = 1440;
+  int get start => end - _minutes;
+  File? _file;
+  Timer? _timer;
+  bool _disposed = false;
+  Future<void> _writing = Future.value();
+
+  set retention(Duration duration) {
+    _minutes = duration.inMinutes;
+    if (_samples.isEmpty) return;
+    _prune();
+    notifyListeners();
+    unawaited(_save());
+  }
+
+  List<BatteryPoint> points(String name) => [
+    for (final entry in _samples.entries)
+      if (entry.value[name] case final percent?)
+        (minute: entry.key, percent: percent),
+  ];
+
+  // Give the first few samples room, then widen the axis as history grows.
+  int chartStart(String name) {
+    final first = _samples.entries
+        .where((e) => e.value.containsKey(name))
+        .firstOrNull;
+    final age = end - (first?.key ?? end);
+    for (final span in [15, 60, 180, 360, 720]) {
+      if (span >= _minutes) break;
+      if (age <= span) return end - span;
+    }
+    return start;
+  }
+
+  static int _minute(DateTime time) => time.millisecondsSinceEpoch ~/ 60000;
+
+  Future<void> startRecording() async {
+    if (!Platform.isMacOS) return;
+    try {
+      final cache = await getApplicationCacheDirectory();
+      await restore(File('${cache.path}/battery-history.json'), DateTime.now());
+    } on Exception {
+      // Live readings still work without a cache.
+    }
+    if (!_disposed) await _poll();
+  }
+
+  Future<void> _poll() async {
+    try {
+      final readings = await readBatteries();
+      if (!_disposed) await record(readings, DateTime.now());
+    } finally {
+      if (!_disposed) {
+        final delay = 60000 - DateTime.now().millisecondsSinceEpoch % 60000;
+        _timer = Timer(Duration(milliseconds: delay), _poll);
+      }
+    }
+  }
+
+  Future<void> restore(File file, DateTime now) async {
+    _file = file;
+    end = _minute(now);
+    if (!await file.exists()) return;
+    final data = jsonDecode(await file.readAsString());
+    if (data is! List) return;
+    for (final row in data) {
+      if (row case [int minute, Map<String, dynamic> levels]) {
+        if (minute < start || minute > end) continue;
+        _samples[minute] = {
+          for (final entry in levels.entries)
+            if (entry.value case int value when value >= 0 && value <= 100)
+              entry.key: value,
+        };
+      }
+    }
+  }
+
+  Future<void> record(List<Battery> readings, DateTime time) async {
+    end = _minute(time);
+    levels = readings;
+    _prune();
+    _samples[end] = {for (final b in readings) b.name: b.percent};
+    notifyListeners();
+    await _save();
+  }
+
+  void _prune() =>
+      _samples.removeWhere((minute, _) => minute < start || minute > end);
+
+  // Serialize writes so shortening retention cannot race the next sample.
+  Future<void> _save() => _writing = _writing.then((_) async {
+    final file = _file;
+    if (file == null) return;
+    try {
+      final temp = File('${file.path}.tmp');
+      await temp.writeAsString(
+        jsonEncode([
+          for (final entry in _samples.entries) [entry.key, entry.value],
+        ]),
+      );
+      await temp.rename(file.path);
+    } on FileSystemException {
+      // Retry with the next sample.
+    }
+  });
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    super.dispose();
+  }
+}

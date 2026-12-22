@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
@@ -44,6 +46,7 @@ Future<void> main(List<String> arguments) async {
       );
   runApp(SpaceManApp(model: model));
   model.performance.start(background: background);
+  unawaited(model.batteries.startRecording());
   await model.init();
 }
 
