@@ -31,6 +31,13 @@ Future<void> reveal(String path) async {
 /// Where the logo leads. The GitHub page until there is a website.
 const websiteUrl = 'https://github.com/ontola/spaceman';
 
+/// Where feedback goes: a new issue on GitHub, so it needs no account
+/// system or mail address of our own.
+const feedbackUrl = 'https://github.com/ontola/spaceman/issues/new';
+
+/// The maker.
+const ontolaUrl = 'https://ontola.io';
+
 bool get canOpenUrl =>
     Platform.isMacOS || Platform.isWindows || Platform.isLinux;
 

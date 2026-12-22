@@ -135,6 +135,35 @@ class _HelpDialog extends StatelessWidget {
                     ),
                 ],
               ),
+              heading('About'),
+              para(
+                'SpaceMan is free and open source, made by Ontola. '
+                'Found a bug or have an idea? Let us know.',
+              ),
+              if (canOpenUrl)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    _Link(
+                      icon: Icons.code,
+                      label: 'Source code',
+                      url: websiteUrl,
+                    ),
+                    _Link(
+                      icon: Icons.feedback_outlined,
+                      label: 'Send feedback',
+                      url: feedbackUrl,
+                    ),
+                    _Link(
+                      icon: Icons.business_outlined,
+                      label: 'Made by Ontola',
+                      url: ontolaUrl,
+                    ),
+                  ],
+                )
+              else
+                para('$websiteUrl\nFeedback: $feedbackUrl'),
             ],
           ),
         ),
@@ -147,4 +176,22 @@ class _HelpDialog extends StatelessWidget {
       ],
     );
   }
+}
+
+class _Link extends StatelessWidget {
+  const _Link({required this.icon, required this.label, required this.url});
+
+  final IconData icon;
+  final String label;
+  final String url;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: url,
+    child: TextButton.icon(
+      onPressed: () => openUrl(url),
+      icon: Icon(icon, size: 18),
+      label: Text(label),
+    ),
+  );
 }
