@@ -97,7 +97,8 @@ class _WelcomeDialogState extends State<WelcomeDialog> {
 
     final done = _error != null;
     return AlertDialog(
-      icon: const SpaceManLogo(size: 56),
+      // Centered, or the icon slot stretches it to the dialog's width.
+      icon: const Center(child: SpaceManLogo(size: 56)),
       title: const Text('Welcome to SpaceMan'),
       content: SizedBox(
         width: 440,
