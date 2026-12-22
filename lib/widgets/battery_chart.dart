@@ -92,11 +92,14 @@ class BatteryChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final points = history.points(name);
     return CustomPaint(
       size: Size.infinite,
       painter: _BatteryPainter(
-        history.points(name),
-        history.chartStart(name),
+        points,
+        !detail && points.length > 1
+            ? points.first.minute
+            : history.chartStart(name),
         history.end,
         colors.primary,
         detail ? colors.outlineVariant : null,

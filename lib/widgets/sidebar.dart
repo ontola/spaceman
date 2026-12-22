@@ -179,38 +179,46 @@ class _SidebarState extends State<Sidebar> {
             ),
             Padding(
               // No bottom padding: the astronaut stands on the window's edge.
-              padding: const EdgeInsets.fromLTRB(6, 6, 10, 0),
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Row(
-                      children: [
-                        if (tall) const HelpButton(),
-                        SettingsButton(model: model),
-                      ],
+                  const Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: HelpButton(),
                     ),
                   ),
-                  const Spacer(),
-                  if (tall)
-                    canOpenUrl
-                        ? Tooltip(
-                            message: 'SpaceMan website',
-                            child: MouseRegion(
-                              cursor: SystemMouseCursors.click,
-                              child: GestureDetector(
-                                onTap: () => openUrl(websiteUrl),
-                                child: const SpaceManLogo(size: 32),
-                              ),
-                            ),
-                          )
-                        : const SpaceManLogo(size: 32),
+                  _FooterLogo(size: tall ? 80 : 48),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: SettingsButton(model: model),
+                    ),
+                  ),
                 ],
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _FooterLogo extends StatelessWidget {
+  const _FooterLogo({required this.size});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final logo = SpaceManLogo(size: size);
+    if (!canOpenUrl) return logo;
+    return Tooltip(
+      message: 'SpaceMan website',
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: () => openUrl(websiteUrl),
+        child: logo,
       ),
     );
   }
@@ -527,14 +535,19 @@ class _PerformanceSection extends StatelessWidget {
                   ],
                 ),
                 for (final (metric, icon, color) in metrics)
-                  _Metric(
+                  _ReadingRow(
                     icon: icon,
                     label: metric.label,
-                    values: [
-                      for (final f in recent)
-                        AppModel.menuBarValue(metric, f) ?? 0,
-                    ],
+                    percent: recent.isEmpty
+                        ? null
+                        : AppModel.menuBarValue(metric, recent.last)?.round(),
                     color: color,
+                    chart: CustomPaint(
+                      painter: _Sparkline([
+                        for (final f in recent)
+                          AppModel.menuBarValue(metric, f) ?? 0,
+                      ], color),
+                    ),
                   ),
               ],
             ),
@@ -545,36 +558,55 @@ class _PerformanceSection extends StatelessWidget {
   }
 }
 
-class _Metric extends StatelessWidget {
-  const _Metric({
+class _ReadingRow extends StatelessWidget {
+  const _ReadingRow({
     required this.icon,
     required this.label,
-    required this.values,
+    required this.percent,
     required this.color,
+    required this.chart,
+    this.status,
   });
 
   final IconData icon;
   final String label;
-  final List<double> values;
+  final String? status;
+  final int? percent;
   final Color color;
+  final Widget chart;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final current = values.isEmpty ? '–' : '${values.last.round()}%';
+    final current = percent == null ? '–' : '$percent%';
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: Row(
         children: [
           Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
           const SizedBox(width: 10),
-          Expanded(child: Text(label, style: theme.textTheme.labelLarge)),
           Expanded(
-            child: SizedBox(
-              height: 18,
-              child: CustomPaint(painter: _Sparkline(values, color)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge,
+                ),
+                if (status case final detail?)
+                  Text(
+                    detail,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
             ),
           ),
+          const SizedBox(width: 6),
+          SizedBox(width: 70, height: 18, child: chart),
           const SizedBox(width: 8),
           SizedBox(
             width: 44,
@@ -660,61 +692,21 @@ class BatterySection extends StatelessWidget {
               onTap: history == null
                   ? null
                   : () => showBatteryHistory(context, history!, battery.name),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-                child: Row(
-                  children: [
-                    Icon(
-                      switch (battery.kind) {
-                        BatteryKind.laptop => Icons.laptop_mac,
-                        BatteryKind.mouse => Icons.mouse_outlined,
-                        BatteryKind.headphones => Icons.headphones,
-                        BatteryKind.keyboard => Icons.keyboard_outlined,
-                        BatteryKind.accessory => Icons.bluetooth,
-                      },
-                      size: 18,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            battery.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelLarge,
-                          ),
-                          if (battery.status case final status?)
-                            Text(
-                              status,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (history case final data?) ...[
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: 60,
-                        height: 18,
-                        child: BatteryChart(history: data, name: battery.name),
-                      ),
-                    ],
-                    const SizedBox(width: 8),
-                    Text(
-                      '${battery.percent}%',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: battery.percent <= 20
-                            ? scheme.error
-                            : scheme.primary,
-                      ),
-                    ),
-                  ],
-                ),
+              child: _ReadingRow(
+                icon: switch (battery.kind) {
+                  BatteryKind.laptop => Icons.laptop_mac,
+                  BatteryKind.mouse => Icons.mouse_outlined,
+                  BatteryKind.headphones => Icons.headphones,
+                  BatteryKind.keyboard => Icons.keyboard_outlined,
+                  BatteryKind.accessory => Icons.bluetooth,
+                },
+                label: battery.name,
+                status: battery.status,
+                percent: battery.percent,
+                color: battery.percent <= 20 ? scheme.error : scheme.primary,
+                chart: history == null
+                    ? const SizedBox.shrink()
+                    : BatteryChart(history: history!, name: battery.name),
               ),
             ),
           ),

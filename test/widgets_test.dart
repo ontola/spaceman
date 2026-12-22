@@ -14,6 +14,7 @@ import 'package:spaceman/main.dart';
 import 'package:spaceman/platform.dart';
 import 'package:spaceman/src/rust/api/spaceman.dart';
 import 'package:spaceman/widgets/item_actions.dart';
+import 'package:spaceman/widgets/logo.dart';
 import 'package:spaceman/widgets/not_scanned.dart';
 import 'package:spaceman/widgets/scan_header.dart';
 import 'package:spaceman/widgets/sidebar.dart';
@@ -88,6 +89,13 @@ void main() {
       ]) {
         expect(find.text(tab), findsOneWidget);
       }
+      final sidebar = find.byType(Sidebar);
+      final logo = find.descendant(
+        of: sidebar,
+        matching: find.byType(SpaceManLogo),
+      );
+      expect(tester.getCenter(logo).dx, tester.getCenter(sidebar).dx);
+      expect(tester.getSize(logo).width, 80);
       // The number of suggestions sits on the Clean up tab.
       expect(find.widgetWithText(Badge, '1'), findsOneWidget);
     });
@@ -109,6 +117,17 @@ void main() {
       await tester.pumpAndSettle();
       final batteries = find.text('BATTERIES');
       final performance = find.text('PERFORMANCE');
+      final charts = find.descendant(
+        of: find.byType(Sidebar),
+        matching: find.byWidgetPredicate(
+          (w) => w is SizedBox && w.width == 70 && w.height == 18,
+        ),
+      );
+      expect(charts, findsAtLeastNWidgets(3));
+      final x = tester.getTopLeft(charts.first).dx;
+      for (final chart in charts.evaluate()) {
+        expect(tester.getTopLeft(find.byWidget(chart.widget)).dx, x);
+      }
       final position = tester.getTopLeft(batteries);
       expect(position.dx, tester.getTopLeft(performance).dx);
       expect(
