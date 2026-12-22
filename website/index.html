@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SpaceMan — Disk cleanup and system monitoring</title>
-  <meta name="description" content="Find large folders, clean up your disk and track CPU, GPU, memory, disk and network usage. Free and open source for Windows, macOS, Linux and Android.">
+  <title>SpaceMan — Free up disk space and spot slowdowns</title>
+  <meta name="description" content="See what fills your drive, safely clear caches, build output and old downloads, and track CPU, GPU, memory, disk and network usage. Free and open source for Windows, macOS, Linux and Android.">
   <meta property="og:title" content="SpaceMan — Free up space. Spot slowdowns.">
-  <meta property="og:description" content="Explore your disk and review up to 24 hours of local performance history by app and process.">
-  <meta property="og:image" content="https://ontola.github.io/spaceman/screenshots/performance.png">
-  <meta property="og:image:alt" content="SpaceMan Performance showing processor, memory, GPU, disk and network activity">
+  <meta property="og:description" content="See what fills your drive and clean it up safely. Trace slowdowns back to the app behind them.">
+  <meta property="og:image" content="https://ontola.github.io/spaceman/screenshots/explore.png">
+  <meta property="og:image:alt" content="SpaceMan showing disk usage as colored rectangles sized by folder">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="logo.png">
@@ -21,6 +21,8 @@
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="disk-icon" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 12h9m0-7v14m0-4h9"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><path d="M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4"/></symbol>
     <symbol id="pulse" viewBox="0 0 24 24"><path d="M1 12h5l4-9 4 18 4-9h5"/></symbol>
     <symbol id="github" viewBox="0 0 24 24">
       <path fill="currentColor" stroke="none" d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.23c-3.34.72-4.04-1.42-4.04-1.42-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.08 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.49 1 .11-.78.42-1.31.76-1.61-2.66-.3-5.46-1.33-5.46-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.8 5.62-5.47 5.92.43.37.81 1.1.81 2.22v3.3c0 .32.22.7.83.58A12 12 0 0 0 12 .5Z"/>
@@ -31,8 +33,8 @@
     <div class="wrap">
       <nav aria-label="Main">
         <a class="brand" href="#top"><img src="logo.png" width="44" height="44" alt="">SpaceMan</a>
+        <a href="#disk">Disk space</a>
         <a href="#performance">Performance</a>
-        <a href="#disk">Disk tools</a>
         <a href="#downloads">Downloads</a>
         <a href="#faq">FAQ</a>
         <a class="github" href="https://github.com/ontola/spaceman" aria-label="SpaceMan on GitHub">
@@ -42,16 +44,24 @@
       <div class="hero">
         <div class="intro">
           <h1>Free up space.<br><span>Spot slowdowns.</span></h1>
-          <p>Find the folders filling your drive. Trace CPU, GPU and network spikes back to the apps behind them.</p>
+          <p>See what fills your drive, then clear caches, build output and old downloads in a few clicks. When your computer slows down, find the app behind it.</p>
           <div class="actions">
             <a class="primary" id="primary" href="#downloads">
               <svg aria-hidden="true"><use href="#download"/></svg><span>Download SpaceMan</span>
             </a>
-            <a href="#performance" class="tour-link">Take a tour <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+            <a href="#disk" class="tour-link">Take a tour <svg aria-hidden="true"><use href="#arrow"/></svg></a>
           </div>
           <p class="note">Free and open source · <a href="#downloads">All platforms</a></p>
         </div>
 
+        <div class="showcase">
+        <div class="switch" role="group" hidden aria-label="Choose a preview">
+          <button type="button" aria-controls="space-preview" aria-pressed="true"><svg aria-hidden="true"><use href="#disk-icon"/></svg>Disk space</button>
+          <button type="button" aria-controls="demo" aria-pressed="false"><svg aria-hidden="true"><use href="#pulse"/></svg>Performance</button>
+        </div>
+        <a id="space-preview" href="screenshots/explore.png" aria-label="Enlarge the disk treemap">
+          <img class="shot" width="1280" height="800" src="screenshots/explore.png" alt="SpaceMan showing a drive as colored rectangles sized by folder">
+        </a>
         <figure id="demo" hidden aria-label="Interactive performance preview with sample data">
           <figcaption>
             <svg aria-hidden="true"><use href="#pulse"/></svg> Performance
@@ -77,12 +87,60 @@
           <ul id="legend" aria-label="Apps ranked by usage across five minutes"></ul>
           <p id="hint">Sample data · Hover, drag or use the arrow keys to explore.</p>
         </figure>
-        <noscript><img class="shot" src="screenshots/performance.png" alt="Performance preview with sample readings for each resource"></noscript>
+        </div>
       </div>
     </div>
   </header>
 
   <main>
+    <section id="disk">
+      <div class="wrap">
+        <p class="eyebrow">Disk space</p>
+        <h2>See where your space goes. Get it back.</h2>
+        <p class="sub">SpaceMan scans your drive in seconds and shows every folder by size. It points out what is safe to remove, and nothing goes without your say.</p>
+        <div class="split">
+          <div class="tour" role="group" aria-label="Explore the disk screenshots">
+            <button type="button" aria-controls="cleanup-shot" aria-pressed="true">
+              <strong>Clean up in a few clicks</strong>
+              <span><b>Clean up</b> collects caches, build output, old downloads and large files, grouped and summed. Tick what you want gone and move it to the Trash.</span>
+            </button>
+            <button type="button" aria-controls="explore-shot" aria-pressed="false">
+              <strong>Find what fills your drive</strong>
+              <span>Big folders show up as big blocks in the treemap. Click one to open it, or switch to a list sorted by size, even while the scan runs.</span>
+            </button>
+            <button type="button" aria-controls="phone-shot" aria-pressed="false">
+              <strong>On your phone too</strong>
+              <span>The Android app finds large files, thumbnails and downloads in shared storage, with the same list and clean-up tools.</span>
+            </button>
+          </div>
+          <div class="screens">
+            <a id="cleanup-shot" href="screenshots/cleanup.png" aria-label="Enlarge the clean up list">
+              <img class="shot" width="1280" height="800" src="screenshots/cleanup.png" alt="Clean up suggestions grouped into caches and developer build output, with 47 GB selected">
+            </a>
+            <a id="explore-shot" href="screenshots/explore.png" aria-label="Enlarge the disk treemap" hidden>
+              <img class="shot" loading="lazy" width="1280" height="800" src="screenshots/explore.png" alt="SpaceMan showing disk usage as colored rectangles sized by folder">
+            </a>
+            <a id="phone-shot" class="phone" href="screenshots/mobile-list.png" aria-label="Enlarge the phone list" hidden>
+              <img class="shot" loading="lazy" width="400" height="800" src="screenshots/mobile-list.png" alt="SpaceMan on a phone, listing folders by size">
+            </a>
+          </div>
+        </div>
+        <div class="shortcut">
+          <div class="keys badge"><svg aria-hidden="true"><use href="#lock"/></svg></div>
+          <div>
+            <h3>Protect what matters with Do not touch</h3>
+            <p>Add a folder to <b>Do not touch</b> and SpaceMan never suggests or removes anything inside it. On desktop, <b>Move to Trash</b> keeps a way back through the Trash or Recycle Bin.</p>
+          </div>
+        </div>
+        <div class="stats">
+          <p><strong>0.2 s</strong>Warm scan of a 237,000-file tree</p>
+          <p><strong>5×</strong>Faster than <code>du</code> on the same tree</p>
+          <p><strong>30 ms</strong>Rescan using cached folder sizes</p>
+        </div>
+        <p class="small">The Rust scanner revisits only changed folders. These results come from one test tree. Times vary with your drive and files.</p>
+      </div>
+    </section>
+
     <section id="performance">
       <div class="wrap">
         <p class="eyebrow">Performance monitor</p>
@@ -125,30 +183,6 @@
       </div>
     </section>
 
-    <section id="disk">
-      <div class="wrap">
-        <div class="split">
-          <div>
-            <p class="eyebrow">Disk tools</p>
-            <h2>See where your space goes.</h2>
-            <p>Pick a drive and see how full it is. Open a folder in the treemap or switch to a list sorted by size, even while the scan runs.</p>
-            <h3>Clean up on your terms</h3>
-            <p>Review caches, build folders, old downloads and large files. You choose what to remove. Add a folder to <b>Do not touch</b> to protect everything inside it.</p>
-            <a class="releases" href="screenshots/android-storage.png">See the Android folder list <svg aria-hidden="true"><use href="#arrow"/></svg></a>
-          </div>
-          <a href="screenshots/explore.png" aria-label="Enlarge the disk treemap">
-            <img class="shot" loading="lazy" width="1280" height="800" src="screenshots/explore.png" alt="SpaceMan showing disk usage as colored rectangles sized by folder">
-          </a>
-        </div>
-        <div class="stats">
-          <p><strong>0.2 s</strong>Warm scan of a 237,000-file tree</p>
-          <p><strong>5×</strong>Faster than <code>du</code> on the same tree</p>
-          <p><strong>30 ms</strong>Rescan using cached folder sizes</p>
-        </div>
-        <p class="small">The Rust scanner revisits only changed folders. These results come from one test tree. Times vary with your drive and files.</p>
-      </div>
-    </section>
-
     <section id="downloads">
       <div class="wrap">
         <p class="eyebrow">Downloads</p>
@@ -176,6 +210,14 @@
       <div class="wrap faq">
         <h2>Questions</h2>
         <div>
+          <details>
+            <summary>How does the disk scanner count files?</summary>
+            <p>SpaceMan measures space on disk, counts hard links once and skips symbolic links. It groups files smaller than 1 MB into a single entry per folder. To pick up changes to the contents of existing files, right-click Refresh and choose <b>Full rescan</b>.</p>
+          </details>
+          <details>
+            <summary>Can I undo a cleanup?</summary>
+            <p>On desktop, use the Trash or Recycle Bin to restore items you moved there. Permanent deletion and Android cleanup cannot be undone. SpaceMan only removes items you select.</p>
+          </details>
           <details>
             <summary>What does SpaceMan record?</summary>
             <p>SpaceMan measures activity while it runs. Choose 15 minutes, 1 hour, 6 hours or 24 hours of local history in Settings. The latest 15 minutes keep individual samples. Older readings use one-minute averages, then five-minute averages after six hours. Gaps mark periods without readings.</p>
@@ -205,14 +247,6 @@
           <details>
             <summary>How do updates work?</summary>
             <p>Get the latest stable version from <a href="#downloads">Downloads</a>. On desktop, choose <b>Check for updates</b> in Settings or opt into daily checks. Signed Windows installations for your account can apply verified updates on exit. Other desktop builds link to the release page.</p>
-          </details>
-          <details>
-            <summary>How does the disk scanner count files?</summary>
-            <p>SpaceMan measures space on disk, counts hard links once and skips symbolic links. It groups files smaller than 1 MB into a single entry per folder. To pick up changes to the contents of existing files, right-click Refresh and choose <b>Full rescan</b>.</p>
-          </details>
-          <details>
-            <summary>Can I undo a cleanup?</summary>
-            <p>On desktop, use the Trash or Recycle Bin to restore items you moved there. Permanent deletion and Android cleanup cannot be undone. SpaceMan only removes items you select.</p>
           </details>
           <details id="privacy">
             <summary>Does my data leave my device?</summary>
