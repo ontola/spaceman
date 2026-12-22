@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app_model.dart';
 import '../app_preferences.dart';
 import '../drives.dart';
+import '../format.dart';
 import '../platform.dart';
 import '../process_history.dart';
 import 'fly_to.dart';
@@ -52,6 +53,17 @@ class _SidebarState extends State<Sidebar> {
     await model.setRoot(path);
   }
 
+  Future<void> _folderMenu(BuildContext context, String path, Offset at) async {
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
+      items: const [
+        PopupMenuItem(value: 'remove', child: Text('Remove from sidebar')),
+      ],
+    );
+    if (choice == 'remove') widget.model.removeFolder(path);
+  }
+
   Future<void> _pickFolder() async {
     final path = await getDirectoryPath(initialDirectory: widget.model.root);
     if (path != null) await _open(path);
@@ -63,7 +75,15 @@ class _SidebarState extends State<Sidebar> {
     final theme = Theme.of(context);
     final tall = MediaQuery.sizeOf(context).height > 560;
     final scanned = model.drives.indexWhere((d) => d.path == model.root);
-    final folder = model.root.isNotEmpty && scanned < 0;
+    // The folder being scanned is always listed, even before it is saved.
+    final folders = {
+      for (final e in model.folders.entries)
+        if (!model.drives.any((d) => d.path == e.key)) e.key: e.value,
+      if (model.root.isNotEmpty &&
+          scanned < 0 &&
+          !model.folders.containsKey(model.root))
+        model.root: null,
+    };
     // Expanded only while one of its own views shows, not on Performance.
     final expanded = model.tab != AppModel.performanceTab;
     final open = expanded ? scanned : -1;
@@ -99,20 +119,28 @@ class _SidebarState extends State<Sidebar> {
                       ),
                       if (i == open) tabs,
                     ],
-                    if (folder || canPickFolder) const _SectionLabel('Folders'),
-                    if (folder) ...[
-                      _Place(
-                        icon: Icons.folder_outlined,
-                        name: _folderName(model.root),
-                        tooltip: model.root,
-                        open: expanded,
-                        onTap: () => _open(model.root),
+                    if (folders.isNotEmpty || canPickFolder)
+                      const _SectionLabel('Folders'),
+                    for (final MapEntry(key: path, value: size)
+                        in folders.entries) ...[
+                      GestureDetector(
+                        onSecondaryTapUp: (d) =>
+                            _folderMenu(context, path, d.globalPosition),
+                        child: _Place(
+                          icon: Icons.folder_outlined,
+                          name: _folderName(path),
+                          tooltip: path,
+                          detail: size == null ? null : formatBytes(size),
+                          open: expanded && path == model.root,
+                          onTap: () => _open(path),
+                        ),
                       ),
-                      if (expanded) tabs,
+                      if (expanded && path == model.root) tabs,
                     ],
                     if (canPickFolder)
                       _Row(
-                        indent: 26,
+                        // Its icon lines up with the folders' icons.
+                        indent: 16,
                         icon: Icons.add,
                         label: 'Choose a folder…',
                         muted: true,
@@ -205,9 +233,13 @@ class _Place extends StatelessWidget {
     required this.open,
     required this.onTap,
     this.used,
+    this.detail,
   });
 
   final IconData icon;
+
+  /// Shown on the right instead of how full it is, such as a folder's size.
+  final String? detail;
   final String name;
   final String tooltip;
   final double? used;
@@ -258,6 +290,13 @@ class _Place extends StatelessWidget {
                               style: theme.textTheme.labelLarge,
                             ),
                           ),
+                          if (detail != null && percent == null)
+                            Text(
+                              detail!,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
                           if (percent != null)
                             Text(
                               percent,

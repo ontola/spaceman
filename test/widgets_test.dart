@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:spaceman/app_model.dart';
 import 'package:spaceman/drives.dart';
+import 'package:spaceman/format.dart';
 import 'package:spaceman/main.dart';
 import 'package:spaceman/platform.dart';
 import 'package:spaceman/src/rust/api/spaceman.dart';
@@ -125,6 +126,27 @@ void main() {
       expect(model.tab, 0);
       await tester.pump();
       expect(inSidebar(find.text('Explore')), findsOneWidget);
+    });
+
+    testWidgets('scanned folders stay in the sidebar with their size', (
+      tester,
+    ) async {
+      await start(tester);
+      final sidebar = find.byType(Sidebar);
+      Finder inSidebar(Finder f) => find.descendant(of: sidebar, matching: f);
+      final size = model.rootNode!.size;
+      expect(model.folders, {core.root: size});
+      expect(inSidebar(find.text('home')), findsOneWidget);
+      expect(inSidebar(find.text(formatBytes(size))), findsOneWidget);
+
+      // A restart brings it back, size and all.
+      final again = AppModel();
+      addTearDown(again.dispose);
+      await tester.runAsync(again.init);
+      expect(again.folders, {core.root: size});
+
+      model.removeFolder(core.root);
+      expect(model.folders, isEmpty);
     });
 
     testWidgets('narrow windows get a bottom bar', (tester) async {
