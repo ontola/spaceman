@@ -21,8 +21,8 @@ bool get showKeyHints =>
     defaultTargetPlatform == TargetPlatform.windows ||
     defaultTargetPlatform == TargetPlatform.linux;
 
-/// The keys that go up one folder, for hints.
-String get upKeys => !kIsWeb && Platform.isMacOS ? 'Esc / ⌘[' : 'Esc / Alt+←';
+/// The keys that go back to the previous folder, for hints.
+String get backKeys => !kIsWeb && Platform.isMacOS ? 'Esc / ⌘[' : 'Esc / Alt+←';
 
 enum ItemAction { open, select, protect, reveal, trash, deletePermanently }
 
@@ -286,7 +286,7 @@ class FolderBar extends StatelessWidget {
                   Expanded(
                     flex: 2,
                     child: Text(
-                      '↑↓←→ move  ·  Enter open  ·  $upKeys up  ·  '
+                      '↑↓←→ move  ·  Enter open  ·  $backKeys back  ·  '
                       'Space select  ·  Right-click for more  ·  ? help',
                       style: muted,
                       textAlign: TextAlign.end,
