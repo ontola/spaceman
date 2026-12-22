@@ -14,12 +14,15 @@ import '../widgets/treemap.dart';
 
 /// Drill-down view of where space is used, largest items first.
 ///
-/// Folders slide like a navigation stack. Going up: swipe right (two
-/// fingers on a trackpad, one on a touch screen), the mouse back button,
-/// Esc, Cmd+[, Cmd+Up, Alt+Up, Alt+Left, or Left in the list. In the
-/// treemap, scrolling up or pinching out goes up too, and scrolling down or
-/// pinching in opens the folder under the pointer. In the list, pulling
-/// down past the top goes up.
+/// Folders slide like a navigation stack. Back returns to the folder that
+/// was open before, like a web browser, even when that is several levels
+/// up or down: swipe right (two fingers on a trackpad, one on a touch
+/// screen), the mouse or Android back button, Esc, Cmd+[ or Alt+Left. The
+/// mouse forward button, Cmd+] and Alt+Right undo that. Up one folder:
+/// Cmd+Up, Alt+Up, or Left in the list. In the treemap, scrolling up or
+/// pinching out goes up too, and scrolling down or pinching in opens the
+/// folder under the pointer. In the list, pulling down past the top goes
+/// up.
 ///
 /// The keyboard moves a focus ring (arrows), opens folders (Enter, or Right
 /// in the list) and ticks items for removal (Backspace or Delete; without
@@ -160,6 +163,10 @@ class _ExplorerScreenState extends State<ExplorerScreen>
     return crumbs.length > 1 ? crumbs[crumbs.length - 2].id : null;
   }
 
+  /// Where back goes: the folder opened before this one, or else the
+  /// parent (e.g. when the earlier folders were removed).
+  int? get _backId => model.backId ?? _parentId;
+
   @override
   void dispose() {
     _pull.dispose();
@@ -175,19 +182,23 @@ class _ExplorerScreenState extends State<ExplorerScreen>
   /// Opens [id], sliding lists the way a navigation stack would: deeper
   /// folders come in from the right, going up slides the current one off.
   /// The breadcrumbs change right away; only the list animates.
-  void _go(int id) {
+  void _go(int id) => _animateTo(id, () => model.open(id));
+
+  /// Moves from the open folder to [id], calling [navigate] to change the
+  /// model, with the slide or zoom that fits.
+  void _animateTo(int id, VoidCallback navigate) {
     if (id == model.currentId) return;
     final from = model.currentId;
     _hovered = null;
     // Going up, the folder we came out of keeps the focus.
     final fromCrumbs = model.breadcrumbs(from);
-    _focusPath = fromCrumbs.length > model.breadcrumbs(id).length
-        ? fromCrumbs[model.breadcrumbs(id).length].path
+    final toDepth = model.breadcrumbs(id).length;
+    _focusPath = fromCrumbs.length > toDepth && fromCrumbs[toDepth - 1].id == id
+        ? fromCrumbs[toDepth].path
         : null;
-    final deeper =
-        model.breadcrumbs(id).length > model.breadcrumbs(from).length;
+    final deeper = toDepth > fromCrumbs.length;
     _t.stop();
-    model.open(id);
+    navigate();
     setState(() {
       _below = deeper ? from : id;
       _above = deeper ? id : from;
@@ -208,6 +219,17 @@ class _ExplorerScreenState extends State<ExplorerScreen>
     if (parent != null) _go(parent);
   }
 
+  void _back() {
+    final id = model.backId;
+    if (id == null) return _up();
+    _animateTo(id, model.back);
+  }
+
+  void _forward() {
+    final id = model.forwardId;
+    if (id != null) _animateTo(id, model.forward);
+  }
+
   // Back swipe. On macOS two fingers on the trackpad arrive as raw
   // pan/zoom pointer events (they never become a drag), so those are read
   // directly; touch screens use a normal horizontal drag.
@@ -224,9 +246,9 @@ class _ExplorerScreenState extends State<ExplorerScreen>
     _dragging = true;
     // Catching a back slide that is still running: pick up from where it
     // is instead of jumping.
-    final continuing = _above == model.currentId && _below == _parentId;
+    final continuing = _above == model.currentId && _below == _backId;
     setState(() {
-      _below = _parentId;
+      _below = _backId;
       _above = model.currentId;
     });
     if (!continuing) _t.value = 0;
@@ -255,7 +277,11 @@ class _ExplorerScreenState extends State<ExplorerScreen>
           )
           .whenComplete(() {
             if (!mounted) return;
-            model.open(target);
+            if (model.backId == target) {
+              model.back();
+            } else {
+              model.open(target);
+            }
             _clearTransition();
           });
     } else {
@@ -380,21 +406,27 @@ class _ExplorerScreenState extends State<ExplorerScreen>
       );
     }
     final crumbs = model.breadcrumbs(model.currentId);
-    // Android's back button goes up a folder; only at the top it leaves.
+    // Android's back button returns to the previous folder; only when
+    // there is none it leaves.
     return PopScope(
-      canPop: _parentId == null,
+      canPop: _backId == null,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _up();
+        if (!didPop) _back();
       },
       child: CallbackShortcuts(
         bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): _up,
+          const SingleActivator(LogicalKeyboardKey.escape): _back,
+          // Finder's shortcuts on macOS.
           const SingleActivator(LogicalKeyboardKey.bracketLeft, meta: true):
-              _up,
+              _back,
+          const SingleActivator(LogicalKeyboardKey.bracketRight, meta: true):
+              _forward,
           const SingleActivator(LogicalKeyboardKey.arrowUp, meta: true): _up,
           // Explorer's shortcuts on Windows and Linux.
           const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): _up,
-          const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): _up,
+          const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): _back,
+          const SingleActivator(LogicalKeyboardKey.arrowRight, alt: true):
+              _forward,
           const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
               _arrow(AxisDirection.up),
           const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
@@ -416,7 +448,8 @@ class _ExplorerScreenState extends State<ExplorerScreen>
           autofocus: true,
           child: Listener(
             onPointerDown: (e) {
-              if (e.buttons & kBackMouseButton != 0) _up();
+              if (e.buttons & kBackMouseButton != 0) _back();
+              if (e.buttons & kForwardMouseButton != 0) _forward();
             },
             onPointerSignal: _onPointerSignal,
             onPointerPanZoomStart: _onPanZoomStart,

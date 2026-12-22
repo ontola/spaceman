@@ -48,9 +48,11 @@ class _HelpDialog extends StatelessWidget {
       ),
       ('Backspace / Delete', 'Select or unselect the focused item'),
       (
-        Platform.isMacOS ? 'Esc  Cmd+[  Cmd+↑' : 'Esc  Alt+←  Alt+↑',
-        'Up one folder (Esc also closes dialogs)',
+        Platform.isMacOS ? 'Esc  Cmd+[' : 'Esc  Alt+←',
+        'Back to the previous folder (Esc also closes dialogs)',
       ),
+      (Platform.isMacOS ? 'Cmd+]' : 'Alt+→', 'Forward again'),
+      (Platform.isMacOS ? 'Cmd+↑' : 'Alt+↑', 'Up one folder'),
       ('Scroll, pinch', 'Treemap: up or out goes up, down or in opens'),
       ('Pull down', 'At the top of the list: up one folder'),
       ('?', 'This help'),

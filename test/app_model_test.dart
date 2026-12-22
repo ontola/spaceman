@@ -194,6 +194,43 @@ void main() {
     });
   });
 
+  group('back and forward', () {
+    test('go to the previous folder, however far', () async {
+      await initAndScan();
+      final a = core.idOf('${core.root}/a');
+      final b = core.idOf('${core.root}/b');
+      expect(model.backId, isNull);
+      model.open(a);
+      model.open(b);
+      model.open(0);
+      expect(model.back(), isTrue);
+      expect(model.currentId, b);
+      expect(model.back(), isTrue);
+      expect(model.currentId, a);
+      expect(model.forwardId, b);
+      expect(model.forward(), isTrue);
+      expect(model.currentId, b);
+      // Opening something new drops what was ahead.
+      model.open(a);
+      expect(model.forwardId, isNull);
+      expect(model.forward(), isFalse);
+    });
+
+    test('skip folders that are gone', () async {
+      await initAndScan();
+      final a = core.idOf('${core.root}/a');
+      model.open(a);
+      model.open(core.idOf('${core.root}/b'));
+      core.remove('${core.root}/a');
+      model.scan();
+      core.scan!.add(scanUpdate(done: true));
+      await pumpEventQueue();
+      expect(model.back(), isTrue);
+      expect(model.currentId, 0);
+      expect(model.backId, isNull);
+    });
+  });
+
   group('selection', () {
     setUp(() => core.cachedScanAt = 1);
 
