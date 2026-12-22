@@ -98,9 +98,12 @@ List<(String, String, bool)> _macDrives() {
   var mainName = 'Macintosh HD';
   final others = <(String, String, bool)>[];
   try {
+    final images = _diskImageMounts();
     for (final e in Directory('/Volumes').listSync(followLinks: false)) {
       final name = e.path.substring('/Volumes/'.length);
       if (name.startsWith('.') || name.startsWith('com.apple.')) continue;
+      // Installers and other opened .dmg files are not disks to clean up.
+      if (images.contains(e.path)) continue;
       if (e is Link) {
         if (e.targetSync() == '/') mainName = name;
       } else if (e is Directory) {
@@ -112,6 +115,46 @@ List<(String, String, bool)> _macDrives() {
   }
   return [('/', mainName, true), ...others];
 }
+
+/// Where mounted disk images (.dmg and the like) sit, from `hdiutil info`.
+/// Asked again only when the volumes in /Volumes change, since the sidebar
+/// lists drives every 30 seconds and hdiutil takes a moment.
+Set<String> _diskImageMounts() {
+  final String volumes;
+  try {
+    volumes = (Directory(
+      '/Volumes',
+    ).listSync().map((e) => e.path).toList()..sort()).join('\n');
+  } on FileSystemException {
+    return const {};
+  }
+  if (volumes == _imageVolumes) return _images;
+  try {
+    final r = Process.runSync('hdiutil', ['info', '-plist']);
+    _images = r.exitCode == 0 ? diskImageMounts('${r.stdout}') : const {};
+  } on ProcessException {
+    _images = const {};
+  }
+  _imageVolumes = volumes;
+  return _images;
+}
+
+String? _imageVolumes;
+Set<String> _images = const {};
+
+/// The mount points in `hdiutil info -plist` output.
+@visibleForTesting
+Set<String> diskImageMounts(String plist) => {
+  for (final m in RegExp(
+    r'<key>mount-point</key>\s*<string>([^<]*)</string>',
+  ).allMatches(plist))
+    m[1]!
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&apos;', "'")
+        .replaceAll('&amp;', '&'),
+};
 
 List<(String, String, bool)> _windowsDrives() {
   final system = (Platform.environment['SystemDrive'] ?? 'C:').toUpperCase();
