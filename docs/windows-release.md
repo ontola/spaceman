@@ -50,13 +50,16 @@ SignTool reference](https://learn.microsoft.com/en-us/windows/win32/seccrypto/si
 
 The update check reads [GitHub's latest stable release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release).
 It sends no scan results, file names or process history. Users can
-open the release page manually. Automatic installation requires a signed
-Windows per-user installation. Portable builds and machine-wide installs
-use the manual route.
+open the release page manually. Automatic installation requires a Windows
+per-user installation. Portable builds and machine-wide installs use the
+manual route.
 
-The automatic route requires the release's SHA-256 digest and size, a valid
-Windows signature on both executables, the same leaf certificate, the expected
-product name and a newer version matching the release. On quit, a separate
+The automatic route requires the release's SHA-256 digest and size (from
+GitHub's API over HTTPS), the expected product name and a newer version
+matching the release. An unsigned installation accepts an unsigned or signed
+installer that matches the digest. Once SpaceMan is signed, the installer must
+carry a valid signature from the same leaf certificate, so signing a release
+also pins every later update to that certificate. On quit, a separate
 Windows PowerShell process waits for SpaceMan to exit, locks and rechecks the
 installer, then performs an unattended in-place upgrade without restarting
 Windows or closing other apps. Missing verification data, blocked PowerShell

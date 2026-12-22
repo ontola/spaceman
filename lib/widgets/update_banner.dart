@@ -37,7 +37,7 @@ class UpdateBanner extends StatelessWidget {
                 ),
               ],
             )
-          : updates.automaticSupported
+          : updates.canInstall
           ? (
               'SpaceMan $v is available.',
               [
@@ -50,9 +50,16 @@ class UpdateBanner extends StatelessWidget {
               ],
             )
           : (
-              'SpaceMan $v is available.',
+              updates.failed
+                  ? 'SpaceMan $v did not install. ${updates.status ?? ''}'
+                  : 'SpaceMan $v is available.',
               [
                 later,
+                if (updates.failed && updates.automaticSupported)
+                  TextButton(
+                    onPressed: model.updateNow,
+                    child: const Text('Try again'),
+                  ),
                 if (canOpenUrl)
                   FilledButton.tonalIcon(
                     onPressed: () => openUrl(updates.downloadUrl),
@@ -61,12 +68,21 @@ class UpdateBanner extends StatelessWidget {
                   ),
               ],
             );
+      final colors = Theme.of(context).colorScheme;
+      final failed = updates.failed && !updates.busy;
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           MaterialBanner(
-            leading: const Icon(Icons.system_update_alt),
-            content: Text(text),
+            backgroundColor: failed ? colors.errorContainer : null,
+            leading: Icon(
+              failed ? Icons.error_outline : Icons.system_update_alt,
+              color: failed ? colors.onErrorContainer : null,
+            ),
+            content: Text(
+              text,
+              style: failed ? TextStyle(color: colors.onErrorContainer) : null,
+            ),
             actions: actions.isEmpty ? const [SizedBox.shrink()] : actions,
           ),
           if (updates.busy) const LinearProgressIndicator(minHeight: 2),
