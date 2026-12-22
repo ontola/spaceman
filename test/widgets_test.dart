@@ -172,6 +172,9 @@ void main() {
       await tester.tap(find.byTooltip('Help (?)'));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('Send feedback'), findsOneWidget);
+      expect(find.text('Made by Ontola'), findsOneWidget);
+      expect(find.text('Source code'), findsOneWidget);
     });
   });
 
