@@ -330,6 +330,91 @@ void main() {
     await _shot(tester, 'desktop-treemap');
   });
 
+  testWidgets('clean up', (tester) async {
+    const home = '/Users/sam';
+    SuggestionView tip(
+      String rel,
+      String title,
+      String reason,
+      SuggestionCategory category, {
+      RemovalMode removal = RemovalMode.whole,
+      bool safe = true,
+    }) => SuggestionView(
+      node: core.node('$home/$rel'),
+      removal: removal,
+      title: title,
+      reason: reason,
+      category: category,
+      safe: safe,
+    );
+    const fetched = 'Downloaded packages, fetched again when needed.';
+    core.suggestionList = [
+      tip(
+        'Library/Developer/Xcode/DerivedData',
+        'Xcode DerivedData',
+        'Xcode build intermediates. Xcode rebuilds them when needed.',
+        SuggestionCategory.buildOutput,
+        removal: RemovalMode.contents,
+      ),
+      tip(
+        'dev/app/target',
+        'Rust build output',
+        'Compiled Rust artifacts. Rebuilt by `cargo build`.',
+        SuggestionCategory.buildOutput,
+      ),
+      tip(
+        'dev/website/node_modules',
+        'node_modules',
+        'JavaScript dependencies. Restore with `npm install`.',
+        SuggestionCategory.buildOutput,
+      ),
+      tip(
+        'dev/api/node_modules',
+        'node_modules',
+        'JavaScript dependencies. Restore with `npm install`.',
+        SuggestionCategory.buildOutput,
+      ),
+      tip(
+        '.cache',
+        'Tool caches',
+        'Command line tools keep downloads and caches here. They fetch '
+            'them again when needed.',
+        SuggestionCategory.cache,
+        removal: RemovalMode.contents,
+      ),
+      tip(
+        'Library/Caches',
+        'App caches',
+        'Apps store temporary data here and recreate it when needed.',
+        SuggestionCategory.cache,
+        removal: RemovalMode.contents,
+      ),
+      tip('.npm/_cacache', 'npm cache', fetched, SuggestionCategory.cache),
+      tip(
+        'Downloads',
+        'Downloads',
+        'Installers and files you downloaded. Often no longer needed.',
+        SuggestionCategory.downloads,
+        removal: RemovalMode.contents,
+        safe: false,
+      ),
+      tip(
+        'Library/Developer/CoreSimulator/Devices',
+        'iOS Simulator devices',
+        'Simulator devices and their apps.',
+        SuggestionCategory.cache,
+        safe: false,
+      ),
+    ];
+    await start(tester, const Size(1280, 800));
+    model.showTab(1);
+    for (final s in core.suggestionList.where((s) => s.safe).take(4)) {
+      model.setSelected(s.node, true);
+    }
+    await tester.pumpAndSettle();
+    await _shot(tester, 'cleanup');
+  });
+
   testWidgets('performance', (tester) async {
     await start(tester, const Size(1280, 800));
     model.showTab(AppModel.performanceTab);

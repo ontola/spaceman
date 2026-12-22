@@ -11,14 +11,17 @@ if (download) {
   primary.querySelector('span').textContent = 'Download for ' + download.querySelector('span').firstChild.textContent;
 }
 
-const tour = document.querySelectorAll('.tour button');
-for (const button of tour) {
-  button.addEventListener('click', () => {
-    for (const option of tour) {
-      option.setAttribute('aria-pressed', option === button);
-      document.getElementById(option.getAttribute('aria-controls')).hidden = option !== button;
-    }
-  });
+// Each group of toggle buttons shows the panel of the pressed one.
+for (const group of document.querySelectorAll('.tour, .switch')) {
+  const options = group.querySelectorAll('button');
+  for (const button of options) {
+    button.addEventListener('click', () => {
+      for (const option of options) {
+        option.setAttribute('aria-pressed', option === button);
+        document.getElementById(option.getAttribute('aria-controls')).hidden = option !== button;
+      }
+    });
+  }
 }
 
 // Five minutes of illustrative activity, sampled every two seconds.
@@ -138,4 +141,5 @@ time.addEventListener('pointermove', event => {
   inspect();
 });
 showMetric(0);
-demo.hidden = false;
+// The performance preview needs JavaScript, so its switch does too.
+document.querySelector('.switch').hidden = false;
