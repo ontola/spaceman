@@ -180,7 +180,7 @@ void main() {
   );
 
   test(
-    'failed checks can retry and unsigned installations stay manual',
+    'failed checks can retry and portable installations stay manual',
     () async {
       var online = false;
       final updates = AppUpdates(
@@ -194,10 +194,13 @@ void main() {
       addTearDown(updates.dispose);
       await updates.check(download: true);
       expect(updates.status, contains('Try again'));
+      expect(updates.failed, isFalse, reason: 'No version known yet');
       expect(updates.busy, isFalse);
       online = true;
       await updates.check(download: true);
-      expect(updates.status, contains('signed installation'));
+      expect(updates.status, contains('cannot update itself'));
+      expect(updates.failed, isTrue);
+      expect(updates.canInstall, isFalse);
       expect(updates.ready, isFalse);
       expect(updates.availableVersion, version);
     },

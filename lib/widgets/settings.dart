@@ -441,13 +441,26 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                               ),
                             ] else ...[
                               if (updates.status case final message?)
-                                detail(message),
+                                updates.failed
+                                    ? Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 8,
+                                        ),
+                                        child: Text(
+                                          message,
+                                          style: theme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                                color: theme.colorScheme.error,
+                                              ),
+                                        ),
+                                      )
+                                    : detail(message),
                               if (version != null &&
                                   !updates.busy &&
                                   canOpenUrl)
                                 Align(
                                   alignment: Alignment.centerLeft,
-                                  child: updates.automaticSupported
+                                  child: updates.canInstall
                                       ? FilledButton.icon(
                                           onPressed: model.updateNow,
                                           icon: const Icon(

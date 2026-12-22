@@ -70,6 +70,12 @@ class AppUpdates extends ChangeNotifier {
 
   bool get ready => _pending != null;
   bool get automaticSupported => _prepare != null;
+
+  /// The last attempt to install [availableVersion] here failed or is not
+  /// possible for this copy; [status] says why. Only a download by hand is
+  /// left, so the banner says so plainly.
+  bool failed = false;
+  bool get canInstall => automaticSupported && !failed;
   String get downloadUrl => availableVersion == null
       ? '$_releases/latest'
       : '$_releases/tag/v$availableVersion';
@@ -78,6 +84,7 @@ class AppUpdates extends ChangeNotifier {
     if (_disposed || busy || ready) return;
     final generation = _generation;
     busy = true;
+    failed = false;
     status = 'Checking for updates…';
     notifyListeners();
     try {
@@ -103,6 +110,7 @@ class AppUpdates extends ChangeNotifier {
       if (!download || prepare == null) return;
       final update = _asset(release, next, _macOS ? _dmg : _setup);
       if (update == null) {
+        failed = true;
         status = 'No verified installer is available. See the release page.';
         return;
       }
@@ -115,18 +123,21 @@ class AppUpdates extends ChangeNotifier {
         return;
       }
       _pending = staged;
+      failed = !ready;
       status = ready
           ? 'SpaceMan $next is ready. It installs when you restart or quit.'
           : _macOS
           ? 'This copy cannot update itself. Move SpaceMan to Applications, '
                 'or download the release.'
-          : 'Automatic updates require a signed installation for your Windows account. '
-                'Download the release manually.';
+          : 'This copy cannot update itself: it is portable or installed '
+                'for all users. Download the installer instead.';
     } on Exception {
       if (generation == _generation) {
+        failed = availableVersion != null;
         status = availableVersion == null
             ? 'Could not check for updates. Try again later.'
-            : 'Could not verify the update. Try again or open the release page.';
+            : 'Could not download or verify the update. Try again, or '
+                  'download it yourself.';
       }
     } finally {
       busy = false;
@@ -301,7 +312,7 @@ Future<PreparedUpdate?> _prepareWindows(WindowsUpdate update) async {
     return result.exitCode == 0;
   }
 
-  // Never fetch an installer for a portable, machine-wide, or unsigned build.
+  // Never fetch an installer for a portable or machine-wide build.
   if (!await verify(_checkInstall)) return null;
   final folder = await Directory.systemTemp.createTemp('SpaceMan-');
   final setup = File('${folder.path}/$_setup');
@@ -353,15 +364,21 @@ $ErrorActionPreference = 'Stop'
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{2B6E8E87-06E4-4A7A-9915-1DE77E8A7F76}_is1'
 $install = (Get-ItemProperty -LiteralPath $key -Name InstallLocation).InstallLocation
 if (!$install -or [IO.Path]::Combine($install, 'SpaceMan.exe') -ne $env:SPACEMAN_APP) { throw 'Not installed for this user.' }
+# An unsigned SpaceMan accepts an installer that matches the SHA-256 GitHub
+# publishes for the release. Once SpaceMan is signed, only installers signed
+# with the same certificate may replace it.
 $app = Get-AuthenticodeSignature -LiteralPath $env:SPACEMAN_APP
-if ($app.Status -ne 'Valid' -or !$app.SignerCertificate) { throw 'Untrusted app.' }
+$signed = $app.Status -eq 'Valid' -and $app.SignerCertificate
+if (!$signed -and $app.Status -ne 'NotSigned') { throw 'Untrusted app.' }
 ''';
 
 const _checkPackage = r'''
 $file = $env:SPACEMAN_SETUP
 $setup = Get-AuthenticodeSignature -LiteralPath $file
-if ($setup.Status -ne 'Valid' -or !$setup.SignerCertificate -or
-    $setup.SignerCertificate.Thumbprint -ne $app.SignerCertificate.Thumbprint) { throw 'Untrusted publisher.' }
+if ($signed) {
+  if ($setup.Status -ne 'Valid' -or !$setup.SignerCertificate -or
+      $setup.SignerCertificate.Thumbprint -ne $app.SignerCertificate.Thumbprint) { throw 'Untrusted publisher.' }
+} elseif ($setup.Status -ne 'NotSigned' -and $setup.Status -ne 'Valid') { throw 'Damaged installer.' }
 if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $env:SPACEMAN_SHA256) { throw 'Unexpected installer hash.' }
 $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($file)
 $version = [Version]::new($info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart)
