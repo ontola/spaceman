@@ -129,7 +129,7 @@ final class DesktopIntegration: NSObject {
       return
     }
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    item.button?.imagePosition = .imageLeading
+    item.button?.imagePosition = .imageOnly
     // Click opens Performance; right-click or Control-click shows the menu.
     item.button?.target = self
     item.button?.action = #selector(statusItemClicked)
@@ -138,20 +138,13 @@ final class DesktopIntegration: NSObject {
     showStatus(title: nil, label: nil, history: [])
   }
 
-  /// The logo, or a live graph with the current percentage of a metric.
+  /// Draw the reading and its history together so the menu bar stays compact.
   private func showStatus(title: String?, label: String?, history: [Double]) {
     guard let button = statusItem?.button else { return }
-    guard let value = label else {
-      button.image = Self.icon()
-      button.title = ""
-      button.toolTip = "SpaceMan"
-      return
-    }
-    button.image = Self.graph(history)
-    button.attributedTitle = NSAttributedString(
-      string: value,
-      attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)])
-    button.toolTip = "SpaceMan · \(title ?? "") \(value)"
+    let description = label.map { "SpaceMan · \(title ?? "") \($0)" } ?? "SpaceMan"
+    button.image = label.map { Self.graph(history, label: $0) } ?? Self.icon()
+    button.toolTip = description
+    button.setAccessibilityLabel(description)
   }
 
   private func menu() -> NSMenu {
@@ -252,31 +245,44 @@ final class DesktopIntegration: NSObject {
     return image
   }
 
-  /// A small area graph of [history], 0 to 100, oldest on the left.
-  private static func graph(_ history: [Double]) -> NSImage {
-    let size = NSSize(width: 26, height: 18)
-    let image = NSImage(size: size, flipped: false) { _ in
-      let frame = NSRect(x: 0.5, y: 2.5, width: 25, height: 13)
-      NSColor.black.withAlphaComponent(0.35).setStroke()
-      let border = NSBezierPath(roundedRect: frame, xRadius: 2.5, yRadius: 2.5)
-      border.lineWidth = 1
-      border.stroke()
-      guard history.count > 1 else { return true }
-      let inner = frame.insetBy(dx: 1.5, dy: 1.5)
-      let step = inner.width / CGFloat(history.count - 1)
-      let area = NSBezierPath()
-      area.move(to: NSPoint(x: inner.minX, y: inner.minY))
-      for (i, value) in history.enumerated() {
-        let y = inner.minY + inner.height * CGFloat(min(max(value, 0), 100) / 100)
-        area.line(to: NSPoint(x: inner.minX + step * CGFloat(i), y: y))
+  /// Use a translucent template with the digits
+  /// cut out so the menu bar shows through in either appearance.
+  private static func graph(_ history: [Double], label: String) -> NSImage {
+    let percent = label.hasSuffix("%")
+    let value = percent ? String(label.dropLast()) : label
+    let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+    let text = NSAttributedString(string: value, attributes: [.font: font])
+    let bounds = text.size()
+    let size = NSSize(width: percent ? 23 : max(60, ceil(bounds.width) + 6), height: 18)
+    let image = NSImage(size: size, flipped: false) { rect in
+      guard let context = NSGraphicsContext.current else { return false }
+      let frame = rect.insetBy(dx: 0, dy: 1)
+      NSBezierPath(roundedRect: frame, xRadius: 3.5, yRadius: 3.5).addClip()
+      NSColor.black.withAlphaComponent(0.52).setFill()
+      frame.fill()
+
+      if history.count > 1 {
+        let step = frame.width / CGFloat(history.count - 1)
+        let line = NSBezierPath()
+        line.lineWidth = 1
+        line.lineJoinStyle = .round
+        // Keep the entire stroke visible at both 0% and 100%.
+        let plot = frame.insetBy(dx: 0, dy: line.lineWidth / 2)
+        for (i, value) in history.enumerated() {
+          let y = plot.minY + plot.height * CGFloat(min(max(value, 0), 100) / 100)
+          let point = NSPoint(x: plot.minX + step * CGFloat(i), y: y)
+          if i == 0 { line.move(to: point) } else { line.line(to: point) }
+        }
+        NSColor.black.setStroke()
+        line.stroke()
       }
-      area.line(to: NSPoint(x: inner.maxX, y: inner.minY))
-      area.close()
-      NSColor.black.setFill()
-      area.fill()
+
+      context.cgContext.setBlendMode(.destinationOut)
+      text.draw(at: NSPoint(x: rect.midX - bounds.width / 2, y: rect.midY - bounds.height / 2))
       return true
     }
     image.isTemplate = true
+    image.accessibilityDescription = label
     return image
   }
 }
