@@ -286,6 +286,8 @@ void main() {
     ];
     DesktopIntegration.debugCustomTitleBar = true;
     model = AppModel();
+    // A folder scanned on its own earlier, listed under Folders.
+    model.folders['$home/dev'] = null;
   });
 
   tearDown(() {
