@@ -5,13 +5,29 @@ import 'package:flutter/services.dart';
 
 enum BatteryKind { device, laptop, headphones, mouse, keyboard, accessory }
 
+enum ChargeState { charging, discharging, idle, unknown }
+
 class Battery {
-  const Battery(this.name, this.kind, this.percent, {this.status});
+  const Battery(
+    this.name,
+    this.kind,
+    this.percent, {
+    this.state = ChargeState.unknown,
+    this.remainingMinutes,
+  });
 
   final String name;
   final BatteryKind kind;
   final int percent;
-  final String? status;
+  final ChargeState state;
+  final int? remainingMinutes;
+
+  String? get status {
+    if (state == ChargeState.charging) return 'Charging';
+    final minutes = remainingMinutes;
+    if (minutes == null) return null;
+    return '${minutes ~/ 60}h ${(minutes % 60).toString().padLeft(2, '0')}m left';
+  }
 }
 
 Future<String> _read(String executable, List<String> arguments) async {
@@ -37,7 +53,7 @@ Future<List<Battery>> readAndroidBattery() async {
           'This device',
           BatteryKind.device,
           level,
-          status: charging ? 'Charging' : null,
+          state: charging ? ChargeState.charging : ChargeState.discharging,
         ),
       ];
     }
@@ -76,13 +92,27 @@ Battery? _laptop(String power) {
   if (match == null) return null;
   final level = _percent(match[1]);
   if (level == null) return null;
-  String? status;
-  if (match[2] == 'charging') status = 'Charging';
-  if (match[2] == 'discharging') {
-    final time = RegExp(r'(\d+):(\d+) remaining').firstMatch(match[3]!);
-    if (time != null) status = '${time[1]}h ${time[2]}m left';
+  final state = switch (match[2]) {
+    'charging' => ChargeState.charging,
+    'discharging' => ChargeState.discharging,
+    _ => ChargeState.idle,
+  };
+  final time = RegExp(r'(\d+):(\d{2}) remaining').firstMatch(match[3]!);
+  int? minutes;
+  if (state != ChargeState.idle && time != null) {
+    final hours = int.tryParse(time[1]!);
+    final part = int.parse(time[2]!);
+    if (hours != null && hours <= 24 && part < 60 && hours + part > 0) {
+      minutes = hours * 60 + part;
+    }
   }
-  return Battery('MacBook', BatteryKind.laptop, level, status: status);
+  return Battery(
+    'MacBook',
+    BatteryKind.laptop,
+    level,
+    state: state,
+    remainingMinutes: minutes,
+  );
 }
 
 String _address(String address) => address.replaceAll('-', ':').toLowerCase();

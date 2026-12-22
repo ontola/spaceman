@@ -225,7 +225,7 @@ void main() {
               'This device',
               BatteryKind.device,
               73,
-              status: 'Charging',
+              state: ChargeState.charging,
             ),
           ], DateTime.now()),
         );

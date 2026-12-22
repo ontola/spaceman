@@ -149,3 +149,41 @@ class BatteryHistory extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// Minutes until the device reaches 0% or 100% at the current rate.
+typedef BatteryForecast = ({int minutes, int target});
+
+BatteryForecast? batteryForecast(Battery battery, List<BatteryPoint> points) {
+  if (battery.state == ChargeState.idle || points.isEmpty) return null;
+  final current = points.last;
+  final charging = battery.state == ChargeState.charging;
+  if (battery.remainingMinutes case final minutes? when minutes > 0) {
+    final target = charging ? 100 : 0;
+    if (current.percent == target) return null;
+    return (minutes: minutes, target: target);
+  }
+
+  // Use only the latest uninterrupted trend. A change in direction can
+  // mean the charger was plugged in or removed.
+  var first = current;
+  for (final point in points.reversed.skip(1)) {
+    if (first.minute - point.minute != 1 ||
+        current.minute - point.minute > 30) {
+      break;
+    }
+    final step = first.percent - point.percent;
+    final change = current.percent - first.percent;
+    if (step * change < 0) break;
+    first = point;
+  }
+  final elapsed = current.minute - first.minute;
+  final delta = current.percent - first.percent;
+  if (elapsed < 5 || delta.abs() < 2) return null;
+  if (battery.state != ChargeState.unknown && charging != (delta > 0)) {
+    return null;
+  }
+  final target = delta > 0 ? 100 : 0;
+  final minutes = ((target - current.percent) * elapsed / delta).ceil();
+  if (minutes <= 0 || minutes > 1440) return null;
+  return (minutes: minutes, target: target);
+}

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../battery_history.dart';
@@ -5,6 +7,12 @@ import '../battery_history.dart';
 String _time(int minute) {
   final date = DateTime.fromMillisecondsSinceEpoch(minute * 60000);
   return '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+}
+
+String _duration(int minutes) {
+  if (minutes < 60) return '$minutes min';
+  final hours = '${minutes ~/ 60} h';
+  return minutes % 60 == 0 ? hours : '$hours ${minutes % 60} min';
 }
 
 Future<void> showBatteryHistory(
@@ -15,54 +23,162 @@ Future<void> showBatteryHistory(
   context: context,
   builder: (context) => AlertDialog(
     title: Text(name),
+    scrollable: true,
     content: SizedBox(
       width: 440,
       child: ListenableBuilder(
         listenable: history,
         builder: (context, _) {
+          final theme = Theme.of(context);
+          final colors = theme.colorScheme;
           final start = history.chartStart(name);
-          final span = history.end - start;
-          final duration = span % 60 == 0 ? '${span ~/ 60} h' : '$span min';
+          final now = history.end;
+          final span = now - start;
+          final points = history.points(name);
+          final battery = history.levels
+              .where((b) => b.name == name)
+              .firstOrNull;
+          final forecast = battery == null
+              ? null
+              : batteryForecast(battery, points);
+          // Fit the estimated endpoint when possible without squeezing
+          // measured history into less than half the chart.
+          final future = forecast == null
+              ? 0
+              : forecast.minutes.clamp((span / 2).ceil(), span);
+          final fraction = span / (span + future);
+          final axis = theme.textTheme.labelSmall;
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Battery level · Last $duration'),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('Battery level · Last ${_duration(span)}'),
+                  if (battery != null)
+                    Text(
+                      '${battery.percent}%',
+                      style: theme.textTheme.titleMedium,
+                    ),
+                ],
+              ),
               const SizedBox(height: 16),
-              SizedBox(
-                height: 168,
-                child: Row(
-                  children: [
-                    const Column(
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    height: 168,
+                    child: Column(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [Text('100%'), Text('50%'), Text('0%')],
+                      children: [
+                        for (final value in ['100%', '50%', '0%'])
+                          Text(value, style: axis),
+                      ],
                     ),
-                    const SizedBox(width: 10),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: SizedBox(
+                            height: 148,
+                            child: CustomPaint(
+                              painter: _BatteryPainter(
+                                points,
+                                start,
+                                now + future,
+                                colors.primary,
+                                detail: colors,
+                                now: now,
+                                forecast: forecast,
+                              ),
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          height: 38,
+                          child: Stack(
+                            alignment: Alignment.topRight,
+                            children: [
+                              Align(
+                                alignment: Alignment.topLeft,
+                                child: Text(_time(start), style: axis),
+                              ),
+                              if (forecast != null)
+                                Align(
+                                  alignment: Alignment.topRight,
+                                  child: Text(_time(now + future), style: axis),
+                                ),
+                              FractionallySizedBox(
+                                widthFactor: forecast == null
+                                    ? 1
+                                    : 2 * (1 - fraction),
+                                alignment: Alignment.topRight,
+                                child: Column(
+                                  crossAxisAlignment: forecast == null
+                                      ? CrossAxisAlignment.end
+                                      : CrossAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      _time(now),
+                                      style: axis?.copyWith(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    Text(
+                                      'Now',
+                                      style: axis?.copyWith(
+                                        color: colors.primary,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (forecast != null)
+                Row(
+                  children: [
+                    CustomPaint(
+                      size: const Size(24, 2),
+                      painter: _DashSample(colors.tertiary),
+                    ),
+                    const SizedBox(width: 8),
                     Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        child: BatteryChart(
-                          history: history,
-                          name: name,
-                          detail: true,
+                      child: Text(
+                        'Estimated ${forecast.target == 100 ? 'full' : 'empty'} at ${_time(now + forecast.minutes)} · ${_duration(forecast.minutes).replaceAll(' ', '\u00a0')}\u00a0left',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colors.tertiary,
                         ),
                       ),
                     ),
                   ],
+                )
+              else
+                Text(
+                  battery == null
+                      ? 'No current reading'
+                      : battery.percent == 100
+                      ? 'Fully charged'
+                      : 'Forecast unavailable until a trend is measured.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(left: 44),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(_time(start)),
-                    Text(_time(start + span ~/ 2)),
-                    Text(_time(history.end)),
-                  ],
-                ),
-              ),
             ],
           );
         },
@@ -78,63 +194,101 @@ Future<void> showBatteryHistory(
 );
 
 class BatteryChart extends StatelessWidget {
-  const BatteryChart({
-    super.key,
-    required this.history,
-    required this.name,
-    this.detail = false,
-  });
+  const BatteryChart({super.key, required this.history, required this.name});
 
   final BatteryHistory history;
   final String name;
-  final bool detail;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final points = history.points(name);
     return CustomPaint(
       size: Size.infinite,
       painter: _BatteryPainter(
         points,
-        !detail && points.length > 1
-            ? points.first.minute
-            : history.chartStart(name),
+        points.length > 1 ? points.first.minute : history.chartStart(name),
         history.end,
-        colors.primary,
-        detail ? colors.outlineVariant : null,
+        Theme.of(context).colorScheme.primary,
       ),
     );
   }
 }
 
+void _dashes(Canvas canvas, Offset from, Offset to, Color color) {
+  final length = (to - from).distance;
+  final paint = Paint()
+    ..color = color
+    ..strokeWidth = 2;
+  for (var d = 0.0; d < length; d += 9) {
+    canvas.drawLine(
+      Offset.lerp(from, to, d / length)!,
+      Offset.lerp(from, to, math.min(1, (d + 5) / length))!,
+      paint,
+    );
+  }
+}
+
+class _DashSample extends CustomPainter {
+  const _DashSample(this.color);
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) =>
+      _dashes(canvas, Offset.zero, Offset(size.width, 0), color);
+  @override
+  bool shouldRepaint(_DashSample old) => color != old.color;
+}
+
 class _BatteryPainter extends CustomPainter {
-  _BatteryPainter(this.points, this.start, this.end, this.color, this.grid);
+  _BatteryPainter(
+    this.points,
+    this.start,
+    this.end,
+    this.color, {
+    this.detail,
+    this.now,
+    this.forecast,
+  });
   final List<BatteryPoint> points;
   final int start;
   final int end;
   final Color color;
-  final Color? grid;
+  final ColorScheme? detail;
+  final int? now;
+  final BatteryForecast? forecast;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (grid case final gridColor?) {
-      final rule = Paint()..color = gridColor;
-      for (final y in [0.0, size.height / 2, size.height]) {
-        canvas.drawLine(Offset(0, y), Offset(size.width, y), rule);
+    double x(int minute) => size.width * (minute - start) / (end - start);
+    double y(num percent) => size.height * (1 - percent / 100);
+    if (detail case final colors?) {
+      final rule = Paint()..color = colors.outlineVariant;
+      for (final level in [0, 50, 100]) {
+        canvas.drawLine(
+          Offset(0, y(level)),
+          Offset(size.width, y(level)),
+          rule,
+        );
       }
+      final marker = x(now!);
+      canvas.drawRect(
+        Rect.fromLTRB(marker, 0, size.width, size.height),
+        Paint()..color = colors.tertiary.withValues(alpha: .07),
+      );
+      canvas.drawLine(
+        Offset(marker, -4),
+        Offset(marker, size.height + 5),
+        Paint()
+          ..color = colors.onSurface
+          ..strokeWidth = 1.5,
+      );
     }
     final paint = Paint()
       ..color = color
-      ..strokeWidth = grid == null ? 1.5 : 2;
+      ..strokeWidth = detail == null ? 1.5 : 2;
     Offset? previous;
     int? last;
     for (final point in points) {
-      final pos = Offset(
-        size.width * (point.minute - start) / (end - start),
-        size.height * (1 - point.percent / 100),
-      );
-      // Leave gaps across sleep and disconnections.
+      final pos = Offset(x(point.minute), y(point.percent));
       if (previous != null && last != null && point.minute - last == 1) {
         canvas.drawLine(previous, pos, paint);
       } else {
@@ -143,9 +297,22 @@ class _BatteryPainter extends CustomPainter {
       previous = pos;
       last = point.minute;
     }
-    if (previous != null) {
-      canvas.drawCircle(previous, grid == null ? 2 : 3, paint);
+    if (previous == null) return;
+    if (forecast case final estimate?) {
+      final t = math.min(end - now!, estimate.minutes);
+      final current = points.last.percent;
+      final level =
+          current + (estimate.target - current) * t / estimate.minutes;
+      final to = Offset(x(now! + t), y(level));
+      _dashes(canvas, previous, to, detail!.tertiary);
+      if (t == estimate.minutes) {
+        canvas.drawCircle(to, 3, Paint()..color = detail!.tertiary);
+      }
     }
+    if (detail case final colors?) {
+      canvas.drawCircle(previous, 5, Paint()..color = colors.surface);
+    }
+    canvas.drawCircle(previous, detail == null ? 2 : 3.5, paint);
   }
 
   @override

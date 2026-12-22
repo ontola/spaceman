@@ -93,7 +93,13 @@ void main() {
     );
     await tester.pumpWidget(
       section(const [
-        Battery('MacBook', BatteryKind.laptop, 100, status: '12h 45m left'),
+        Battery(
+          'MacBook',
+          BatteryKind.laptop,
+          100,
+          state: ChargeState.discharging,
+          remainingMinutes: 765,
+        ),
         Battery(
           'Headphones with a very long device name',
           BatteryKind.headphones,
