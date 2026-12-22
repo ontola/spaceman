@@ -108,6 +108,91 @@ class AppModel extends ChangeNotifier {
 
   File get _lastRootFile => File('$_configDir/last_root.txt');
   File get _viewFile => File('$_configDir/explorer_view.txt');
+  File get _foldersFile => File('$_configDir/folders.json');
+
+  /// Folders (not whole drives) the user scanned, for the sidebar, in the
+  /// order they were added, with their size when known.
+  final folders = <String, int?>{};
+  final _foldersSaved = Stopwatch();
+  bool _foldersDirty = false;
+
+  Future<void> _loadFolders() async {
+    try {
+      final list = jsonDecode(await _foldersFile.readAsString()) as List;
+      for (final f in list.cast<Map<String, dynamic>>()) {
+        folders[f['path'] as String] = f['size'] as int?;
+      }
+    } on Object {
+      // None yet, or unreadable: start with an empty list.
+    }
+  }
+
+  /// Sizes change on every scan update, so those are written at most every
+  /// few seconds; [now] for additions and removals.
+  void _foldersChanged({bool now = false}) {
+    _foldersDirty = true;
+    if (now ||
+        !_foldersSaved.isRunning ||
+        _foldersSaved.elapsed > const Duration(seconds: 5)) {
+      _writeFolders();
+    }
+  }
+
+  void _writeFolders() {
+    _foldersDirty = false;
+    _foldersSaved
+      ..reset()
+      ..start();
+    try {
+      _foldersFile.parent.createSync(recursive: true);
+      _foldersFile.writeAsStringSync(
+        jsonEncode([
+          for (final MapEntry(:key, :value) in folders.entries)
+            {'path': key, 'size': value},
+        ]),
+      );
+    } on FileSystemException {
+      // Not worth bothering the user about.
+    }
+  }
+
+  /// Takes a folder off the sidebar. Its scan stays cached.
+  void removeFolder(String path) {
+    if (folders.remove(path) == null) return;
+    _foldersChanged(now: true);
+    notifyListeners();
+  }
+
+  void _addFolder(String path) {
+    if (path.isEmpty || folders.containsKey(path)) return;
+    if (drives.any((d) => d.path == path)) return;
+    folders[path] = null;
+    _foldersChanged(now: true);
+  }
+
+  /// Sizes of the sidebar's folders that lie in the tree being shown.
+  void _measureFolders() {
+    final top = rootNode;
+    if (top == null || folders.isEmpty) return;
+    final sep = Platform.pathSeparator;
+    final prefix = root.endsWith(sep) ? root : '$root$sep';
+    var changed = false;
+    for (final path in folders.keys.toList()) {
+      final int? size;
+      if (path == root) {
+        size = top.size;
+      } else if (path.startsWith(prefix)) {
+        size = core.nodeAt(path: path)?.size;
+      } else {
+        continue;
+      }
+      if (size != null && size != folders[path]) {
+        folders[path] = size;
+        changed = true;
+      }
+    }
+    if (changed) _foldersChanged();
+  }
 
   /// Explore shows a treemap instead of the list (the default until the
   /// user picks the list).
@@ -450,6 +535,7 @@ class AppModel extends ChangeNotifier {
       access = Platform.isAndroid ? DiskAccess.undecided : DiskAccess.limited;
     }
 
+    await _loadFolders();
     try {
       treemap = (await _viewFile.readAsString()).trim() == 'treemap';
     } on FileSystemException {
@@ -504,6 +590,7 @@ class AppModel extends ChangeNotifier {
   Future<void> _loadRoot(String path, {bool remember = false}) async {
     final id = _beginScan();
     root = path;
+    _addFolder(path);
     rootNode = null;
     currentId = 0;
     _currentPath = null;
@@ -611,6 +698,8 @@ class AppModel extends ChangeNotifier {
               } else {
                 scannedAt = core.scannedAt();
                 _reloadTree();
+                // The final sizes, even if one was written just before.
+                if (_foldersDirty) _writeFolders();
               }
             }
             notifyListeners();
@@ -678,6 +767,7 @@ class AppModel extends ChangeNotifier {
     } else {
       currentId = id;
     }
+    _measureFolders();
   }
 
   Future<void> refreshSuggestions() async {
@@ -997,6 +1087,7 @@ class AppModel extends ChangeNotifier {
     _scanId = -1;
     _suggestionRequest++;
     _updateTimer?.cancel();
+    if (_foldersDirty) _writeFolders();
     _exitListener?.dispose();
     updates.dispose();
     performance.dispose();
