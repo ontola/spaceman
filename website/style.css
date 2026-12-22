@@ -55,7 +55,7 @@ section:nth-child(even) { background: var(--tint) }
 .eyebrow { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; color: var(--blue); margin-bottom: 12px }
 .sub { margin: 16px 0 42px; max-width: 68ch; font-size: 18px }
 .split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: clamp(32px, 5vw, 76px); align-items: center }
-.shot { width: 100%; border-radius: 14px; box-shadow: 0 16px 40px #10183022, 0 2px 6px #10183014; outline: 1px solid #8089b13d }
+.shot { width: 100%; height: auto; border-radius: 14px; box-shadow: 0 16px 40px #10183022, 0 2px 6px #10183014; outline: 1px solid #8089b13d }
 a:has(.shot) { cursor: zoom-in; display: block }
 a:focus-visible .shot { outline: none }
 
