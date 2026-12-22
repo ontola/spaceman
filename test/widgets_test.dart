@@ -83,7 +83,7 @@ void main() {
         'Explore',
         'Clean up',
         'Do not touch',
-        'Performance',
+        'PERFORMANCE',
       ]) {
         expect(find.text(tab), findsOneWidget);
       }
@@ -106,8 +106,12 @@ void main() {
       expect(inSidebar(find.text('75%')), findsOneWidget);
       expect(inSidebar(find.text('5%')), findsOneWidget);
 
-      // Performance sits in the card at the bottom.
-      await tester.tap(inSidebar(find.text('Performance')));
+      // The pinned section lines up with the scrollable sections.
+      expect(
+        tester.getTopLeft(inSidebar(find.text('PERFORMANCE'))).dx,
+        tester.getTopLeft(inSidebar(find.text('DRIVES'))).dx,
+      );
+      await tester.tap(inSidebar(find.text('PERFORMANCE')));
       await tester.pumpAndSettle();
       expect(model.tab, AppModel.performanceTab);
       // The scanned drive folds up while Performance shows.

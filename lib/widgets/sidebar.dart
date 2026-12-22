@@ -18,7 +18,7 @@ import 'settings.dart';
 
 /// The desktop sidebar: the drives (and a picked folder) as places, with
 /// Explore, Clean up and Do not touch under the one being scanned, and a
-/// live system card at the bottom that opens Performance.
+/// live section at the bottom that opens Performance.
 class Sidebar extends StatefulWidget {
   const Sidebar({super.key, required this.model});
 
@@ -157,7 +157,7 @@ class _SidebarState extends State<Sidebar> {
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: _SystemCard(model: model),
+              child: _PerformanceSection(model: model),
             ),
             Padding(
               // No bottom padding: the astronaut stands on the window's edge.
@@ -455,8 +455,8 @@ class _Row extends StatelessWidget {
 
 /// CPU, memory and GPU right now, each with its last minute as a line.
 /// Opens Performance.
-class _SystemCard extends StatelessWidget {
-  const _SystemCard({required this.model});
+class _PerformanceSection extends StatelessWidget {
+  const _PerformanceSection({required this.model});
 
   final AppModel model;
 
@@ -464,8 +464,7 @@ class _SystemCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final scheme = Theme.of(context).colorScheme;
     final selected = model.tab == AppModel.performanceTab;
     return ListenableBuilder(
       listenable: model.performance,
@@ -480,61 +479,46 @@ class _SystemCard extends StatelessWidget {
         final recent = frames.reversed.toList();
         final hasGpu = recent.any((f) => f.gpus.isNotEmpty);
         final metrics = [
-          (MenuBarMetric.cpu, scheme.primary),
-          (MenuBarMetric.memory, scheme.tertiary),
-          if (hasGpu) (MenuBarMetric.gpu, scheme.secondary),
+          (MenuBarMetric.cpu, Icons.memory, scheme.primary),
+          (MenuBarMetric.memory, Icons.storage_outlined, scheme.tertiary),
+          if (hasGpu)
+            (MenuBarMetric.gpu, Icons.monitor_outlined, scheme.secondary),
         ];
-        return Material(
-          color: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-          clipBehavior: Clip.antiAlias,
+        return Semantics(
+          selected: selected,
+          button: true,
           child: InkWell(
+            borderRadius: BorderRadius.circular(12),
             onTap: () => model.showTab(AppModel.performanceTab),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        selected ? Icons.speed : Icons.speed_outlined,
-                        size: 18,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(child: _SectionLabel('Performance')),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 12, top: 8),
+                      child: Icon(
+                        Icons.chevron_right,
+                        size: 16,
                         color: selected
                             ? scheme.primary
                             : scheme.onSurfaceVariant,
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Performance',
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      Icon(
-                        Icons.chevron_right,
-                        size: 16,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ],
-                  ),
-                  for (final (metric, color) in metrics) ...[
-                    const SizedBox(height: 8),
-                    _Metric(
-                      label: metric.label,
-                      values: [
-                        for (final f in recent)
-                          AppModel.menuBarValue(metric, f) ?? 0,
-                      ],
-                      color: color,
                     ),
                   ],
-                ],
-              ),
+                ),
+                for (final (metric, icon, color) in metrics)
+                  _Metric(
+                    icon: icon,
+                    label: metric.label,
+                    values: [
+                      for (final f in recent)
+                        AppModel.menuBarValue(metric, f) ?? 0,
+                    ],
+                    color: color,
+                  ),
+              ],
             ),
           ),
         );
@@ -545,11 +529,13 @@ class _SystemCard extends StatelessWidget {
 
 class _Metric extends StatelessWidget {
   const _Metric({
+    required this.icon,
     required this.label,
     required this.values,
     required this.color,
   });
 
+  final IconData icon;
   final String label;
   final List<double> values;
   final Color color;
@@ -557,39 +543,37 @@ class _Metric extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final current = values.isEmpty ? null : '${values.last.round()}%';
-    final style = theme.textTheme.labelMedium;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
+    final current = values.isEmpty ? '–' : '${values.last.round()}%';
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 10),
+          Expanded(child: Text(label, style: theme.textTheme.labelLarge)),
+          Expanded(
+            child: SizedBox(
+              height: 18,
+              child: CustomPaint(painter: _Sparkline(values, color)),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 44,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
               child: Text(
-                label,
-                style: style?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                current,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: color,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
-            Text(
-              current ?? '–',
-              style: style?.copyWith(
-                fontWeight: FontWeight.w600,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 3),
-        SizedBox(
-          height: 18,
-          child: CustomPaint(
-            painter: _Sparkline(values, color),
-            size: Size.infinite,
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -603,7 +587,7 @@ class _Sparkline extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (values.length < 2) return;
-    final step = size.width / (_SystemCard._samples - 1);
+    final step = size.width / (_PerformanceSection._samples - 1);
     // New readings enter at the right edge.
     final start = size.width - step * (values.length - 1);
     Offset at(int i) => Offset(
