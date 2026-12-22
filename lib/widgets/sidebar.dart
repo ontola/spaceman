@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_model.dart';
 import '../app_preferences.dart';
+import '../batteries.dart';
 import '../drives.dart';
 import '../format.dart';
 import '../platform.dart';
@@ -148,6 +150,7 @@ class _SidebarState extends State<Sidebar> {
                       ),
                     // Nothing to scan yet: still reach the tabs.
                     if (model.root.isEmpty) tabs,
+                    const _Batteries(),
                   ],
                 ),
               ),
@@ -482,8 +485,7 @@ class _SystemCard extends StatelessWidget {
           if (hasGpu) (MenuBarMetric.gpu, scheme.secondary),
         ];
         return Material(
-          // No fill of its own; when open, the same grey as an open drive.
-          color: selected ? scheme.surfaceContainerHighest : Colors.transparent,
+          color: Colors.transparent,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
@@ -630,4 +632,123 @@ class _Sparkline extends CustomPainter {
   @override
   bool shouldRepaint(_Sparkline old) =>
       old.color != color || !identical(old.values, values);
+}
+
+class _Batteries extends StatefulWidget {
+  const _Batteries();
+
+  @override
+  State<_Batteries> createState() => _BatteriesState();
+}
+
+class _BatteriesState extends State<_Batteries> {
+  List<Battery> _levels = const [];
+  Timer? _timer;
+  AppLifecycleListener? _listener;
+  bool _reading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (defaultTargetPlatform != TargetPlatform.macOS) return;
+    _listener = AppLifecycleListener(
+      onShow: _refresh,
+      onHide: () => _timer?.cancel(),
+    );
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    if (_reading) return;
+    _timer?.cancel();
+    _reading = true;
+    final levels = await readBatteries();
+    _reading = false;
+    if (!mounted) return;
+    setState(() => _levels = levels);
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.hidden) {
+      _timer = Timer(const Duration(minutes: 1), _refresh);
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _listener?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => BatterySection(levels: _levels);
+}
+
+class BatterySection extends StatelessWidget {
+  const BatterySection({super.key, required this.levels});
+
+  final List<Battery> levels;
+
+  @override
+  Widget build(BuildContext context) {
+    if (levels.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _SectionLabel('Batteries'),
+        for (final battery in levels)
+          Tooltip(
+            message: battery.name,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+              child: Row(
+                children: [
+                  Icon(
+                    switch (battery.kind) {
+                      BatteryKind.laptop => Icons.laptop_mac,
+                      BatteryKind.mouse => Icons.mouse_outlined,
+                      BatteryKind.headphones => Icons.headphones,
+                      BatteryKind.keyboard => Icons.keyboard_outlined,
+                      BatteryKind.accessory => Icons.bluetooth,
+                    },
+                    size: 18,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          battery.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelLarge,
+                        ),
+                        if (battery.status case final status?)
+                          Text(
+                            status,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '${battery.percent}%',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: battery.percent <= 20
+                          ? scheme.error
+                          : scheme.primary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
