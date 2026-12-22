@@ -6,9 +6,50 @@ import 'package:spaceman/src/rust/core/performance.dart';
 import 'package:spaceman/widgets/process_history_chart.dart';
 
 import 'process_history_chart_test.dart'
-    show expectLegendReading, plot, showChart;
+    show expectLegendReading, plot, process, showChart;
 
 void main() {
+  testWidgets(
+    'GPU charts use device history only when the selected breakdown is missing',
+    (tester) async {
+      ProcessHistoryFrame sample(int second, {double? gpu}) =>
+          ProcessHistoryFrame(
+            time: DateTime(2026, 12, 11, 12, 0, second),
+            processes: [process('Editor', 7, gpu: gpu)],
+            gpus: const [
+              GpuLoad(
+                name: 'Display adapter',
+                busyPercent: 59,
+                memoryBytes: 760000000,
+              ),
+            ],
+          );
+      final frames = [sample(0), sample(1)];
+      for (final scope in [HistoryScope.processes, HistoryScope.applications]) {
+        for (final metric in [HistoryMetric.gpu, HistoryMetric.gpuMemory]) {
+          await showChart(tester, frames, metric: metric, scope: scope);
+          expect(plot, findsOneWidget);
+          expect(find.text('Display adapter'), findsOneWidget);
+          expect(find.text('System view'), findsOneWidget);
+        }
+      }
+      await showChart(tester, frames, metric: HistoryMetric.gpu);
+      final updated = [...frames, sample(2, gpu: 0)];
+      await showChart(tester, updated, metric: HistoryMetric.gpu);
+      expect(find.text('System view'), findsNothing);
+      expect(find.text('Editor · 7'), findsOneWidget);
+      await showChart(tester, updated, metric: HistoryMetric.gpuMemory);
+      expect(find.text('System view'), findsOneWidget);
+      await showChart(
+        tester,
+        updated,
+        metric: HistoryMetric.gpuMemory,
+        scope: HistoryScope.system,
+      );
+      expect(find.text('System view'), findsNothing);
+    },
+  );
+
   testWidgets(
     'system history uses recorded device readings, units and period rankings',
     (tester) async {

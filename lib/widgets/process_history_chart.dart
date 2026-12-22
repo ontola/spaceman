@@ -215,7 +215,37 @@ class ProcessHistoryChart extends StatefulWidget {
 class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   bool get _byCore => widget.byCore && widget.metric == HistoryMetric.cpu;
   bool get _groupApps => widget.scope == HistoryScope.applications;
-  bool get _system => widget.scope == HistoryScope.system;
+  bool get _system => widget.scope == HistoryScope.system || _gpuFallback;
+  bool _gpuFallback = false;
+
+  // A Mac reports device totals without process counters. Check each metric
+  // separately and keep genuine zero readings in the requested grouping.
+  // Cache per immutable frame so a tick only inspects new process lists.
+  static final _hasGpu = Expando<bool>();
+  static final _hasGpuMemory = Expando<bool>();
+
+  bool _useGpuTotals() {
+    final metric = widget.metric;
+    if (widget.scope == HistoryScope.system ||
+        (metric != HistoryMetric.gpu && metric != HistoryMetric.gpuMemory)) {
+      return false;
+    }
+    final usage = metric == HistoryMetric.gpu;
+    final measured = usage ? _hasGpu : _hasGpuMemory;
+    var hasDevice = false;
+    for (final frame in widget.frames.reversed) {
+      if (measured[frame] ??= frame.processes.any(
+        (p) => metric.value(p) != null,
+      )) {
+        return false;
+      }
+      hasDevice |= frame.gpus.any(
+        (g) => (usage ? g.busyPercent : g.memoryBytes) != null,
+      );
+    }
+    return hasDevice;
+  }
+
   final _focus = FocusNode();
   HistorySeriesKey? _pin;
   late HistoryCursorController _inspection;
@@ -268,6 +298,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   void initState() {
     super.initState();
     _attachCursor();
+    _gpuFallback = _useGpuTotals();
     if (_byCore || _system) {
       _refresh();
     } else {
@@ -292,6 +323,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
         widget.followed != oldWidget.followed ||
         widget.byCore != oldWidget.byCore ||
         !listEquals(widget.frames, _chart.frames)) {
+      _gpuFallback = _useGpuTotals();
       _update();
     } else if (widget.palette != oldWidget.palette && !_byCore) {
       _bandHues = (widget.palette ?? _localPalette)._assign(_chart.bands);
@@ -1058,7 +1090,25 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
             final label = Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
-              children: [heading, const SizedBox(height: 2), total],
+              children: [
+                heading,
+                const SizedBox(height: 2),
+                if (_gpuFallback)
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      total,
+                      Text(
+                        'System view',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.primary,
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  total,
+              ],
             );
             Widget compactLegend() {
               final legend = _legend(
