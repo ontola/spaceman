@@ -245,7 +245,7 @@ final class DesktopIntegration: NSObject {
     return image
   }
 
-  /// Like the system battery, use a translucent template with the digits
+  /// Use a translucent template with the digits
   /// cut out so the menu bar shows through in either appearance.
   private static func graph(_ history: [Double], label: String) -> NSImage {
     let percent = label.hasSuffix("%")
@@ -256,23 +256,25 @@ final class DesktopIntegration: NSObject {
     let size = NSSize(width: percent ? 23 : max(60, ceil(bounds.width) + 6), height: 18)
     let image = NSImage(size: size, flipped: false) { rect in
       guard let context = NSGraphicsContext.current else { return false }
-      let frame = rect.insetBy(dx: 0, dy: 3)
+      let frame = rect.insetBy(dx: 0, dy: 1)
       NSBezierPath(roundedRect: frame, xRadius: 3.5, yRadius: 3.5).addClip()
       NSColor.black.withAlphaComponent(0.52).setFill()
       frame.fill()
 
       if history.count > 1 {
         let step = frame.width / CGFloat(history.count - 1)
-        let area = NSBezierPath()
-        area.move(to: frame.origin)
+        let line = NSBezierPath()
+        line.lineWidth = 1
+        line.lineJoinStyle = .round
+        // Keep the entire stroke visible at both 0% and 100%.
+        let plot = frame.insetBy(dx: 0, dy: line.lineWidth / 2)
         for (i, value) in history.enumerated() {
-          let y = frame.minY + frame.height * CGFloat(min(max(value, 0), 100) / 100)
-          area.line(to: NSPoint(x: frame.minX + step * CGFloat(i), y: y))
+          let y = plot.minY + plot.height * CGFloat(min(max(value, 0), 100) / 100)
+          let point = NSPoint(x: plot.minX + step * CGFloat(i), y: y)
+          if i == 0 { line.move(to: point) } else { line.line(to: point) }
         }
-        area.line(to: NSPoint(x: frame.maxX, y: frame.minY))
-        area.close()
-        NSColor.black.setFill()
-        area.fill()
+        NSColor.black.setStroke()
+        line.stroke()
       }
 
       context.cgContext.setBlendMode(.destinationOut)
