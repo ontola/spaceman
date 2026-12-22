@@ -245,21 +245,20 @@ final class DesktopIntegration: NSObject {
     return image
   }
 
-  /// A non-template image keeps the digits white on both light and dark menu bars.
+  /// Like the system battery, use a translucent template with the digits
+  /// cut out so the menu bar shows through in either appearance.
   private static func graph(_ history: [Double], label: String) -> NSImage {
-    let font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
-    let text = NSAttributedString(string: label, attributes: [
-      .font: font, .foregroundColor: NSColor.white,
-    ])
+    let percent = label.hasSuffix("%")
+    let value = percent ? String(label.dropLast()) : label
+    let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+    let text = NSAttributedString(string: value, attributes: [.font: font])
     let bounds = text.size()
-    // Reserve room for three digits or a transfer rate without shifting
-    // adjacent menu items as the reading changes.
-    let width: CGFloat = label.hasSuffix("%") ? 44 : 72
-    let size = NSSize(width: max(width, ceil(bounds.width) + 8), height: 18)
-    return NSImage(size: size, flipped: false) { rect in
-      let frame = rect.insetBy(dx: 0, dy: 1)
-      NSBezierPath(roundedRect: frame, xRadius: 4, yRadius: 4).addClip()
-      NSColor(white: 0.13, alpha: 0.84).setFill()
+    let size = NSSize(width: percent ? 23 : max(60, ceil(bounds.width) + 6), height: 18)
+    let image = NSImage(size: size, flipped: false) { rect in
+      guard let context = NSGraphicsContext.current else { return false }
+      let frame = rect.insetBy(dx: 0, dy: 3)
+      NSBezierPath(roundedRect: frame, xRadius: 3.5, yRadius: 3.5).addClip()
+      NSColor.black.withAlphaComponent(0.52).setFill()
       frame.fill()
 
       if history.count > 1 {
@@ -272,12 +271,16 @@ final class DesktopIntegration: NSObject {
         }
         area.line(to: NSPoint(x: frame.maxX, y: frame.minY))
         area.close()
-        NSColor(white: 0.43, alpha: 1).setFill()
+        NSColor.black.setFill()
         area.fill()
       }
 
+      context.cgContext.setBlendMode(.destinationOut)
       text.draw(at: NSPoint(x: rect.midX - bounds.width / 2, y: rect.midY - bounds.height / 2))
       return true
     }
+    image.isTemplate = true
+    image.accessibilityDescription = label
+    return image
   }
 }
