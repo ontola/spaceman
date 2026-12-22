@@ -5,10 +5,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_model.dart';
 import '../app_preferences.dart';
+import '../batteries.dart';
+import '../battery_history.dart';
 import '../drives.dart';
 import '../format.dart';
 import '../platform.dart';
 import '../process_history.dart';
+import 'battery_chart.dart';
 import 'fly_to.dart';
 import 'help.dart';
 import 'logo.dart';
@@ -16,7 +19,7 @@ import 'settings.dart';
 
 /// The desktop sidebar: the drives (and a picked folder) as places, with
 /// Explore, Clean up and Do not touch under the one being scanned, and a
-/// live system card at the bottom that opens Performance.
+/// live section at the bottom that opens Performance.
 class Sidebar extends StatefulWidget {
   const Sidebar({super.key, required this.model});
 
@@ -152,44 +155,70 @@ class _SidebarState extends State<Sidebar> {
                 ),
               ),
             ),
+            // Keep both monitors in view while drives and folders scroll.
+            // A long device list can scroll without crowding out navigation.
+            ListenableBuilder(
+              listenable: model.batteries,
+              builder: (_, _) => ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * .3,
+                ),
+                child: SingleChildScrollView(
+                  primary: false,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: BatterySection(
+                    levels: model.batteries.levels,
+                    history: model.batteries,
+                  ),
+                ),
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: _SystemCard(model: model),
+              child: _PerformanceSection(model: model),
             ),
             Padding(
               // No bottom padding: the astronaut stands on the window's edge.
-              padding: const EdgeInsets.fromLTRB(6, 6, 10, 0),
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Row(
-                      children: [
-                        if (tall) const HelpButton(),
-                        SettingsButton(model: model),
-                      ],
+                  const Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: HelpButton(),
                     ),
                   ),
-                  const Spacer(),
-                  if (tall)
-                    canOpenUrl
-                        ? Tooltip(
-                            message: 'SpaceMan website',
-                            child: MouseRegion(
-                              cursor: SystemMouseCursors.click,
-                              child: GestureDetector(
-                                onTap: () => openUrl(websiteUrl),
-                                child: const SpaceManLogo(size: 32),
-                              ),
-                            ),
-                          )
-                        : const SpaceManLogo(size: 32),
+                  _FooterLogo(size: tall ? 80 : 48),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: SettingsButton(model: model),
+                    ),
+                  ),
                 ],
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _FooterLogo extends StatelessWidget {
+  const _FooterLogo({required this.size});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final logo = SpaceManLogo(size: size);
+    if (!canOpenUrl) return logo;
+    return Tooltip(
+      message: 'SpaceMan website',
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: () => openUrl(websiteUrl),
+        child: logo,
       ),
     );
   }
@@ -452,8 +481,8 @@ class _Row extends StatelessWidget {
 
 /// CPU, memory and GPU right now, each with its last minute as a line.
 /// Opens Performance.
-class _SystemCard extends StatelessWidget {
-  const _SystemCard({required this.model});
+class _PerformanceSection extends StatelessWidget {
+  const _PerformanceSection({required this.model});
 
   final AppModel model;
 
@@ -461,8 +490,7 @@ class _SystemCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final scheme = Theme.of(context).colorScheme;
     final selected = model.tab == AppModel.performanceTab;
     return ListenableBuilder(
       listenable: model.performance,
@@ -477,62 +505,51 @@ class _SystemCard extends StatelessWidget {
         final recent = frames.reversed.toList();
         final hasGpu = recent.any((f) => f.gpus.isNotEmpty);
         final metrics = [
-          (MenuBarMetric.cpu, scheme.primary),
-          (MenuBarMetric.memory, scheme.tertiary),
-          if (hasGpu) (MenuBarMetric.gpu, scheme.secondary),
+          (MenuBarMetric.cpu, Icons.memory, scheme.primary),
+          (MenuBarMetric.memory, Icons.storage_outlined, scheme.tertiary),
+          if (hasGpu)
+            (MenuBarMetric.gpu, Icons.monitor_outlined, scheme.secondary),
         ];
-        return Material(
-          // No fill of its own; when open, the same grey as an open drive.
-          color: selected ? scheme.surfaceContainerHighest : Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-          clipBehavior: Clip.antiAlias,
+        return Semantics(
+          selected: selected,
+          button: true,
           child: InkWell(
+            borderRadius: BorderRadius.circular(12),
             onTap: () => model.showTab(AppModel.performanceTab),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        selected ? Icons.speed : Icons.speed_outlined,
-                        size: 18,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(child: _SectionLabel('Performance')),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 12, top: 8),
+                      child: Icon(
+                        Icons.chevron_right,
+                        size: 16,
                         color: selected
                             ? scheme.primary
                             : scheme.onSurfaceVariant,
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Performance',
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      Icon(
-                        Icons.chevron_right,
-                        size: 16,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ],
-                  ),
-                  for (final (metric, color) in metrics) ...[
-                    const SizedBox(height: 8),
-                    _Metric(
-                      label: metric.label,
-                      values: [
-                        for (final f in recent)
-                          AppModel.menuBarValue(metric, f) ?? 0,
-                      ],
-                      color: color,
                     ),
                   ],
-                ],
-              ),
+                ),
+                for (final (metric, icon, color) in metrics)
+                  _ReadingRow(
+                    icon: icon,
+                    label: metric.label,
+                    percent: recent.isEmpty
+                        ? null
+                        : AppModel.menuBarValue(metric, recent.last)?.round(),
+                    color: color,
+                    chart: CustomPaint(
+                      painter: _Sparkline([
+                        for (final f in recent)
+                          AppModel.menuBarValue(metric, f) ?? 0,
+                      ], color),
+                    ),
+                  ),
+              ],
             ),
           ),
         );
@@ -541,53 +558,72 @@ class _SystemCard extends StatelessWidget {
   }
 }
 
-class _Metric extends StatelessWidget {
-  const _Metric({
+class _ReadingRow extends StatelessWidget {
+  const _ReadingRow({
+    required this.icon,
     required this.label,
-    required this.values,
+    required this.percent,
     required this.color,
+    required this.chart,
+    this.status,
   });
 
+  final IconData icon;
   final String label;
-  final List<double> values;
+  final String? status;
+  final int? percent;
   final Color color;
+  final Widget chart;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final current = values.isEmpty ? null : '${values.last.round()}%';
-    final style = theme.textTheme.labelMedium;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
+    final current = percent == null ? '–' : '$percent%';
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge,
+                ),
+                if (status case final detail?)
+                  Text(
+                    detail,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          SizedBox(width: 70, height: 18, child: chart),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 44,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
               child: Text(
-                label,
-                style: style?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                current,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: color,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
-            Text(
-              current ?? '–',
-              style: style?.copyWith(
-                fontWeight: FontWeight.w600,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 3),
-        SizedBox(
-          height: 18,
-          child: CustomPaint(
-            painter: _Sparkline(values, color),
-            size: Size.infinite,
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -601,7 +637,7 @@ class _Sparkline extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (values.length < 2) return;
-    final step = size.width / (_SystemCard._samples - 1);
+    final step = size.width / (_PerformanceSection._samples - 1);
     // New readings enter at the right edge.
     final start = size.width - step * (values.length - 1);
     Offset at(int i) => Offset(
@@ -630,4 +666,52 @@ class _Sparkline extends CustomPainter {
   @override
   bool shouldRepaint(_Sparkline old) =>
       old.color != color || !identical(old.values, values);
+}
+
+class BatterySection extends StatelessWidget {
+  const BatterySection({super.key, required this.levels, this.history});
+
+  final BatteryHistory? history;
+
+  final List<Battery> levels;
+
+  @override
+  Widget build(BuildContext context) {
+    if (levels.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _SectionLabel('Batteries'),
+        for (final battery in levels)
+          Tooltip(
+            message: battery.name,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: history == null
+                  ? null
+                  : () => showBatteryHistory(context, history!, battery.name),
+              child: _ReadingRow(
+                icon: switch (battery.kind) {
+                  BatteryKind.device => Icons.smartphone,
+                  BatteryKind.laptop => Icons.laptop_mac,
+                  BatteryKind.mouse => Icons.mouse_outlined,
+                  BatteryKind.headphones => Icons.headphones,
+                  BatteryKind.keyboard => Icons.keyboard_outlined,
+                  BatteryKind.accessory => Icons.bluetooth,
+                },
+                label: battery.name,
+                status: battery.status,
+                percent: battery.percent,
+                color: battery.percent <= 20 ? scheme.error : scheme.primary,
+                chart: history == null
+                    ? const SizedBox.shrink()
+                    : BatteryChart(history: history!, name: battery.name),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }

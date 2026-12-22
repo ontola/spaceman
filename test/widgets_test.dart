@@ -7,12 +7,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:spaceman/app_model.dart';
+import 'package:spaceman/batteries.dart';
 import 'package:spaceman/drives.dart';
 import 'package:spaceman/format.dart';
 import 'package:spaceman/main.dart';
 import 'package:spaceman/platform.dart';
 import 'package:spaceman/src/rust/api/spaceman.dart';
 import 'package:spaceman/widgets/item_actions.dart';
+import 'package:spaceman/widgets/logo.dart';
 import 'package:spaceman/widgets/not_scanned.dart';
 import 'package:spaceman/widgets/scan_header.dart';
 import 'package:spaceman/widgets/sidebar.dart';
@@ -83,12 +85,64 @@ void main() {
         'Explore',
         'Clean up',
         'Do not touch',
-        'Performance',
+        'PERFORMANCE',
       ]) {
         expect(find.text(tab), findsOneWidget);
       }
+      final sidebar = find.byType(Sidebar);
+      final logo = find.descendant(
+        of: sidebar,
+        matching: find.byType(SpaceManLogo),
+      );
+      expect(tester.getCenter(logo).dx, tester.getCenter(sidebar).dx);
+      expect(tester.getSize(logo).width, 80);
       // The number of suggestions sits on the Clean up tab.
       expect(find.widgetWithText(Badge, '1'), findsOneWidget);
+    });
+
+    testWidgets('Batteries stays above Performance as drives scroll', (
+      tester,
+    ) async {
+      debugDrives = () => [
+        for (var i = 0; i < 40; i++)
+          Drive(path: '/drive$i', name: 'Drive $i', total: 100, free: 50),
+      ];
+      addTearDown(() => debugDrives = () => const []);
+      await start(tester);
+      await tester.runAsync(
+        () => model.batteries.record([
+          const Battery('MacBook', BatteryKind.laptop, 75),
+        ], DateTime.now()),
+      );
+      await tester.pumpAndSettle();
+      final batteries = find.text('BATTERIES');
+      final performance = find.text('PERFORMANCE');
+      final charts = find.descendant(
+        of: find.byType(Sidebar),
+        matching: find.byWidgetPredicate(
+          (w) => w is SizedBox && w.width == 70 && w.height == 18,
+        ),
+      );
+      expect(charts, findsAtLeastNWidgets(3));
+      final x = tester.getTopLeft(charts.first).dx;
+      for (final chart in charts.evaluate()) {
+        expect(tester.getTopLeft(find.byWidget(chart.widget)).dx, x);
+      }
+      final position = tester.getTopLeft(batteries);
+      expect(position.dx, tester.getTopLeft(performance).dx);
+      expect(
+        tester.getBottomLeft(find.text('MacBook')).dy,
+        closeTo(tester.getTopLeft(performance).dy, 24),
+      );
+      final drive = find.descendant(
+        of: find.byType(Sidebar),
+        matching: find.text('Drive 0'),
+      );
+      final before = tester.getTopLeft(drive).dy;
+      await tester.drag(drive, const Offset(0, -250));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(drive).dy, lessThan(before));
+      expect(tester.getTopLeft(batteries), position);
     });
 
     testWidgets('the sidebar lists drives and opens them', (tester) async {
@@ -106,8 +160,12 @@ void main() {
       expect(inSidebar(find.text('75%')), findsOneWidget);
       expect(inSidebar(find.text('5%')), findsOneWidget);
 
-      // Performance sits in the card at the bottom.
-      await tester.tap(inSidebar(find.text('Performance')));
+      // The pinned section lines up with the scrollable sections.
+      expect(
+        tester.getTopLeft(inSidebar(find.text('PERFORMANCE'))).dx,
+        tester.getTopLeft(inSidebar(find.text('DRIVES'))).dx,
+      );
+      await tester.tap(inSidebar(find.text('PERFORMANCE')));
       await tester.pumpAndSettle();
       expect(model.tab, AppModel.performanceTab);
       // The scanned drive folds up while Performance shows.
@@ -154,6 +212,37 @@ void main() {
       expect(find.byType(NavigationBar), findsOneWidget);
       expect(find.byType(NavigationRail), findsNothing);
     });
+
+    testWidgets(
+      'Android Performance and battery history work without file access',
+      (tester) async {
+        await start(tester, width: 390);
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        await tester.runAsync(
+          () => model.batteries.record([
+            const Battery(
+              'This device',
+              BatteryKind.device,
+              73,
+              state: ChargeState.charging,
+            ),
+          ], DateTime.now()),
+        );
+        model.showAccessIntro();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open Performance without file access'));
+        await tester.pumpAndSettle();
+        expect(find.text('Performance'), findsOneWidget);
+        expect(find.text('73%'), findsOneWidget);
+        expect(find.text('Charging'), findsOneWidget);
+        await tester.tap(find.text('This device'));
+        await tester.pumpAndSettle();
+        expect(find.text('Battery level · Last 15 min'), findsOneWidget);
+        expect(model.access, DiskAccess.undecided);
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
 
     testWidgets('asks about access first when undecided', (tester) async {
       await start(tester);
@@ -418,6 +507,64 @@ void main() {
       expect(core.deletedPermanently, isTrue);
       expect(model.selection, isEmpty);
     });
+
+    testWidgets(
+      'the button and Space highlight the open folder and show the selection',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        await start(tester);
+        model.open(core.idOf(at('Movies')));
+        await tester.pumpAndSettle();
+        final overlay = find.byKey(const ValueKey('selected-folder-map'));
+        expect(overlay, findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(FolderBar),
+            matching: find.text('Space'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Select this folder'));
+        await tester.pumpAndSettle();
+        expect(overlay, findsOneWidget);
+        expect(
+          tester.getSize(overlay),
+          treemapLayouts[model.currentId]!.area.size,
+        );
+        expect(find.text(at('Movies')), findsOneWidget);
+        await tester.tap(find.byTooltip('Hide selected items'));
+        await tester.pumpAndSettle();
+        expect(find.text(at('Movies')), findsNothing);
+        await tester.tap(find.byTooltip('Clear selection'));
+        await tester.pumpAndSettle();
+        expect(overlay, findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(overlay, findsOneWidget);
+        expect(find.text(at('Movies')), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(overlay, findsNothing);
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+
+    testWidgets(
+      'a narrow selection panel keeps the path and actions available',
+      (tester) async {
+        await start(tester, width: 390);
+        model.open(core.idOf(at('Movies')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Select'));
+        await tester.pumpAndSettle();
+        expect(find.text(at('Movies')), findsOneWidget);
+        expect(find.byTooltip('Remove from selection'), findsOneWidget);
+        await tester.tap(find.byTooltip('Remove from selection'));
+        await tester.pumpAndSettle();
+        expect(model.selection, isEmpty);
+      },
+    );
 
     testWidgets('the bar acts on the open folder', (tester) async {
       await start(tester, list: true);
@@ -1034,7 +1181,11 @@ void main() {
     testWidgets('the selection bar lists and protects items', (tester) async {
       await start(tester, list: true);
       await selectMovies(tester);
-      await tester.tap(find.text('1 selected, 7.0 MB'));
+      expect(find.text(at('Movies')), findsOneWidget);
+      await tester.tap(find.byTooltip('Hide selected items'));
+      await tester.pumpAndSettle();
+      expect(find.text(at('Movies')), findsNothing);
+      await tester.tap(find.byTooltip('Show selected items'));
       await tester.pumpAndSettle();
       expect(find.text(at('Movies')), findsOneWidget);
       await tester.tap(find.widgetWithText(OutlinedButton, 'Do not touch'));

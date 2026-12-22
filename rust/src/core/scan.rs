@@ -75,6 +75,7 @@ struct Ctx<'a> {
     #[cfg(unix)]
     seen_inodes: std::sync::Mutex<std::collections::HashSet<(u64, u64)>>,
     previous: Option<&'a Tree>,
+    recent: Option<&'a Tree>,
     /// Directories whose skipped children differ from the previous scan;
     /// their cached listing is incomplete or too big, so read them again.
     skip_changed: Vec<PathBuf>,
@@ -82,6 +83,7 @@ struct Ctx<'a> {
 
 /// Intermediate owned tree, built in parallel and flattened afterwards.
 struct DirTree {
+    reuse_recent: bool,
     name: Box<str>,
     modified: i64,
     stamp: u64,
@@ -117,6 +119,17 @@ pub fn scan_with_cache(
     progress: &ScanProgress,
     previous: Option<&Tree>,
 ) -> Result<Tree, ScanError> {
+    scan_with_recent(root, opts, progress, previous, None)
+}
+
+/// A completed folder can supply one branch when scanning its containing drive.
+pub fn scan_with_recent(
+    root: &Path,
+    opts: &ScanOptions,
+    progress: &ScanProgress,
+    previous: Option<&Tree>,
+    recent: Option<&Tree>,
+) -> Result<Tree, ScanError> {
     let meta = fs::symlink_metadata(root).map_err(|e| ScanError::Root(root.to_path_buf(), e))?;
     if !meta.is_dir() {
         return Err(ScanError::NotADirectory(root.to_path_buf()));
@@ -127,6 +140,7 @@ pub fn scan_with_cache(
         root_dev: device(&meta),
         #[cfg(unix)]
         seen_inodes: Default::default(),
+        recent,
         previous: previous.filter(|p| p.root_path == root && p.root().is_some()),
         skip_changed: previous
             .map(|p| {
@@ -154,7 +168,7 @@ pub fn scan_with_cache(
         },
         nodes: Vec::new(),
     };
-    flatten(dir, None, &mut tree);
+    flatten(dir, None, &mut tree, recent);
     Ok(tree)
 }
 
@@ -169,6 +183,7 @@ fn walk(path: &Path, name: Box<str>, meta: &Metadata, cached: Option<NodeId>, at
     let own_live = (ctx.opts.live && at.depth <= live::DEPTH).then(|| ctx.progress.live.add(at.live, name.clone()));
     let live = own_live.as_ref().or(at.live);
     let mut out = DirTree {
+        reuse_recent: false,
         name,
         modified: mtime(meta),
         stamp: stamp(meta),
@@ -201,6 +216,22 @@ fn walk_inner(
     depth: usize,
     ctx: &Ctx,
 ) -> DirTree {
+    if let Some(tree) = ctx.recent.filter(|t| {
+        t.root_path == path && t.unreadable.is_empty() && reusable(t, ctx.opts, out.stamp)
+            && !t.nodes.iter().any(|n| n.kind == NodeKind::Dir && n.stamp == 0)
+    }) {
+        let node = tree.root().unwrap();
+        out.size = node.size;
+        out.file_count = node.file_count;
+        out.reuse_recent = true;
+        ctx.progress.bytes.fetch_add(node.size, Ordering::Relaxed);
+        ctx.progress.files.fetch_add(node.file_count, Ordering::Relaxed);
+        if let Some(l) = live {
+            l.own_bytes.fetch_add(out.size, Ordering::Relaxed);
+            l.own_files.fetch_add(out.file_count, Ordering::Relaxed);
+        }
+        return out;
+    }
     let subdirs = match (ctx.previous, cached) {
         (Some(prev), Some(id))
             if out.stamp != 0
@@ -290,7 +321,7 @@ fn read_listing(path: &Path, out: &mut DirTree, ctx: &Ctx) -> Vec<Subdir> {
         } else if ft.is_symlink() {
             continue;
         } else {
-            if is_duplicate_hardlink(&meta, ctx) {
+            if is_duplicate_hardlink(&meta, ctx, out) {
                 continue;
             }
             add_file(out, name, disk_size(&meta), mtime(&meta), ctx);
@@ -361,8 +392,29 @@ fn cached_subdirs<'a>(ctx: &Ctx<'a>, path: &Path) -> Option<std::collections::Ha
     )
 }
 
+/// Only short-lived, complete snapshots with the same access policy are
+/// eligible. A change to the directory itself always forces a refresh.
+fn reusable(tree: &Tree, opts: &ScanOptions, current: u64) -> bool {
+    let path = &tree.root_path;
+    !tree.partial
+        && (0..60).contains(&unix_now().saturating_sub(tree.scanned_at))
+        && current != 0
+        && tree.root().is_some_and(|n| n.stamp == current)
+        && tree.skipped.iter().filter(|p| p.starts_with(path))
+            .eq(opts.skip.iter().filter(|p| p.starts_with(path)))
+}
+
+pub fn can_reuse(tree: &Tree, opts: &ScanOptions) -> bool {
+    tree.root_path.symlink_metadata().is_ok_and(|m| m.is_dir() && reusable(tree, opts, stamp(&m)))
+}
+
 /// Appends `dir` and everything below it to `tree`; returns its id.
-fn flatten(dir: DirTree, parent: Option<NodeId>, tree: &mut Tree) -> NodeId {
+fn flatten(dir: DirTree, parent: Option<NodeId>, tree: &mut Tree, recent: Option<&Tree>) -> NodeId {
+    if dir.reuse_recent {
+        let id = tree.append_branch(recent.unwrap(), Tree::ROOT, parent);
+        tree.nodes[id as usize].name = dir.name;
+        return id;
+    }
     let id = tree.nodes.len() as NodeId;
     tree.nodes.push(Node {
         name: dir.name,
@@ -406,7 +458,7 @@ fn flatten(dir: DirTree, parent: Option<NodeId>, tree: &mut Tree) -> NodeId {
         });
     }
     for sub in dir.dirs {
-        children.push(flatten(sub, Some(id), tree));
+        children.push(flatten(sub, Some(id), tree, recent));
     }
     tree.nodes[id as usize].children = children;
     id
@@ -468,16 +520,19 @@ fn device(_meta: &Metadata) -> u64 {
 }
 
 #[cfg(unix)]
-fn is_duplicate_hardlink(meta: &Metadata, ctx: &Ctx) -> bool {
+fn is_duplicate_hardlink(meta: &Metadata, ctx: &Ctx, dir: &mut DirTree) -> bool {
     use std::os::unix::fs::MetadataExt;
     if meta.nlink() <= 1 {
         return false;
     }
+    // A link outside this branch may already account for this file on a
+    // wider scan. Recheck this listing to deduplicate against that scan.
+    dir.stamp = 0;
     !ctx.seen_inodes.lock().unwrap().insert((meta.dev(), meta.ino()))
 }
 
 #[cfg(not(unix))]
-fn is_duplicate_hardlink(_meta: &Metadata, _ctx: &Ctx) -> bool {
+fn is_duplicate_hardlink(_meta: &Metadata, _ctx: &Ctx, _dir: &mut DirTree) -> bool {
     false
 }
 
@@ -488,6 +543,47 @@ mod tests {
     fn write(path: &Path, bytes: usize) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, vec![1u8; bytes]).unwrap();
+    }
+
+    #[test]
+    fn drive_walk_reuses_recent_folder_and_reads_its_siblings() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let folder = root.join("folder");
+        write(&folder.join("deep/file"), 2 * 1024 * 1024);
+        write(&root.join("other/file"), 10);
+        let opts = ScanOptions::default();
+        let recent = scan(&folder, &opts, &ScanProgress::default()).unwrap();
+        let progress = ScanProgress::default();
+        let drive = scan_with_recent(root, &opts, &progress, None, Some(&recent)).unwrap();
+        // Only root, folder and other were visited. No walk of deep.
+        assert_eq!(progress.dirs.load(Ordering::Relaxed), 3);
+        assert_eq!(progress.files.load(Ordering::Relaxed), 2);
+        assert_eq!(drive.root().unwrap().file_count, 2);
+        let file = drive.find(&folder.join("deep/file")).unwrap();
+        assert_eq!(drive.path(file), folder.join("deep/file"));
+        assert_eq!(drive.ancestors(file).len(), 4);
+        assert_eq!(drive.root().unwrap().size, scan(root, &opts, &ScanProgress::default()).unwrap().root().unwrap().size);
+    }
+
+    #[test]
+    fn reuse_requires_fresh_complete_matching_scan() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write(&root.join("private/item"), 10);
+        let opts = ScanOptions::default();
+        let mut tree = scan(root, &opts, &ScanProgress::default()).unwrap();
+        assert!(can_reuse(&tree, &opts));
+        let limited = ScanOptions { skip: vec![root.join("private")], ..Default::default() };
+        assert!(!can_reuse(&tree, &limited));
+        tree.partial = true;
+        assert!(!can_reuse(&tree, &opts));
+        tree.partial = false;
+        tree.scanned_at -= 60;
+        assert!(!can_reuse(&tree, &opts));
+        tree.scanned_at = unix_now();
+        tree.nodes[0].stamp = 0;
+        assert!(!can_reuse(&tree, &opts));
     }
 
     #[test]
@@ -643,6 +739,10 @@ mod tests {
         fs::hard_link(root.join("a/big.bin"), root.join("b/same.bin")).unwrap();
         let tree = scan(root, &ScanOptions::default(), &ScanProgress::default()).unwrap();
         assert_eq!(tree.root().unwrap().file_count, 1);
+        let opts = ScanOptions::default();
+        let folder = scan(&root.join("a"), &opts, &ScanProgress::default()).unwrap();
+        let wider = scan_with_recent(root, &opts, &ScanProgress::default(), None, Some(&folder)).unwrap();
+        assert_eq!(wider.root().unwrap().file_count, 1);
     }
 
     #[cfg(unix)]

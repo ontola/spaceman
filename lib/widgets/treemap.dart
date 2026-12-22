@@ -239,6 +239,11 @@ class TreemapState extends State<Treemap> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // The open folder has no tile of its own. Its contents can also be
+    // covered by a selection higher up the breadcrumb trail.
+    final covered =
+        model.selection.isNotEmpty &&
+        model.breadcrumbs(widget.folderId).any((n) => model.isSelected(n.path));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -279,13 +284,30 @@ class TreemapState extends State<Treemap> {
                         tiles: tiles,
                         hover: _hover,
                         focusPath: widget.focusPath,
-                        selected: model.selection.keys.toSet(),
+                        selected: covered
+                            ? const {}
+                            : model.selection.keys.toSet(),
                         theme: theme,
                       ),
                     ),
                   ),
                 );
                 final unseen = tiles.where((t) => t.unseen).toList();
+                if (covered) {
+                  return DecoratedBox(
+                    key: const ValueKey('selected-folder-map'),
+                    position: DecorationPosition.foreground,
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primary.withValues(alpha: .25),
+                      border: Border.all(
+                        color: theme.colorScheme.primary,
+                        width: 3,
+                      ),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: map,
+                  );
+                }
                 if (unseen.isEmpty) return map;
                 // Widgets rather than paint: they have buttons.
                 return Stack(
@@ -428,7 +450,7 @@ class _Painter extends CustomPainter {
     }
   }
 
-  void _paintTile(Canvas canvas, _Tile t) {
+  void _paintTile(Canvas canvas, _Tile t, {bool covered = false}) {
     if (t.unseen) return;
     final r = t.rect.deflate(0.5);
     if (r.width <= 0 || r.height <= 0) return;
@@ -436,11 +458,14 @@ class _Painter extends CustomPainter {
     canvas.drawRRect(rr, Paint()..color = _fill(t));
 
     final node = t.node;
-    if (node != null && selected.contains(node.path)) {
+    final chosen = node != null && selected.contains(node.path);
+    if (chosen || covered) {
       canvas.drawRRect(
         rr,
         Paint()..color = theme.colorScheme.primary.withValues(alpha: 0.35),
       );
+    }
+    if (chosen && !covered) {
       canvas.drawRRect(
         rr.deflate(1),
         Paint()
@@ -467,7 +492,7 @@ class _Painter extends CustomPainter {
         bold: true,
       );
       for (final c in t.children) {
-        _paintTile(canvas, c);
+        _paintTile(canvas, c, covered: chosen || covered);
       }
     } else if (r.width > 40 && r.height > 18) {
       final top = r.topLeft + const Offset(5, 3);

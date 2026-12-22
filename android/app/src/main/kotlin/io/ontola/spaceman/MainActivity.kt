@@ -4,9 +4,11 @@ import android.Manifest
 import android.app.AppOpsManager
 import android.app.usage.StorageStatsManager
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
 import android.os.Process
@@ -28,6 +30,7 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "spaceman/storage")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "battery" -> result.success(battery())
                     "hasAccess" -> result.success(hasAccess())
                     "requestAccess" -> {
                         requestAccess()
@@ -70,6 +73,20 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    // Query the last broadcast without keeping a receiver registered.
+    private fun battery(): Map<String, Any>? {
+        val state = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return null
+        if (!state.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true)) return null
+        val level = state.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = state.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        if (scale <= 0 || level !in 0..scale) return null
+        val status = state.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        return mapOf(
+            "percent" to Math.round(level * 100f / scale),
+            "charging" to (status == BatteryManager.BATTERY_STATUS_CHARGING),
+        )
     }
 
     private fun hasAccess(): Boolean =

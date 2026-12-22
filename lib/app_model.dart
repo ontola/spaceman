@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'app_preferences.dart';
 import 'app_updates.dart';
 import 'desktop_integration.dart';
+import 'battery_history.dart';
 import 'diagnostics.dart';
 import 'drives.dart';
 import 'format.dart';
@@ -57,6 +58,7 @@ class AppModel extends ChangeNotifier {
       desktop = desktop ?? DesktopIntegration();
 
   final performance = PerformanceRecorder();
+  final batteries = BatteryHistory();
   final preferences = AppPreferences();
   final DesktopIntegration desktop;
   final AppUpdates updates;
@@ -303,6 +305,7 @@ class AppModel extends ChangeNotifier {
       tab = preferences.tab;
     }
     performance.retention = Duration(minutes: preferences.retentionMinutes);
+    batteries.retention = performance.retention;
     performance.trackCores = preferences.byCore;
     _prepared = true;
   }
@@ -510,6 +513,7 @@ class AppModel extends ChangeNotifier {
     preferences.retentionMinutes = minutes;
     preferences.minutes = math.min(preferences.minutes, minutes);
     performance.retention = Duration(minutes: minutes);
+    batteries.retention = performance.retention;
     unawaited(preferences.save());
     notifyListeners();
   }
@@ -1145,6 +1149,7 @@ class AppModel extends ChangeNotifier {
     if (_foldersDirty) _writeFolders();
     _exitListener?.dispose();
     updates.dispose();
+    batteries.dispose();
     performance.dispose();
     _lifecycle?.dispose();
     _scanSub?.cancel();

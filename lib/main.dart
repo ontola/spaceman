@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
@@ -44,6 +46,7 @@ Future<void> main(List<String> arguments) async {
       );
   runApp(SpaceManApp(model: model));
   model.performance.start(background: background);
+  unawaited(model.batteries.startRecording());
   await model.init();
 }
 
@@ -210,10 +213,36 @@ class _HomePageState extends State<HomePage> {
       listenable: widget.model,
       builder: (context, _) {
         final model = widget.model;
+        Widget performance() => PerformanceScreen(
+          recorder: model.performance,
+          preferences: model.preferences,
+          settingsButton: SettingsButton(model: model),
+          batterySection: AppModel.onAndroid
+              ? ListenableBuilder(
+                  listenable: model.batteries,
+                  builder: (_, _) => BatterySection(
+                    levels: model.batteries.levels,
+                    history: model.batteries,
+                  ),
+                )
+              : null,
+        );
         if (model.access == DiskAccess.undecided) {
           return _framed(
             Scaffold(
-              body: SafeArea(child: AccessIntro(model: model)),
+              body: SafeArea(
+                child: AccessIntro(
+                  model: model,
+                  onPerformance: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => Scaffold(
+                        appBar: AppBar(toolbarHeight: 44),
+                        body: SafeArea(child: performance()),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
           );
         }
@@ -221,11 +250,7 @@ class _HomePageState extends State<HomePage> {
           0 => ExplorerScreen(key: ValueKey(model.root), model: model),
           1 => CleanupScreen(key: ValueKey(model.root), model: model),
           2 => ProtectedScreen(model: model),
-          AppModel.performanceTab => PerformanceScreen(
-            recorder: model.performance,
-            preferences: model.preferences,
-            settingsButton: SettingsButton(model: model),
-          ),
+          AppModel.performanceTab => performance(),
           _ => AppsScreen(model: model),
         };
         final cleanupBadge = model.suggestions.isEmpty
@@ -251,7 +276,8 @@ class _HomePageState extends State<HomePage> {
                       const Divider(height: 1),
                     ],
                     Expanded(child: page),
-                    if (model.tab < 2) SelectionBar(model: model),
+                    if (model.tab < 2 && model.selection.isNotEmpty)
+                      SelectionBar(model: model),
                     DeleteStatusBar(model: model),
                   ],
                 );
