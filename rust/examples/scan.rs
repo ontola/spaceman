@@ -13,10 +13,17 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let root = PathBuf::from(args.next().expect("usage: scan <dir> [cache-file]"));
     let cache_file = args.next().map(PathBuf::from);
+    let t = Instant::now();
     let previous = cache_file.as_deref().and_then(cache::load);
+    if let Some(p) = &previous {
+        println!("cache loaded in {:?} ({} nodes)", t.elapsed(), p.nodes.len());
+    }
 
     let live = std::env::var_os("LIVE").is_some();
     let opts = scan::ScanOptions { live, ..Default::default() };
+    if let Some(n) = std::env::var("THREADS").ok().and_then(|n| n.parse().ok()) {
+        rayon::ThreadPoolBuilder::new().num_threads(n).build_global().unwrap();
+    }
     let progress = scan::ScanProgress::default();
     let done = std::sync::atomic::AtomicBool::new(false);
     let start = Instant::now();
