@@ -439,6 +439,58 @@ void main() {
     });
   });
 
+  testWidgets('large treemap tiles show deeper folders with distinct headers', (
+    tester,
+  ) async {
+    core.reset(
+      root: core.root,
+      files: {
+        'work/app/data/photos/image.jpg': 5000,
+        'work/app/data/videos/movie.mov': 5000,
+      },
+    );
+    await start(tester);
+    final tiles = treemapLayouts[0]!.tiles;
+    final parent = tiles[core.idOf(at('work/app/data'))]!;
+    for (final name in ['photos', 'videos']) {
+      final child = tiles[core.idOf(at('work/app/data/$name'))]!;
+      expect(child.top, greaterThanOrEqualTo(parent.top + 18));
+      expect(child.width, greaterThanOrEqualTo(72));
+      expect(child.height, greaterThanOrEqualTo(24));
+    }
+    final map = tester.getTopLeft(find.byType(Treemap));
+    await tester.tapAt(map + parent.topLeft + const Offset(10, 9));
+    await tester.pumpAndSettle();
+    expect(model.currentId, core.idOf(at('work/app/data')));
+  });
+
+  testWidgets('deep folders collapse when their labels become too narrow', (
+    tester,
+  ) async {
+    core.reset(
+      root: core.root,
+      files: {for (var i = 0; i < 30; i++) 'work/app/data/set$i/item': 1000},
+    );
+    await start(tester);
+    final child = core.idOf(at('work/app/data/set0'));
+    expect(treemapLayouts[0]!.tiles, contains(child));
+    tester.view.physicalSize = const Size(360, 540);
+    await tester.pumpAndSettle();
+    expect(treemapLayouts[0]!.tiles, contains(core.idOf(at('work/app/data'))));
+    expect(treemapLayouts[0]!.tiles, isNot(contains(child)));
+  });
+
+  testWidgets('a crowded deep treemap keeps the folder title', (tester) async {
+    core.reset(
+      root: core.root,
+      files: {for (var i = 0; i < 120; i++) 'work/app/data/set$i/item': 1000},
+    );
+    await start(tester);
+    final tiles = treemapLayouts[0]!.tiles;
+    expect(tiles, contains(core.idOf(at('work/app/data'))));
+    expect(tiles, hasLength(3));
+  });
+
   testWidgets('arrows and the menu work in the treemap', (tester) async {
     await start(tester);
     final map = tester.state<TreemapState>(find.byType(Treemap));

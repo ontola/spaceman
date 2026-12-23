@@ -29,8 +29,8 @@ final treemapLayouts = <int, TreemapLayout>{};
 const _inset = Offset(16, 0);
 
 /// Squarified treemap of a folder: every tile is an item, its area its
-/// size. Big folders show their own contents inside them, a level or two
-/// deep while the tiles stay legible.
+/// size. Big folders show their own contents inside them, while the nested
+/// tiles have room for readable labels.
 class Treemap extends StatefulWidget {
   const Treemap({
     super.key,
@@ -143,7 +143,11 @@ class TreemapState extends State<Treemap> {
     // Keep it fast and legible: tiles that would be tiny are merged into
     // one "more" tile.
     final total = items.fold<int>(unscanned, (s, n) => s + n.size);
-    final minArea = depth == 0 ? 600.0 : 900.0;
+    final minArea = switch (depth) {
+      0 => 600.0,
+      1 || 2 => 900.0,
+      _ => 2400.0,
+    };
     final maxTiles = depth == 0 ? 150 : 40;
     final shown = <NodeView>[];
     var rest = 0;
@@ -173,6 +177,20 @@ class TreemapState extends State<Treemap> {
     order.sort((a, b) => sizeOf(b).compareTo(sizeOf(a)));
 
     final rects = squarify([for (final i in order) sizeOf(i).toDouble()], area);
+    // Check the actual shapes before descending. A large area can still
+    // be a narrow strip. Avoid spending a header on mostly unreadable
+    // children or on a single "more" tile.
+    if (depth > 0 && shown.isEmpty) return const [];
+    if (depth > 2) {
+      var readable = 0.0;
+      for (var k = 0; k < rects.length; k++) {
+        final r = rects[k];
+        if (order[k] >= 0 && r.width >= 72 && r.height >= 24) {
+          readable += r.width * r.height;
+        }
+      }
+      if (readable < area.width * area.height / 2) return const [];
+    }
     final tiles = <_Tile>[];
     for (var k = 0; k < rects.length; k++) {
       final r = rects[k];
@@ -188,12 +206,14 @@ class TreemapState extends State<Treemap> {
       }
       final n = shown[i];
       final tile = _Tile(n, r, depth, depth == 0 ? i : hue);
-      // Nest when there is room for a header and a useful inside.
+      // Require progressively more space below the first two levels.
+      // Bound the stack of headers even for chains of single folders.
+      final extra = depth < 2 ? 0 : depth - 1;
       if (n.kind == EntryKind.dir &&
           n.hasChildren &&
-          depth < 2 &&
-          r.width > 90 &&
-          r.height > 60) {
+          depth < 6 &&
+          r.width > 90 + extra * 24 &&
+          r.height > 60 + extra * _header) {
         final inner = Rect.fromLTRB(
           r.left + 2,
           r.top + _header,
@@ -406,7 +426,8 @@ class _Painter extends CustomPainter {
     }
     return tileColor(
       t.hue,
-      depth: t.depth,
+      // Alternate the last two shades before the palette saturates.
+      depth: t.depth <= 2 ? t.depth : 2 + t.depth % 2,
       isFile: node.kind == EntryKind.file,
       dark: _dark,
     );
