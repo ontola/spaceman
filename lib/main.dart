@@ -272,7 +272,7 @@ class _HomePageState extends State<HomePage> {
                   children: [
                     UpdateBanner(model: model),
                     if (model.tab != AppModel.performanceTab) ...[
-                      ScanHeader(model: model, showSettings: !wide),
+                      ScanHeader(model: model, wide: wide),
                       const Divider(height: 1),
                     ],
                     Expanded(child: page),
