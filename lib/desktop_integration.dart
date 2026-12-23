@@ -26,6 +26,8 @@ class DesktopIntegration {
           onOpenPerformance();
         case 'setMenuBarMetric' when onMenuBarMetric != null:
           onMenuBarMetric(call.arguments as String);
+        case 'windowFullScreen':
+          fullScreen.value = call.arguments as bool;
         case 'windowMaximized':
           maximized.value = call.arguments as bool;
         default:
@@ -119,6 +121,9 @@ class DesktopIntegration {
   /// Screenshots draw the title bar too.
   @visibleForTesting
   static bool? debugCustomTitleBar;
+
+  /// macOS hides the traffic lights in full screen.
+  final fullScreen = ValueNotifier(false);
 
   /// Windows: whether the window is maximized, for the caption buttons.
   final maximized = ValueNotifier(false);

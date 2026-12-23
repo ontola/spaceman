@@ -30,6 +30,9 @@ class _Desktop implements DesktopIntegration {
   final shortcutChanges = <bool>[];
 
   @override
+  final fullScreen = ValueNotifier(false);
+
+  @override
   final maximized = ValueNotifier(false);
 
   @override

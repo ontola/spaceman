@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:spaceman/desktop_integration.dart';
+import 'package:spaceman/widgets/title_bar.dart';
 
 void main() {
   const channel = MethodChannel('spaceman/desktop');
@@ -77,6 +79,39 @@ void main() {
     );
     expect(background, isFalse);
   }, variant: windows);
+
+  testWidgets('full screen removes and restores the title bar space', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (_) async => false);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final desktop = DesktopIntegration();
+    await desktop.initialize(tray: false, onOpenPerformance: () {});
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Column(
+          children: [
+            TitleBar(desktop: desktop, sidebarWidth: 272),
+            const Text('Content'),
+          ],
+        ),
+      ),
+    );
+    final content = find.text('Content');
+    expect(tester.getTopLeft(content).dy, TitleBar.height);
+    for (final fullScreen in [true, false]) {
+      await messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(
+          MethodCall('windowFullScreen', fullScreen),
+        ),
+        null,
+      );
+      await tester.pump();
+      expect(tester.getTopLeft(content).dy, fullScreen ? 0 : TitleBar.height);
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('the macOS menu bar icon uses the same channel', (tester) async {
     final messenger = tester.binding.defaultBinaryMessenger;
