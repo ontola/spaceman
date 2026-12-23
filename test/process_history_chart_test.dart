@@ -91,6 +91,51 @@ Future<void> pinProcess(WidgetTester tester, String name) async {
 }
 
 void main() {
+  testWidgets('side legend fits more processes as the compact chart grows', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final frames = [
+      frame(0, [
+        for (var i = 1; i <= 8; i++) process('Worker $i', i, cpu: i.toDouble()),
+      ]),
+    ];
+    Future<void> resize(double height) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ProcessHistoryChart.panel(
+                metric: HistoryMetric.cpu,
+                scope: HistoryScope.processes,
+                frames: frames,
+                compact: true,
+                rowHeight: height,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(plot).height, height - 12);
+      expect(tester.getSize(find.byType(ProcessHistoryChart)).height, height);
+    }
+
+    final workers = find.textContaining('Worker ');
+    await resize(60);
+    expect(workers, findsNWidgets(2));
+    await resize(102);
+    expect(workers.evaluate().length, inInclusiveRange(3, 5));
+    await resize(160);
+    expect(workers, findsNWidgets(6));
+    expect(find.text('Other processes'), findsOneWidget);
+    expect(find.text('Worker 8 · 8'), findsOneWidget);
+    await resize(60);
+    expect(workers, findsNWidgets(2));
+  });
+
   _rangeSwitchTests();
   testWidgets(
     'hover and keyboard inspect historical values and recorded gaps',

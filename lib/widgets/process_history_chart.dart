@@ -174,6 +174,7 @@ class ProcessHistoryChart extends StatefulWidget {
     required this.scope,
     this.observeCursor = true,
     this.compact = false,
+    this.rowHeight = 0,
     this.byCore = false,
     this.onToggleSize,
     this.onToggleCores,
@@ -193,6 +194,9 @@ class ProcessHistoryChart extends StatefulWidget {
   final HistoryScope scope;
   final bool observeCursor;
   final bool compact;
+
+  /// Share of the viewport available for the compact panel.
+  final double rowHeight;
   final bool byCore;
   final VoidCallback? onToggleSize;
   final VoidCallback? onToggleCores;
@@ -293,6 +297,25 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
 
   late final _localPalette = HistoryPalette();
   List<double?> _bandHues = const [];
+
+  static const _compactPadding = EdgeInsets.symmetric(vertical: 1);
+  late double _legendRowHeight;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Measure once per theme or text scale change, not on every cursor move.
+    final sample = TextPainter(
+      text: TextSpan(
+        text: '100%',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    _legendRowHeight = math.max(10.0, sample.height) + _compactPadding.vertical;
+    sample.dispose();
+  }
 
   @override
   void initState() {
@@ -1036,6 +1059,11 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     );
   }
 
+  static const _headerPadding = EdgeInsets.fromLTRB(4, 6, 16, 6);
+
+  double get _rowHeight =>
+      math.max(48.0, widget.rowHeight - _headerPadding.vertical);
+
   double get _coreHeight => widget.compact
       ? (_chart.bands.length * 7.0).clamp(94.0, 360.0)
       : (_chart.bands.length * 18.0).clamp(180.0, 900.0);
@@ -1083,10 +1111,21 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
           : SystemMouseCursors.click,
       onTap: widget.onToggleSize == null ? null : _toggleDetails,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(4, 6, 16, 6),
+        padding: _headerPadding,
         child: LayoutBuilder(
           builder: (context, box) {
             final wide = box.maxWidth >= 696;
+            final stacked =
+                widget.compact &&
+                !wide &&
+                (hasData || widget.onToggleCores != null);
+            // Narrow panels stack their legend below the plot.
+            final available = stacked
+                ? math.max(48.0, _rowHeight - 48)
+                : _rowHeight;
+            final plotHeight = widget.compact && _byCore
+                ? math.max(available, _coreHeight)
+                : available;
             final label = Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -1146,7 +1185,11 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 48),
+                  constraints: BoxConstraints(
+                    minHeight: widget.compact
+                        ? plotHeight
+                        : math.min(64.0, _rowHeight),
+                  ),
                   child: Row(
                     children: [
                       if (widget.onToggleSize != null) _detailIndicator(),
@@ -1158,8 +1201,8 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                             if (widget.compact && _byCore && wide && hasData)
                               SizedBox(
                                 width: 32,
-                                height: _coreHeight,
-                                child: _coreAxis(_coreHeight),
+                                height: plotHeight,
+                                child: _coreAxis(plotHeight),
                               ),
                           ],
                         ),
@@ -1169,7 +1212,12 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                       if (widget.compact) ...[
                         Expanded(
                           child: hasData
-                              ? _plot(colors, index, band)
+                              ? _plot(
+                                  colors,
+                                  index,
+                                  band,
+                                  compactHeight: plotHeight,
+                                )
                               : Center(
                                   child: Text(
                                     _byCore
@@ -1196,10 +1244,13 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                     ],
                   ),
                 ),
-                if (widget.compact &&
-                    !wide &&
-                    (hasData || widget.onToggleCores != null))
-                  compactLegend(),
+                if (stacked)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: _rowHeight - available,
+                    ),
+                    child: compactLegend(),
+                  ),
                 if (!widget.compact && !wide && widget.onToggleCores != null)
                   Padding(
                     padding: const EdgeInsets.only(left: 12),
@@ -1231,6 +1282,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     int? selected,
     int? band, {
     bool sideBySide = false,
+    double compactHeight = 48,
   }) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -1239,10 +1291,10 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     final last = frames.last.time;
     final wide = MediaQuery.sizeOf(context).width >= 720;
 
-    final plotHeight = _byCore
+    final plotHeight = widget.compact
+        ? compactHeight
+        : _byCore
         ? _coreHeight
-        : widget.compact
-        ? 48.0
         : wide
         ? 220.0
         : 180.0;
@@ -1584,7 +1636,9 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       );
       final chart = _chart;
       final content = Padding(
-        padding: EdgeInsets.symmetric(vertical: compact ? 1 : 4),
+        padding: compact
+            ? _compactPadding
+            : const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           children: [
             Container(width: 12, height: line ? 2 : 10, color: color),
@@ -1634,7 +1688,13 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     final order = compact && tracked >= 0
         ? [tracked, ..._chart.legendOrder.where((b) => b != tracked)]
         : _chart.legendOrder;
-    final limit = compact ? (narrow && !_system ? 1 : 2) : order.length;
+    // A stacked legend shares the row with the plot. Only the side
+    // legend has the full plot height available for additional processes.
+    final limit = !compact
+        ? order.length
+        : narrow
+        ? (_system ? 2 : 1)
+        : math.max(1, _rowHeight ~/ _legendRowHeight);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

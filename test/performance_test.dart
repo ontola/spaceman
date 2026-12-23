@@ -154,6 +154,65 @@ void main() {
   );
 
   testWidgets(
+    'compact plots fill a tall viewport and shrink back to their minimum',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1440);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final recorder = PerformanceRecorder(openArchive: null);
+      addTearDown(recorder.dispose);
+      recorder.frames.add(
+        ProcessHistoryFrame(
+          time: DateTime(2026, 12, 12, 12),
+          processes: const [],
+          cpuPercent: 23,
+          memoryPercent: 45,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PerformanceScreen(
+              recorder: recorder,
+              batterySection: const SizedBox(height: 74),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _select(tester, 'history-grouping', 'System');
+      final cpu = _panel(HistoryMetric.cpu);
+      final plot = find.descendant(
+        of: cpu,
+        matching: find.byKey(const ValueKey('process-history-plot')),
+      );
+      final tall = tester.getSize(cpu).height;
+      expect(tall, greaterThan(110));
+      expect(tester.getSize(plot).height, closeTo(tall - 12, .1));
+      for (final metric in HistoryMetric.values) {
+        expect(tester.getSize(_panel(metric)).height, closeTo(tall, .1));
+      }
+      expect(
+        tester.getBottomLeft(_panel(HistoryMetric.sent)).dy,
+        closeTo(1440 - 16, .1),
+      );
+      await tester.tap(find.byTooltip('Expand CPU'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(cpu).height, greaterThan(tall));
+      await tester.tap(find.byTooltip('Minimize CPU'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(cpu).height, closeTo(tall, .1));
+      tester.view.physicalSize = const Size(1400, 500);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(plot).height, 48);
+      expect(
+        tester.getBottomLeft(_panel(HistoryMetric.sent)).dy,
+        greaterThan(500),
+      );
+    },
+  );
+
+  testWidgets(
     'compact rows expand independently and compare recorded logical CPUs',
     (tester) async {
       tester.view.physicalSize = const Size(1180, 800);
