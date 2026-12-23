@@ -298,6 +298,25 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   late final _localPalette = HistoryPalette();
   List<double?> _bandHues = const [];
 
+  static const _compactPadding = EdgeInsets.symmetric(vertical: 1);
+  late double _legendRowHeight;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Measure once per theme or text scale change, not on every cursor move.
+    final sample = TextPainter(
+      text: TextSpan(
+        text: '100%',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    _legendRowHeight = math.max(10.0, sample.height) + _compactPadding.vertical;
+    sample.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1617,7 +1636,9 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
       );
       final chart = _chart;
       final content = Padding(
-        padding: EdgeInsets.symmetric(vertical: compact ? 1 : 4),
+        padding: compact
+            ? _compactPadding
+            : const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           children: [
             Container(width: 12, height: line ? 2 : 10, color: color),
@@ -1667,7 +1688,13 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     final order = compact && tracked >= 0
         ? [tracked, ..._chart.legendOrder.where((b) => b != tracked)]
         : _chart.legendOrder;
-    final limit = compact ? (narrow && !_system ? 1 : 2) : order.length;
+    // A stacked legend shares the row with the plot. Only the side
+    // legend has the full plot height available for additional processes.
+    final limit = !compact
+        ? order.length
+        : narrow
+        ? (_system ? 2 : 1)
+        : math.max(1, _rowHeight ~/ _legendRowHeight);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
