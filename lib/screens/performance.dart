@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart' show RenderSliver;
 import 'package:material_ui/material_ui.dart';
@@ -259,8 +260,26 @@ class _PerformanceScreenState extends State<PerformanceScreen>
             ),
           ),
         if (window.isNotEmpty)
-          for (final metric in HistoryMetric.values) _timeline(metric, window),
-        const SliverToBoxAdapter(child: SizedBox(height: 12)),
+          SliverLayoutBuilder(
+            builder: (context, constraints) {
+              // The toolbar and optional battery section have already been
+              // laid out. Scroll position must not change the row heights.
+              final available =
+                  constraints.viewportMainAxisExtent -
+                  constraints.precedingScrollExtent -
+                  _bottomInset;
+              final share = available / HistoryMetric.values.length - _rowGap;
+              // Leave small surpluses for labels that wrap to a second line.
+              final height = share >= 68 ? share : 0.0;
+              return SliverMainAxisGroup(
+                slivers: [
+                  for (final metric in HistoryMetric.values)
+                    _timeline(metric, window, height),
+                ],
+              );
+            },
+          ),
+        const SliverToBoxAdapter(child: SizedBox(height: _bottomInset)),
       ],
     );
   }
@@ -461,14 +480,21 @@ class _PerformanceScreenState extends State<PerformanceScreen>
     );
   }
 
-  Widget _timeline(HistoryMetric metric, List<ProcessHistoryFrame> frames) {
+  static const _bottomInset = 12.0;
+  static const _rowGap = 4.0;
+
+  Widget _timeline(
+    HistoryMetric metric,
+    List<ProcessHistoryFrame> frames,
+    double height,
+  ) {
     return SliverLayoutBuilder(
       key: ValueKey(metric),
       builder: (context, constraints) {
         // Build expensive process histories as they approach the viewport.
         // Once inspected, keep a panel's incremental model and pins alive.
         final compact = !_expanded.contains(metric);
-        final estimatedExtent = compact ? 68.0 : 360.0;
+        final estimatedExtent = compact ? math.max(height, 60.0) : 360.0;
         final sliver = context.findRenderObject() as RenderSliver?;
         final extent = sliver?.geometry?.scrollExtent ?? estimatedExtent;
         final nearViewport =
@@ -477,7 +503,7 @@ class _PerformanceScreenState extends State<PerformanceScreen>
         if (nearViewport) _built.add(metric);
         return SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 4),
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, _rowGap),
             child: RepaintBoundary(
               key: ValueKey('history-panel-${metric.name}'),
               child: _built.contains(metric)
@@ -488,6 +514,7 @@ class _PerformanceScreenState extends State<PerformanceScreen>
                           : _scope,
                       metric: metric,
                       compact: compact,
+                      rowHeight: height,
                       byCore: metric == HistoryMetric.cpu && _byCore,
                       followed: _view.following?.key,
                       latest: widget.recorder.frames.lastOrNull,
