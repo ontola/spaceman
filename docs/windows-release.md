@@ -24,7 +24,7 @@ to skip Inno Setup. Both formats include the Visual C++ runtime.
 ## Stable releases and signing
 
 Keep `version` in pubspec.yaml and `AppUpdates.version` in lib/app_updates.dart
-in sync. For example, `0.4.2+9` uses the stable tag `v0.4.2`. Use a new
+in sync. For example, `0.5.0+10` uses the stable tag `v0.5.0`. Use a new
 three-part version for every public release. The Windows job checks the tag
 and the tests compare the in-app version to pubspec.yaml.
 
@@ -80,7 +80,7 @@ actual release version.
 
 ```powershell
 ./tool/winget_manifest.ps1 -Installer C:\Downloads\SpaceMan-Windows-Setup.exe
-winget validate --manifest .\build\winget\manifests\o\Ontola\SpaceMan\0.4.2
+winget validate --manifest .\build\winget\manifests\o\Ontola\SpaceMan\0.5.0
 ```
 
 Test the package in a clean Windows environment and follow the
