@@ -439,6 +439,38 @@ void main() {
     });
   });
 
+  testWidgets('hover outlines the path to the innermost tile', (tester) async {
+    core.reset(root: core.root, files: {'work/app/file': 1000});
+    await start(tester);
+    final map = find.byType(Treemap);
+    final paint = find
+        .descendant(of: map, matching: find.byType(CustomPaint))
+        .first;
+    final tiles = treemapLayouts[0]!.tiles;
+    Rect outline(String path) =>
+        tiles[core.idOf(at(path))]!.shift(const Offset(-16, 0)).deflate(1);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    await mouse.moveTo(tester.getCenter(map));
+    await tester.pump();
+    final pattern = paints
+      ..rrect()
+      ..rrect()
+      ..rrect();
+    for (final path in ['work/app', 'work']) {
+      pattern.rrect(
+        rrect: RRect.fromRectAndRadius(outline(path), const Radius.circular(3)),
+        style: PaintingStyle.stroke,
+        strokeWidth: 1,
+      );
+    }
+    pattern.rect(rect: outline('work/app/file'), strokeWidth: 2);
+    expect(paint, pattern);
+    await mouse.removePointer();
+    await tester.pump();
+    expect(paint, isNot(pattern));
+  });
+
   testWidgets('large treemap tiles show deeper folders with distinct headers', (
     tester,
   ) async {

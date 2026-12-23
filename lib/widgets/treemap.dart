@@ -110,7 +110,7 @@ class TreemapState extends State<Treemap> {
     if (key != _layoutKey) {
       _layoutKey = key;
       _hover = null;
-      _tiles = _build(widget.folderId, Offset.zero & size, 0, 0);
+      _tiles = _build(widget.folderId, Offset.zero & size, null);
       final rects = <int, Rect>{};
       void collect(List<_Tile> tiles) {
         for (final t in tiles) {
@@ -125,8 +125,9 @@ class TreemapState extends State<Treemap> {
     return _tiles;
   }
 
-  /// Children of [id] laid out in [area]. [hue] colours a whole branch.
-  List<_Tile> _build(int id, Rect area, int depth, int hue) {
+  /// Children of [id] laid out in [area].
+  List<_Tile> _build(int id, Rect area, _Tile? parent) {
+    final depth = parent == null ? 0 : parent.depth + 1;
     final items = model
         .children(id)
         .where((n) => n.protection != ProtectionState.protected && n.size > 0)
@@ -196,16 +197,17 @@ class TreemapState extends State<Treemap> {
       final r = rects[k];
       final i = order[k];
       if (i == more) {
-        tiles.add(_Tile(null, r, depth, hue, more: restCount, moreSize: rest));
+        tiles.add(_Tile(null, r, parent, 0, more: restCount, moreSize: rest));
         continue;
       }
       if (i < more) {
         final part = parts[-2 - i];
-        tiles.add(_Tile(null, r, depth, hue, moreSize: part.size, part: part));
+        tiles.add(_Tile(null, r, parent, 0, moreSize: part.size, part: part));
         continue;
       }
       final n = shown[i];
-      final tile = _Tile(n, r, depth, depth == 0 ? i : hue);
+      final hue = parent == null ? tileHue(i) : childHue(parent.hue, i, depth);
+      final tile = _Tile(n, r, parent, hue);
       // Require progressively more space below the first two levels.
       // Bound the stack of headers even for chains of single folders.
       final extra = depth < 2 ? 0 : depth - 1;
@@ -220,7 +222,7 @@ class TreemapState extends State<Treemap> {
           r.right - 2,
           r.bottom - 2,
         );
-        tile.children = _build(n.id, inner, depth + 1, tile.hue);
+        tile.children = _build(n.id, inner, tile);
       }
       tiles.add(tile);
     }
@@ -381,18 +383,19 @@ class _Tile {
   _Tile(
     this.node,
     this.rect,
-    this.depth,
+    this.parent,
     this.hue, {
     this.more = 0,
     this.moreSize = 0,
     this.part,
-  });
+  }) : depth = parent == null ? 0 : parent.depth + 1;
 
   /// Null for the tile that merges small items.
   final NodeView? node;
   final Rect rect;
   final int depth;
-  final int hue;
+  final _Tile? parent;
+  final double hue;
   final int more;
   final int moreSize;
 
@@ -441,6 +444,19 @@ class _Painter extends CustomPainter {
     if (focusPath != null) _paintFocus(canvas, tiles);
     final h = hover;
     if (h != null) {
+      final outline = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1;
+      for (var p = h.parent; p != null; p = p.parent) {
+        final distance = h.depth - p.depth;
+        outline.color = theme.colorScheme.onSurface.withValues(
+          alpha: 0.18 + 0.32 / distance,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(p.rect.deflate(1), const Radius.circular(3)),
+          outline,
+        );
+      }
       canvas.drawRect(
         h.rect.deflate(1),
         Paint()
