@@ -11,12 +11,11 @@ import 'not_scanned.dart';
 
 /// Top bar: which folder is scanned, disk usage and scan controls.
 class ScanHeader extends StatelessWidget {
-  const ScanHeader({super.key, required this.model, this.showSettings = false});
+  const ScanHeader({super.key, required this.model, required this.wide});
 
   final AppModel model;
 
-  /// Narrow layouts have no sidebar to carry the settings button.
-  final bool showSettings;
+  final bool wide;
 
   Future<void> _pickFolder() async {
     final path = await getDirectoryPath(initialDirectory: model.root);
@@ -35,6 +34,7 @@ class ScanHeader extends StatelessWidget {
             : null);
 
     // Even when drive discovery fails, desktop users can still pick a folder.
+    final inSidebar = wide && !AppModel.onAndroid && model.rootDrive != null;
     final showMenu = canPickFolder || model.drives.length > 1;
     final drive = _DriveLabel(model: model, disk: disk, dropdown: showMenu);
     final selector = showMenu
@@ -50,7 +50,8 @@ class ScanHeader extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, box) {
           final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-          final inline = box.maxWidth >= 460 * scale.clamp(1.0, 2.0);
+          final inline =
+              inSidebar || box.maxWidth >= 460 * scale.clamp(1.0, 2.0);
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -58,11 +59,16 @@ class ScanHeader extends StatelessWidget {
               Row(
                 children: [
                   if (inline) ...[
-                    ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: box.maxWidth * .36),
-                      child: selector,
-                    ),
-                    const SizedBox(width: 16),
+                    if (!inSidebar) ...[
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: box.maxWidth * .36,
+                        ),
+                        child: selector,
+                      ),
+                      const SizedBox(width: 16),
+                    ] else
+                      const SizedBox(width: 6),
                     Expanded(child: details),
                     const SizedBox(width: 8),
                   ] else
@@ -83,7 +89,7 @@ class ScanHeader extends StatelessWidget {
                         size: 21,
                       ),
                     ),
-                  if (showSettings) SettingsButton(model: model),
+                  if (!wide) SettingsButton(model: model),
                   if (model.scanning)
                     IconButton(
                       tooltip: 'Stop scan',
@@ -116,35 +122,19 @@ class ScanHeader extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   child: details,
                 ),
-              if (status != null || model.access == DiskAccess.limited)
+              if (status != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 6,
                     vertical: 4,
                   ),
-                  child: Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 12,
-                    children: [
-                      if (status != null)
-                        Text(
-                          status,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: model.lastError == null
-                                ? theme.colorScheme.onSurfaceVariant
-                                : theme.colorScheme.error,
-                          ),
-                        ),
-                      if (model.access == DiskAccess.limited)
-                        _Chip(
-                          icon: Icons.shield_outlined,
-                          label: 'Full Disk Access',
-                          tooltip:
-                              'Desktop, Documents and other protected folders are '
-                              'skipped. Click to grant access.',
-                          onTap: model.showAccessIntro,
-                        ),
-                    ],
+                  child: Text(
+                    status,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: model.lastError == null
+                          ? theme.colorScheme.onSurfaceVariant
+                          : theme.colorScheme.error,
+                    ),
                   ),
                 ),
             ],
@@ -311,49 +301,6 @@ class _DriveMenu extends StatelessWidget {
           }
         },
         child: child,
-      ),
-    );
-  }
-}
-
-/// A small tappable label with an icon, for the status line.
-class _Chip extends StatelessWidget {
-  const _Chip({
-    required this.icon,
-    required this.label,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 14, color: theme.colorScheme.primary),
-              const SizedBox(width: 4),
-              Text(
-                label,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

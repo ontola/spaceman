@@ -587,7 +587,14 @@ class AppModel extends ChangeNotifier {
   }
 
   Future<void> setRoot(String path) async {
-    if (path == root) return;
+    if (path == root) {
+      // Re-selecting a drive is navigation within the existing scan.
+      if (rootDrive != null) {
+        if (tab != 0) showTab(0);
+        if (currentId != 0) open(0);
+      }
+      return;
+    }
     await _loadRoot(path, remember: true);
   }
 

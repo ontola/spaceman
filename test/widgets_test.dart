@@ -160,6 +160,20 @@ void main() {
       expect(inSidebar(find.text('75%')), findsOneWidget);
       expect(inSidebar(find.text('5%')), findsOneWidget);
 
+      final scan = core.scan;
+      final folder = core.idOf(at('code/app'));
+      model.open(folder);
+      await tester.pumpAndSettle();
+      await tester.tap(inSidebar(find.text('Main')));
+      await tester.pumpAndSettle();
+      expect(model.currentId, 0);
+      expect(model.backId, folder);
+      expect(core.scan, same(scan));
+      await tester.tap(inSidebar(find.text('Main')));
+      await tester.pumpAndSettle();
+      expect(model.backId, folder);
+      expect(core.scan, same(scan));
+
       // The pinned section lines up with the scrollable sections.
       expect(
         tester.getTopLeft(inSidebar(find.text('PERFORMANCE'))).dx,
@@ -252,8 +266,7 @@ void main() {
       await tester.tap(find.text('Continue without Full Disk Access'));
       await tester.pumpAndSettle();
       expect(model.access, DiskAccess.limited);
-      // The status line offers to grant it after all.
-      expect(find.text('Full Disk Access'), findsOneWidget);
+      expect(find.text('Full Disk Access'), findsNothing);
     });
 
     testWidgets('? opens the help', (tester) async {
@@ -372,7 +385,7 @@ void main() {
         final header = find.byType(ScanHeader);
         expect(
           find.descendant(of: header, matching: find.text('E:')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.descendant(of: header, matching: find.text('D:')),
@@ -689,9 +702,7 @@ void main() {
   });
 
   group('scan header', () {
-    testWidgets('drive, disk usage and controls share one row on desktop', (
-      tester,
-    ) async {
+    testWidgets('desktop shows the drive only in the sidebar', (tester) async {
       const disk = DiskSpace(total: 140000000, free: 40000000);
       core.disk = disk;
       core.unreadable = [at('locked')];
@@ -712,12 +723,11 @@ void main() {
       final percent = find.descendant(of: header, matching: find.text('71%'));
       final refresh = find.byTooltip('Rescan (right-click for a full rescan)');
       final toggle = find.byTooltip('List');
-      expect(drive, findsOneWidget);
+      expect(drive, findsNothing);
+      expect(percent, findsNothing);
+      expect(find.text('D:'), findsOneWidget);
+      expect(find.text('71%'), findsOneWidget);
       expect(find.byTooltip('Back to scan root'), findsNothing);
-      expect(
-        tester.getRect(drive).right,
-        lessThanOrEqualTo(tester.getRect(percent).left),
-      );
       expect(find.byTooltip('Choose folder'), findsNothing);
       expect(
         find.descendant(
@@ -733,9 +743,8 @@ void main() {
         ),
         findsNothing,
       );
-      final y = tester.getCenter(drive).dy;
+      final y = tester.getCenter(refresh).dy;
       for (final item in [
-        percent,
         find.text('40.0 MB free'),
         find.text('1 unreadable'),
         refresh,
@@ -942,8 +951,7 @@ void main() {
         Drive(path: other.path, name: 'USB', total: 64, free: 32),
       ];
       addTearDown(() => debugDrives = () => const []);
-      await start(tester);
-      // The main drive appears once in the drive selector, and in the sidebar.
+      await start(tester, width: 680);
       expect(model.root, core.root);
       final header = find.byType(ScanHeader);
       expect(
