@@ -35,12 +35,24 @@ final class DesktopIntegration: NSObject {
     channel.setMethodCallHandler { [weak self] call, result in
       self?.handle(call, result: result)
     }
+    for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(fullScreenChanged(_:)), name: name, object: window)
+    }
     NotificationCenter.default.addObserver(
       self, selector: #selector(windowWillClose),
       name: NSWindow.willCloseNotification, object: window)
     NotificationCenter.default.addObserver(
       self, selector: #selector(didFinishLaunching),
       name: NSApplication.didFinishLaunchingNotification, object: nil)
+  }
+
+  @objc private func fullScreenChanged(_ notification: Notification) {
+    sendFullScreenState()
+  }
+
+  private func sendFullScreenState() {
+    channel.invokeMethod("windowFullScreen", arguments: window.styleMask.contains(.fullScreen))
   }
 
   // Posted while macOS handles the open event, which says whether this is
@@ -56,6 +68,7 @@ final class DesktopIntegration: NSObject {
   private func handle(_ call: FlutterMethodCall, result: FlutterResult) {
     switch call.method {
     case "initialize":
+      sendFullScreenState()  // The window may have been restored in full screen.
       setStatusItem(call.arguments as? Bool == true)
       // Opened at login with the menu bar icon on: start quietly in the
       // menu bar, like closing the window would.

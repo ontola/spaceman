@@ -22,7 +22,13 @@ class TitleBar extends StatelessWidget {
   static double get height => Platform.isMacOS ? 28 : 32;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: desktop.fullScreen,
+    builder: (context, fullScreen, _) =>
+        fullScreen ? const SizedBox.shrink() : _windowBar(context),
+  );
+
+  Widget _windowBar(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final windows = Platform.isWindows;
