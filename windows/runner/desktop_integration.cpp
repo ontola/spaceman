@@ -448,7 +448,7 @@ void DesktopIntegration::ShowMenu(POINT point) {
   AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(shows), L"&Tray shows");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, kExit, L"E&xit");
-  SetMenuDefaultItem(menu, kPerformance, FALSE);
+  SetMenuDefaultItem(menu, kOpen, FALSE);
   SetForegroundWindow(window_);
   const auto item = TrackPopupMenu(
       menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, window_, nullptr);
@@ -490,10 +490,16 @@ bool DesktopIntegration::HandleMessage(UINT message, WPARAM wparam, LPARAM lpara
     case kTrayCallback:
       if (!icon_.hWnd) return false;
       switch (LOWORD(lparam)) {
-        case WM_LBUTTONUP:
+        // Version 4 sends a selection notification for a click. Handling
+        // WM_LBUTTONUP as well would toggle the window twice.
         case NIN_SELECT:
         case NIN_KEYSELECT:
-          Open(true);
+          if (IsWindowVisible(window_) && !IsIconic(window_)) {
+            SaveBounds();
+            ShowWindow(window_, SW_HIDE);
+          } else {
+            Open(false);
+          }
           break;
         case WM_CONTEXTMENU:
           ShowMenu({GET_X_LPARAM(wparam), GET_Y_LPARAM(wparam)});
