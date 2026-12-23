@@ -160,6 +160,14 @@ void main() {
     await history.record([mouse], now.add(const Duration(hours: 13)));
     await tester.pump();
     expect(find.text('Battery level · Last 24 h'), findsOneWidget);
+    final ticks = find.textContaining(RegExp(r'^\d{2}:\d{2}$'));
+    expect(ticks.evaluate().length, greaterThanOrEqualTo(4));
+    expect(find.text('12:00'), findsOneWidget);
+    expect(find.text('01:00'), findsNWidgets(2));
+    for (var i = 1; i < ticks.evaluate().length; i++) {
+      final previous = tester.getRect(ticks.at(i - 1));
+      expect(tester.getRect(ticks.at(i)).left, greaterThan(previous.right));
+    }
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
     expect(find.byType(BatteryChart), findsOneWidget);

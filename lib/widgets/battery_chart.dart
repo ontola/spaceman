@@ -15,6 +15,8 @@ String _duration(int minutes) {
   return minutes % 60 == 0 ? hours : '$hours ${minutes % 60} min';
 }
 
+const _dialogWidth = 440.0;
+
 Future<void> showBatteryHistory(
   BuildContext context,
   BatteryHistory history,
@@ -25,7 +27,7 @@ Future<void> showBatteryHistory(
     title: Text(name),
     scrollable: true,
     content: SizedBox(
-      width: 440,
+      width: _dialogWidth,
       child: ListenableBuilder(
         listenable: history,
         builder: (context, _) {
@@ -46,7 +48,6 @@ Future<void> showBatteryHistory(
           final future = forecast == null
               ? 0
               : forecast.minutes.clamp((span / 2).ceil(), span);
-          final fraction = span / (span + future);
           final axis = theme.textTheme.labelSmall;
           return Column(
             mainAxisSize: MainAxisSize.min,
@@ -101,49 +102,7 @@ Future<void> showBatteryHistory(
                             ),
                           ),
                         ),
-                        SizedBox(
-                          height: 38,
-                          child: Stack(
-                            alignment: Alignment.topRight,
-                            children: [
-                              Align(
-                                alignment: Alignment.topLeft,
-                                child: Text(_time(start), style: axis),
-                              ),
-                              if (forecast != null)
-                                Align(
-                                  alignment: Alignment.topRight,
-                                  child: Text(_time(now + future), style: axis),
-                                ),
-                              FractionallySizedBox(
-                                widthFactor: forecast == null
-                                    ? 1
-                                    : 2 * (1 - fraction),
-                                alignment: Alignment.topRight,
-                                child: Column(
-                                  crossAxisAlignment: forecast == null
-                                      ? CrossAxisAlignment.end
-                                      : CrossAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      _time(now),
-                                      style: axis?.copyWith(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    Text(
-                                      'Now',
-                                      style: axis?.copyWith(
-                                        color: colors.primary,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        _TimeAxis(start: start, now: now, end: now + future),
                       ],
                     ),
                   ),
@@ -192,6 +151,108 @@ Future<void> showBatteryHistory(
     ],
   ),
 );
+
+class _TimeAxis extends StatelessWidget {
+  const _TimeAxis({required this.start, required this.now, required this.end});
+
+  final int start;
+  final int now;
+  final int end;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.labelSmall!;
+    final bold = style.copyWith(fontWeight: FontWeight.bold);
+    final sample = TextPainter(
+      text: TextSpan(text: '00:00', style: bold),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final width = sample.width.ceilToDouble() + 2;
+    final height = sample.height.ceilToDouble();
+    sample.dispose();
+
+    return SizedBox(
+      width: _dialogWidth,
+      height: 2 * height + 6,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final space = constraints.maxWidth;
+          final span = end - start;
+          double x(int minute) => space * (minute - start) / span;
+          final last = math.max(0.0, space - width);
+          final current = (x(now) - width / 2).clamp(0.0, last);
+          final gap = width + 10;
+
+          // Reserve Now first, then the endpoints. Align the rest to round
+          // local clock times so labels stay on the same clock intervals.
+          final labels = <int, double>{now: current};
+          if (current >= gap) labels[start] = 0;
+          if (last - current >= gap) labels[end] = last;
+          const steps = [
+            1,
+            2,
+            5,
+            10,
+            15,
+            30,
+            60,
+            120,
+            180,
+            240,
+            360,
+            480,
+            720,
+            1440,
+          ];
+          final step = steps.where((m) => space * m >= span * gap).firstOrNull;
+          if (step != null) {
+            final date = DateTime.fromMillisecondsSinceEpoch(start * 60000);
+            final offset = (date.hour * 60 + date.minute) % step;
+            for (var t = start + step - offset; t < end; t += step) {
+              final left = x(t) - width / 2;
+              if (left < 0 || left > last) continue;
+              if (labels.values.every((other) => (left - other).abs() >= gap)) {
+                labels[t] = left;
+              }
+            }
+          }
+          return Stack(
+            children: [
+              for (final t in labels.keys.toList()..sort())
+                Positioned(
+                  left: labels[t],
+                  width: width,
+                  child: Column(
+                    crossAxisAlignment: t == start
+                        ? CrossAxisAlignment.start
+                        : t == end
+                        ? CrossAxisAlignment.end
+                        : CrossAxisAlignment.center,
+                    children: [
+                      Text(
+                        _time(t),
+                        style: t == now ? bold : style,
+                        maxLines: 1,
+                      ),
+                      if (t == now)
+                        Text(
+                          'Now',
+                          style: bold.copyWith(
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
 
 class BatteryChart extends StatelessWidget {
   const BatteryChart({super.key, required this.history, required this.name});
