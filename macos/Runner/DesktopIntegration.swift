@@ -143,7 +143,7 @@ final class DesktopIntegration: NSObject {
     }
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     item.button?.imagePosition = .imageOnly
-    // Click opens Performance; right-click or Control-click shows the menu.
+    // A plain click toggles the window. Right-click or Control-click shows the menu.
     item.button?.target = self
     item.button?.action = #selector(statusItemClicked)
     item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -200,8 +200,11 @@ final class DesktopIntegration: NSObject {
       item.menu = menu()
       button.performClick(nil)
       item.menu = nil
+    } else if window.isVisible && !window.isMiniaturized && !NSApp.isHidden && window.isOnActiveSpace {
+      // Use the same close-to-menu-bar path as the red window button.
+      window.performClose(nil)
     } else {
-      open(performance: true)
+      open(performance: false)
     }
   }
 

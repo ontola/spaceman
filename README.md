@@ -116,14 +116,16 @@ You can disable this and shorten local history from 24 hours to 6 hours,
 
 On macOS, **Show in menu bar** adds a live CPU graph with the current
 percentage to the menu bar. Closing the window then keeps monitoring without
-a Dock icon. Click the graph to open Performance. Right-click it to open
-SpaceMan, choose CPU, GPU, memory, disk or network (or the logo on its own),
-or **Quit**. The same choice is under **Menu bar shows** in Settings.
+a Dock icon. Click the icon to hide or show the window on the same tab.
+Right-click it to open Performance, choose CPU, GPU, memory, disk or network
+(or the logo on its own), or **Quit**. The same choice is under
+**Menu bar shows** in Settings.
 
 On Windows, **Keep running in the system tray** keeps monitoring when you
-minimize or close the window. Click the tray icon for Performance or
-right-click for **Exit**. Enable **Start with Windows** as well to start
-in the tray and defer disk scanning until you open a disk view.
+minimize or close the window. Click the tray icon to hide or show the window on
+the same tab. Right-click for **Open Performance** or **Exit**. Enable
+**Start with Windows** as well to start in the tray and defer disk scanning
+until you open a disk view.
 
 Press **Ctrl+Alt+M** in SpaceMan on Windows to open Performance. Enable
 **Use Ctrl+Alt+M system-wide** in Settings to bring it to the front from

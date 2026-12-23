@@ -213,7 +213,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                         _savingDesktop
                             ? null
                             : (value) => _desktop(tray: value),
-                        'Close the window to keep recording. Click the graph for Performance; right-click it for more options and Quit.',
+                        'Click the menu bar icon to show or hide the window. Recording continues while hidden. Right-click for Performance or Quit.',
                       ),
                       Row(
                         children: [
@@ -270,7 +270,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                         _savingDesktop
                             ? null
                             : (value) => _desktop(tray: value),
-                        'Minimize or close to keep recording. Choose Exit in the tray to quit.',
+                        'Click the tray icon to show or hide the window. Recording continues while hidden. Right-click for Performance or Exit.',
                       ),
                       Row(
                         children: [
