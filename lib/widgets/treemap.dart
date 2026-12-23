@@ -29,8 +29,8 @@ final treemapLayouts = <int, TreemapLayout>{};
 const _inset = Offset(16, 0);
 
 /// Squarified treemap of a folder: every tile is an item, its area its
-/// size. Big folders show their own contents inside them, a level or two
-/// deep while the tiles stay legible.
+/// size. Big folders show their own contents inside them, while the nested
+/// tiles have room for readable labels.
 class Treemap extends StatefulWidget {
   const Treemap({
     super.key,
@@ -110,7 +110,7 @@ class TreemapState extends State<Treemap> {
     if (key != _layoutKey) {
       _layoutKey = key;
       _hover = null;
-      _tiles = _build(widget.folderId, Offset.zero & size, 0, 0);
+      _tiles = _build(widget.folderId, Offset.zero & size, null);
       final rects = <int, Rect>{};
       void collect(List<_Tile> tiles) {
         for (final t in tiles) {
@@ -125,8 +125,9 @@ class TreemapState extends State<Treemap> {
     return _tiles;
   }
 
-  /// Children of [id] laid out in [area]. [hue] colours a whole branch.
-  List<_Tile> _build(int id, Rect area, int depth, int hue) {
+  /// Children of [id] laid out in [area].
+  List<_Tile> _build(int id, Rect area, _Tile? parent) {
+    final depth = parent == null ? 0 : parent.depth + 1;
     final items = model
         .children(id)
         .where((n) => n.protection != ProtectionState.protected && n.size > 0)
@@ -143,7 +144,11 @@ class TreemapState extends State<Treemap> {
     // Keep it fast and legible: tiles that would be tiny are merged into
     // one "more" tile.
     final total = items.fold<int>(unscanned, (s, n) => s + n.size);
-    final minArea = depth == 0 ? 600.0 : 900.0;
+    final minArea = switch (depth) {
+      0 => 600.0,
+      1 || 2 => 900.0,
+      _ => 2400.0,
+    };
     final maxTiles = depth == 0 ? 150 : 40;
     final shown = <NodeView>[];
     var rest = 0;
@@ -173,34 +178,51 @@ class TreemapState extends State<Treemap> {
     order.sort((a, b) => sizeOf(b).compareTo(sizeOf(a)));
 
     final rects = squarify([for (final i in order) sizeOf(i).toDouble()], area);
+    // Check the actual shapes before descending. A large area can still
+    // be a narrow strip. Avoid spending a header on mostly unreadable
+    // children or on a single "more" tile.
+    if (depth > 0 && shown.isEmpty) return const [];
+    if (depth > 2) {
+      var readable = 0.0;
+      for (var k = 0; k < rects.length; k++) {
+        final r = rects[k];
+        if (order[k] >= 0 && r.width >= 72 && r.height >= 24) {
+          readable += r.width * r.height;
+        }
+      }
+      if (readable < area.width * area.height / 2) return const [];
+    }
     final tiles = <_Tile>[];
     for (var k = 0; k < rects.length; k++) {
       final r = rects[k];
       final i = order[k];
       if (i == more) {
-        tiles.add(_Tile(null, r, depth, hue, more: restCount, moreSize: rest));
+        tiles.add(_Tile(null, r, parent, 0, more: restCount, moreSize: rest));
         continue;
       }
       if (i < more) {
         final part = parts[-2 - i];
-        tiles.add(_Tile(null, r, depth, hue, moreSize: part.size, part: part));
+        tiles.add(_Tile(null, r, parent, 0, moreSize: part.size, part: part));
         continue;
       }
       final n = shown[i];
-      final tile = _Tile(n, r, depth, depth == 0 ? i : hue);
-      // Nest when there is room for a header and a useful inside.
+      final hue = parent == null ? tileHue(i) : childHue(parent.hue, i, depth);
+      final tile = _Tile(n, r, parent, hue);
+      // Require progressively more space below the first two levels.
+      // Bound the stack of headers even for chains of single folders.
+      final extra = depth < 2 ? 0 : depth - 1;
       if (n.kind == EntryKind.dir &&
           n.hasChildren &&
-          depth < 2 &&
-          r.width > 90 &&
-          r.height > 60) {
+          depth < 6 &&
+          r.width > 90 + extra * 24 &&
+          r.height > 60 + extra * _header) {
         final inner = Rect.fromLTRB(
           r.left + 2,
           r.top + _header,
           r.right - 2,
           r.bottom - 2,
         );
-        tile.children = _build(n.id, inner, depth + 1, tile.hue);
+        tile.children = _build(n.id, inner, tile);
       }
       tiles.add(tile);
     }
@@ -361,18 +383,19 @@ class _Tile {
   _Tile(
     this.node,
     this.rect,
-    this.depth,
+    this.parent,
     this.hue, {
     this.more = 0,
     this.moreSize = 0,
     this.part,
-  });
+  }) : depth = parent == null ? 0 : parent.depth + 1;
 
   /// Null for the tile that merges small items.
   final NodeView? node;
   final Rect rect;
   final int depth;
-  final int hue;
+  final _Tile? parent;
+  final double hue;
   final int more;
   final int moreSize;
 
@@ -406,7 +429,8 @@ class _Painter extends CustomPainter {
     }
     return tileColor(
       t.hue,
-      depth: t.depth,
+      // Alternate the last two shades before the palette saturates.
+      depth: t.depth <= 2 ? t.depth : 2 + t.depth % 2,
       isFile: node.kind == EntryKind.file,
       dark: _dark,
     );
@@ -420,6 +444,19 @@ class _Painter extends CustomPainter {
     if (focusPath != null) _paintFocus(canvas, tiles);
     final h = hover;
     if (h != null) {
+      final outline = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1;
+      for (var p = h.parent; p != null; p = p.parent) {
+        final distance = h.depth - p.depth;
+        outline.color = theme.colorScheme.onSurface.withValues(
+          alpha: 0.18 + 0.32 / distance,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(p.rect.deflate(1), const Radius.circular(3)),
+          outline,
+        );
+      }
       canvas.drawRect(
         h.rect.deflate(1),
         Paint()

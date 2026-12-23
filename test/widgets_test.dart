@@ -439,6 +439,90 @@ void main() {
     });
   });
 
+  testWidgets('hover outlines the path to the innermost tile', (tester) async {
+    core.reset(root: core.root, files: {'work/app/file': 1000});
+    await start(tester);
+    final map = find.byType(Treemap);
+    final paint = find
+        .descendant(of: map, matching: find.byType(CustomPaint))
+        .first;
+    final tiles = treemapLayouts[0]!.tiles;
+    Rect outline(String path) =>
+        tiles[core.idOf(at(path))]!.shift(const Offset(-16, 0)).deflate(1);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    await mouse.moveTo(tester.getCenter(map));
+    await tester.pump();
+    final pattern = paints
+      ..rrect()
+      ..rrect()
+      ..rrect();
+    for (final path in ['work/app', 'work']) {
+      pattern.rrect(
+        rrect: RRect.fromRectAndRadius(outline(path), const Radius.circular(3)),
+        style: PaintingStyle.stroke,
+        strokeWidth: 1,
+      );
+    }
+    pattern.rect(rect: outline('work/app/file'), strokeWidth: 2);
+    expect(paint, pattern);
+    await mouse.removePointer();
+    await tester.pump();
+    expect(paint, isNot(pattern));
+  });
+
+  testWidgets('large treemap tiles show deeper folders with distinct headers', (
+    tester,
+  ) async {
+    core.reset(
+      root: core.root,
+      files: {
+        'work/app/data/photos/image.jpg': 5000,
+        'work/app/data/videos/movie.mov': 5000,
+      },
+    );
+    await start(tester);
+    final tiles = treemapLayouts[0]!.tiles;
+    final parent = tiles[core.idOf(at('work/app/data'))]!;
+    for (final name in ['photos', 'videos']) {
+      final child = tiles[core.idOf(at('work/app/data/$name'))]!;
+      expect(child.top, greaterThanOrEqualTo(parent.top + 18));
+      expect(child.width, greaterThanOrEqualTo(72));
+      expect(child.height, greaterThanOrEqualTo(24));
+    }
+    final map = tester.getTopLeft(find.byType(Treemap));
+    await tester.tapAt(map + parent.topLeft + const Offset(10, 9));
+    await tester.pumpAndSettle();
+    expect(model.currentId, core.idOf(at('work/app/data')));
+  });
+
+  testWidgets('deep folders collapse when their labels become too narrow', (
+    tester,
+  ) async {
+    core.reset(
+      root: core.root,
+      files: {for (var i = 0; i < 30; i++) 'work/app/data/set$i/item': 1000},
+    );
+    await start(tester);
+    final child = core.idOf(at('work/app/data/set0'));
+    expect(treemapLayouts[0]!.tiles, contains(child));
+    tester.view.physicalSize = const Size(360, 540);
+    await tester.pumpAndSettle();
+    expect(treemapLayouts[0]!.tiles, contains(core.idOf(at('work/app/data'))));
+    expect(treemapLayouts[0]!.tiles, isNot(contains(child)));
+  });
+
+  testWidgets('a crowded deep treemap keeps the folder title', (tester) async {
+    core.reset(
+      root: core.root,
+      files: {for (var i = 0; i < 120; i++) 'work/app/data/set$i/item': 1000},
+    );
+    await start(tester);
+    final tiles = treemapLayouts[0]!.tiles;
+    expect(tiles, contains(core.idOf(at('work/app/data'))));
+    expect(tiles, hasLength(3));
+  });
+
   testWidgets('arrows and the menu work in the treemap', (tester) async {
     await start(tester);
     final map = tester.state<TreemapState>(find.byType(Treemap));

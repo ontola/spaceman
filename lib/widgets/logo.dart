@@ -62,7 +62,9 @@ class LogoPainter extends CustomPainter {
 
   /// The treemap palette, a bit livelier so it reads at icon size.
   static Color _tile(int hue, int depth) {
-    final c = HSLColor.fromColor(tileColor(hue, depth: depth, dark: false));
+    final c = HSLColor.fromColor(
+      tileColor(tileHue(hue), depth: depth, dark: false),
+    );
     return c
         .withSaturation((c.saturation * 1.6).clamp(0, 1))
         .withLightness((c.lightness - 0.1).clamp(0, 1))
