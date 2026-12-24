@@ -205,3 +205,13 @@ Future<void> relaunchApp() async {
   }
   exit(0);
 }
+
+/// The system's own list of startup apps, for what SpaceMan can not list
+/// or switch (macOS login items, Windows Store apps).
+String? get systemStartupSettings {
+  if (Platform.isMacOS) {
+    return 'x-apple.systempreferences:com.apple.LoginItems-Settings.extension';
+  }
+  if (Platform.isWindows) return 'ms-settings:startupapps';
+  return null;
+}

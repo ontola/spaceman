@@ -274,6 +274,10 @@ class FakeCore implements RustLibApi {
   @override
   void crateApiSpacemanCancelDelete() => cancelledDeletes++;
 
+  // Long before the test runs: no login to measure.
+  @override
+  Future<int> crateApiStartupStartupLoginAt() async => 0;
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

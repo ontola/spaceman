@@ -52,7 +52,7 @@ class _SidebarState extends State<Sidebar> {
 
   Future<void> _open(String path) async {
     final model = widget.model;
-    if (model.tab == AppModel.performanceTab) model.showTab(0);
+    if (model.systemTab) model.showTab(0);
     await model.setRoot(path);
   }
 
@@ -87,8 +87,9 @@ class _SidebarState extends State<Sidebar> {
           !model.folders.containsKey(model.root))
         model.root: null,
     };
-    // Expanded only while one of its own views shows, not on Performance.
-    final expanded = model.tab != AppModel.performanceTab;
+    // Expanded only while one of its own views shows, not on Performance
+    // or Startup.
+    final expanded = !model.systemTab;
     final open = expanded ? scanned : -1;
     final cleanup = model.suggestions.isEmpty
         ? null
@@ -155,6 +156,18 @@ class _SidebarState extends State<Sidebar> {
                 ),
               ),
             ),
+            if (AppModel.hasStartup)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
+                child: _Row(
+                  icon: model.tab == AppModel.startupTab
+                      ? Icons.rocket_launch
+                      : Icons.rocket_launch_outlined,
+                  label: 'Startup apps',
+                  selected: model.tab == AppModel.startupTab,
+                  onTap: () => model.showTab(AppModel.startupTab),
+                ),
+              ),
             // Keep both monitors in view while drives and folders scroll.
             // A long device list can scroll without crowding out navigation.
             ListenableBuilder(
