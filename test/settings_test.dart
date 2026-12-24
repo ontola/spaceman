@@ -191,6 +191,91 @@ void main() {
     expect(desktop.statuses.last.$3.first, closeTo(27.5, 0.01));
   });
 
+  test('an update waiting since the last start installs at this start', () async {
+    const setup = 'SpaceMan-Windows-Setup.exe';
+    final relaunches = <bool>[];
+    var exits = 0;
+    AppModel start(String? waiting, int starts) {
+      final updates = AppUpdates(
+        macOS: false,
+        latest: () async => {
+          'tag_name': 'v9.0.0',
+          'draft': false,
+          'prerelease': false,
+          'assets': [
+            {
+              'name': setup,
+              'browser_download_url':
+                  'https://github.com/ontola/spaceman/releases/download/v9.0.0/$setup',
+              'size': 1,
+              'digest': 'sha256:${'a' * 64}',
+            },
+          ],
+        },
+        prepare: (_) async => (
+          install: ({bool relaunch = false}) async => relaunches.add(relaunch),
+          discard: () async {},
+        ),
+      );
+      final model = AppModel(updates: updates, desktop: _Desktop())
+        ..exitApp = () => exits++;
+      model.preferences
+        ..readyUpdate = waiting
+        ..readyStarts = starts;
+      return model;
+    }
+
+    Future<void> settle() => Future<void>.delayed(Duration.zero)
+        .then((_) => Future<void>.delayed(const Duration(milliseconds: 50)));
+
+    // First start: downloads and remembers it, nothing installs yet.
+    final first = start(null, 0);
+    await first.startDesktop();
+    await settle();
+    expect(first.updates.ready, isTrue);
+    expect(first.preferences.readyUpdate, '9.0.0');
+    expect(relaunches, isEmpty);
+    first.dispose();
+
+    // Next start: installs right away and reopens SpaceMan.
+    final second = start('9.0.0', 0);
+    await second.startDesktop();
+    await settle();
+    expect(relaunches, [true]);
+    expect(exits, 1);
+    expect(second.preferences.readyStarts, 1);
+    second.dispose();
+
+    // After two failed tries, the banner takes over.
+    final third = start('9.0.0', 2);
+    await third.startDesktop();
+    await settle();
+    expect(relaunches, [true]);
+    expect(third.updates.ready, isTrue);
+    third.dispose();
+  });
+
+  test('an installed update is forgotten', () async {
+    final model = AppModel(
+      updates: AppUpdates(
+        latest: () async => {
+          'tag_name': 'v0.0.1',
+          'draft': false,
+          'prerelease': false,
+        },
+      ),
+      desktop: _Desktop(),
+    );
+    addTearDown(model.dispose);
+    model.preferences
+      ..readyUpdate = model.updates.version
+      ..readyStarts = 1;
+    await model.startDesktop();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(model.preferences.readyUpdate, isNull);
+    expect(model.preferences.readyStarts, 0);
+  });
+
   test(
     'CPU is the default graph and the menu bar menu picks another',
     () async {

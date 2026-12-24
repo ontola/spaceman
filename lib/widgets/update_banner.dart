@@ -27,7 +27,7 @@ class UpdateBanner extends StatelessWidget {
           ? ('Downloading SpaceMan $v…', const <Widget>[])
           : updates.ready
           ? (
-              'SpaceMan $v is ready.',
+              'SpaceMan $v is downloaded and installs the next time you open SpaceMan.',
               [
                 later,
                 FilledButton.icon(

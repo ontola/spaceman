@@ -420,7 +420,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                             if (updates.busy) const LinearProgressIndicator(),
                             if (updates.ready) ...[
                               detail(
-                                'Version $version is ready. It installs when SpaceMan restarts or quits.',
+                                'Version $version is ready. It installs when you quit or next open SpaceMan.',
                               ),
                               Wrap(
                                 spacing: 8,

@@ -158,7 +158,7 @@ impl Devices {
                 let old = previous.get(&id)?;
                 let elapsed = counters.time.duration_since(old.time).as_secs_f64();
                 let delta = get(&counters)?.checked_sub(get(old)?)?;
-                (elapsed > 0.0).then(|| delta as f64 / elapsed)
+                (elapsed > 0.0).then_some(delta as f64 / elapsed)
             };
             disks.push(DiskLoad {
                 name,
