@@ -32,6 +32,7 @@ List<Drive> Function()? debugDrives;
 /// storage and any SD card or USB drive.
 Future<List<Drive>> loadDrives() async {
   if (debugDrives != null) return debugDrives!();
+  if (Platform.isMacOS) await _refreshDiskImages();
   if (!Platform.isAndroid) return listDrives();
   try {
     final found = await androidVolumes();
@@ -116,27 +117,30 @@ List<(String, String, bool)> _macDrives() {
   return [('/', mainName, true), ...others];
 }
 
-/// Where mounted disk images (.dmg and the like) sit, from `hdiutil info`.
-/// Asked again only when the volumes in /Volumes change, since the sidebar
-/// lists drives every 30 seconds and hdiutil takes a moment.
-Set<String> _diskImageMounts() {
+/// Where mounted disk images (.dmg and the like) sit, as of the last
+/// [_refreshDiskImages].
+Set<String> _diskImageMounts() => _images;
+
+/// Asks `hdiutil info` where disk images are mounted, without blocking the
+/// UI: it can take a moment. Asked again only when the volumes in /Volumes
+/// change, since the sidebar lists drives every 30 seconds.
+Future<void> _refreshDiskImages() async {
   final String volumes;
   try {
     volumes = (Directory(
       '/Volumes',
     ).listSync().map((e) => e.path).toList()..sort()).join('\n');
   } on FileSystemException {
-    return const {};
+    return;
   }
-  if (volumes == _imageVolumes) return _images;
+  if (volumes == _imageVolumes) return;
   try {
-    final r = Process.runSync('hdiutil', ['info', '-plist']);
+    final r = await Process.run('hdiutil', ['info', '-plist']);
     _images = r.exitCode == 0 ? diskImageMounts('${r.stdout}') : const {};
   } on ProcessException {
     _images = const {};
   }
   _imageVolumes = volumes;
-  return _images;
 }
 
 String? _imageVolumes;
