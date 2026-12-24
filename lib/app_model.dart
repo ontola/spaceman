@@ -373,9 +373,38 @@ class AppModel extends ChangeNotifier {
     }
     if (preferences.autoUpdates) {
       _scheduleChecks();
-      unawaited(_checkIfDue());
+      unawaited(_checkAtStart());
     }
     return background;
+  }
+
+  /// Every start checks for a new version and downloads it. One that was
+  /// already waiting since an earlier start installs right away, so an app
+  /// that lives in the tray and is never quit still gets updated.
+  Future<void> _checkAtStart() async {
+    final waiting = preferences.readyUpdate;
+    if (waiting != null && !updates.isNewer(waiting)) {
+      // Installed: nothing waits anymore.
+      preferences.readyUpdate = null;
+      preferences.readyStarts = 0;
+      unawaited(preferences.save());
+    }
+    await checkUpdates();
+    final version = updates.availableVersion;
+    if (!updates.ready || version == null) return;
+    if (preferences.readyUpdate == version) {
+      // Twice is enough: if the installer keeps failing, the banner and its
+      // Try again and Download buttons take over.
+      if (preferences.readyStarts++ < 2) {
+        await preferences.save();
+        await updateNow();
+        return;
+      }
+    } else {
+      preferences.readyUpdate = version;
+      preferences.readyStarts = 0;
+    }
+    await preferences.save();
   }
 
   void _scheduleChecks() {

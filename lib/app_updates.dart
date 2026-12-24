@@ -69,6 +69,11 @@ class AppUpdates extends ChangeNotifier {
   }
 
   bool get ready => _pending != null;
+
+  /// Whether [version] is newer than this copy.
+  bool isNewer(String version) =>
+      RegExp(r'^\d+\.\d+\.\d+$').hasMatch(version) &&
+      _newer(version, this.version);
   bool get automaticSupported => _prepare != null;
 
   /// The last attempt to install [availableVersion] here failed or is not
@@ -125,7 +130,7 @@ class AppUpdates extends ChangeNotifier {
       _pending = staged;
       failed = !ready;
       status = ready
-          ? 'SpaceMan $next is ready. It installs when you restart or quit.'
+          ? 'SpaceMan $next is ready. It installs when you quit or next open SpaceMan.'
           : _macOS
           ? 'This copy cannot update itself. Move SpaceMan to Applications, '
                 'or download the release.'

@@ -46,6 +46,11 @@ class AppPreferences {
   bool byCore = false;
   final expanded = <HistoryMetric>{};
   DateTime? lastCheck;
+
+  /// A version that was downloaded and verified but not installed yet, and
+  /// how often SpaceMan started while it waited. The next start installs it.
+  String? readyUpdate;
+  int readyStarts = 0;
   // Session only. A restarted application is a different process.
   ({HistorySeriesKey key, String name})? following;
   File? _file;
@@ -68,6 +73,10 @@ class AppPreferences {
               .firstOrNull ??
           menuBarMetric;
       lastCheck = DateTime.tryParse(json['lastCheck'].toString());
+      final ready = json['readyUpdate'];
+      readyUpdate = ready is String ? ready : null;
+      final starts = json['readyStarts'];
+      readyStarts = starts is int ? starts : 0;
       rememberView = json['rememberView'] != false;
       final retention = json['retentionMinutes'];
       if (retention is int && retentionOptions.contains(retention)) {
@@ -114,6 +123,8 @@ class AppPreferences {
       'crashReports': crashReports,
       'menuBarMetric': menuBarMetric.name,
       'lastCheck': lastCheck?.toUtc().toIso8601String(),
+      'readyUpdate': readyUpdate,
+      'readyStarts': readyStarts,
       'retentionMinutes': retentionMinutes,
       'rememberView': rememberView,
       if (rememberView) ...{
