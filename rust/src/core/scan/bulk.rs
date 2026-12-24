@@ -229,7 +229,7 @@ mod tests {
         std::os::unix::fs::symlink(root.join("sub"), root.join("link")).unwrap();
         let opts = ScanOptions::default();
         let progress = ScanProgress::default();
-        let ctx = Ctx { opts: &opts, progress: &progress, root_dev: 0, previous: None, recent: None, skip_changed: Vec::new() };
+        let ctx = Ctx { opts: &opts, progress: &progress, root_dev: 0, previous: None, recent: None, skip_changed: Vec::new(), plan: None };
         let mut compared = 0;
         for dir in [root, Path::new("/usr/bin"), Path::new("/usr/lib"), Path::new("/System/Library/CoreServices")] {
             let Ok(expected) = list_std(dir, &ctx) else { continue };
