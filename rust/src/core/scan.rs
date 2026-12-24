@@ -50,11 +50,15 @@ pub struct ScanOptions {
     /// On a rescan, trust the file system's change history (where there is
     /// one) over checking every folder.
     pub journal: bool,
+    /// With the change history, folders holding a file at least this big
+    /// are read again anyway: macOS records a write when the file is
+    /// closed, and disk images of running virtual machines stay open.
+    pub recheck_size: u64,
 }
 
 impl Default for ScanOptions {
     fn default() -> Self {
-        Self { min_file_size: 1024 * 1024, same_filesystem: true, skip: Vec::new(), live: false, journal: true }
+        Self { min_file_size: 1024 * 1024, same_filesystem: true, skip: Vec::new(), live: false, journal: true, recheck_size: 64 * 1024 * 1024 }
     }
 }
 
@@ -113,7 +117,7 @@ const DESCEND: u8 = 2;
 const RESCAN: u8 = 4;
 
 impl Plan {
-    fn new(prev: &Tree, changes: &Changes, skip_changed: &[PathBuf]) -> Self {
+    fn new(prev: &Tree, changes: &Changes, skip_changed: &[PathBuf], recheck_size: u64) -> Self {
         let mut marks = vec![0u8; prev.nodes.len()];
         let mut mark = |id: NodeId, bit: u8| {
             marks[id as usize] |= bit;
@@ -132,10 +136,24 @@ impl Plan {
         for p in &changes.rescan {
             mark(deepest_dir(prev, p), RESCAN);
         }
-        // Folders the last scan could not read or did not finish.
         for (i, n) in prev.nodes.iter().enumerate() {
-            if n.kind == NodeKind::Dir && n.stamp == 0 && !n.removed {
+            if n.removed {
+                continue;
+            }
+            // Folders the last scan could not read or did not finish.
+            if n.kind == NodeKind::Dir && n.stamp == 0 {
                 mark(i as NodeId, CHANGED);
+            }
+            // Big files that may be growing while held open.
+            if n.kind == NodeKind::File && n.size >= recheck_size {
+                if let Some(p) = n.parent {
+                    mark(p, CHANGED);
+                }
+            }
+        }
+        for l in &prev.links {
+            if l.size >= recheck_size {
+                mark(l.dir, CHANGED);
             }
         }
         let mut share = Vec::new();
@@ -311,7 +329,7 @@ fn scan_inner(
                 .collect()
         })
         .unwrap_or_default();
-    let plan = previous.zip(changes).map(|(p, c)| Plan::new(p, c, &skip_changed));
+    let plan = previous.zip(changes).map(|(p, c)| Plan::new(p, c, &skip_changed, opts.recheck_size));
     let ctx = Ctx {
         opts,
         progress,
@@ -1272,7 +1290,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         write(&root.join("vm/disk.img"), 2 * 1024 * 1024);
-        let opts = ScanOptions::default();
+        // Checking folder stamps; the history has its own test below.
+        let opts = ScanOptions { journal: false, ..Default::default() };
         let first = scan(root, &opts, &ScanProgress::default()).unwrap();
         let before = first.root().unwrap().size;
         // Growing a file leaves its folder's stamp alone.
@@ -1285,6 +1304,17 @@ mod tests {
         assert!(again.root().unwrap().size >= before + 4 * 1024 * 1024);
         let img = again.find(&root.join("vm/disk.img")).unwrap();
         assert!(again.nodes[img as usize].size >= 6 * 1024 * 1024);
+
+        // The history never mentions a file growing while it is open.
+        let progress = ScanProgress::default();
+        let meta = fs::symlink_metadata(root).unwrap();
+        let opts = ScanOptions { recheck_size: 2 * 1024 * 1024, ..Default::default() };
+        std::io::Write::write_all(&mut f, &vec![1u8; 4 * 1024 * 1024]).unwrap();
+        f.sync_all().unwrap();
+        let history =
+            scan_inner(root, &meta, &opts, &progress, Some(&again), None, Some(&Changes::default())).unwrap();
+        let img = history.find(&root.join("vm/disk.img")).unwrap();
+        assert!(history.nodes[img as usize].size >= 10 * 1024 * 1024);
     }
 
     /// Every node by path and kind, with its size and file count.
