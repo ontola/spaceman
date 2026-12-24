@@ -77,6 +77,9 @@ mod macos {
     use super::{under_root, Changes, Journal};
 
     type FSEventStreamRef = *mut c_void;
+
+    #[repr(C)]
+    struct UuidBytes([u8; 16]);
     type CFUUIDRef = *const c_void;
 
     #[repr(C)]
@@ -112,7 +115,7 @@ mod macos {
 
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" {
-        fn CFUUIDGetUUIDBytes(uuid: CFUUIDRef) -> [u8; 16];
+        fn CFUUIDGetUUIDBytes(uuid: CFUUIDRef) -> UuidBytes;
         fn CFRelease(cf: *const c_void);
     }
 
@@ -130,6 +133,11 @@ mod macos {
     /// waiting for it.
     const TIMEOUT: Duration = Duration::from_secs(10);
 
+    /// Changes from just before the rescan can still be on their way into
+    /// the history. After replaying it, events are taken for up to this
+    /// long, until one at least as recent as the rescan shows up.
+    const CATCH_UP: Duration = Duration::from_secs(1);
+
     /// The event store of `dev`, or `None` when it keeps no history (some
     /// external and network volumes).
     fn store(dev: u64) -> Option<[u8; 16]> {
@@ -137,7 +145,7 @@ mod macos {
         if uuid.is_null() {
             return None;
         }
-        let bytes = unsafe { CFUUIDGetUUIDBytes(uuid) };
+        let UuidBytes(bytes) = unsafe { CFUUIDGetUUIDBytes(uuid) };
         unsafe { CFRelease(uuid) };
         Some(bytes)
     }
@@ -161,10 +169,27 @@ mod macos {
     }
 
     struct Collect {
+        /// The root as FSEvents names it (links resolved).
+        real: std::path::PathBuf,
+        /// The root as the scan names it.
         root: std::path::PathBuf,
         changes: Changes,
         broken: bool,
         done: Option<mpsc::Sender<()>>,
+        /// The newest event when the rescan started, and a signal for the
+        /// first event at least that recent.
+        until: u64,
+        caught_up: Option<mpsc::Sender<()>>,
+    }
+
+    impl Collect {
+        /// `path` (below `real`) as a path below `root`.
+        fn rebase(&self, path: std::path::PathBuf) -> std::path::PathBuf {
+            match path.strip_prefix(&self.real) {
+                Ok(rel) if !rel.as_os_str().is_empty() => self.root.join(rel),
+                _ => self.root.clone(),
+            }
+        }
     }
 
     extern "C" fn callback(
@@ -173,12 +198,18 @@ mod macos {
         count: usize,
         paths: *mut c_void,
         flags: *const u32,
-        _ids: *const u64,
+        ids: *const u64,
     ) {
         let collect = unsafe { &*(info as *const Mutex<Collect>) };
         let mut c = collect.lock().unwrap();
         let paths = unsafe { std::slice::from_raw_parts(paths as *const *const c_char, count) };
         let flags = unsafe { std::slice::from_raw_parts(flags, count) };
+        let ids = unsafe { std::slice::from_raw_parts(ids, count) };
+        if ids.iter().any(|&id| id >= c.until) {
+            if let Some(tx) = c.caught_up.take() {
+                let _ = tx.send(());
+            }
+        }
         for (&p, &f) in paths.iter().zip(flags) {
             if f & HISTORY_DONE != 0 {
                 if let Some(done) = c.done.take() {
@@ -191,12 +222,19 @@ mod macos {
                 continue;
             }
             let path = unsafe { CStr::from_ptr(p) }.to_string_lossy();
-            let root = c.root.clone();
-            match under_root(&root, &path) {
-                Some(dir) if f & MUST_SCAN_SUB_DIRS != 0 => c.changes.rescan.push(dir),
-                Some(dir) => c.changes.changed.push(dir),
+            let real = c.real.clone();
+            match under_root(&real, &path) {
+                Some(dir) if f & MUST_SCAN_SUB_DIRS != 0 => {
+                    let dir = c.rebase(dir);
+                    c.changes.rescan.push(dir)
+                }
+                Some(dir) => {
+                    let dir = c.rebase(dir);
+                    c.changes.changed.push(dir)
+                }
                 // A folder above the root lost track: so did the root.
-                None if f & MUST_SCAN_SUB_DIRS != 0 && root.starts_with(path.trim_end_matches('/')) => {
+                None if f & MUST_SCAN_SUB_DIRS != 0 && real.starts_with(path.trim_end_matches('/')) => {
+                    let root = c.root.clone();
                     c.changes.rescan.push(root)
                 }
                 None => {}
@@ -211,12 +249,18 @@ mod macos {
             return None;
         }
         let (tx, rx) = mpsc::channel();
+        let (caught_tx, caught_rx) = mpsc::channel();
+        // FSEvents names folders with links resolved (/private/var, ...).
+        let real = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
         // Boxed so its address stays put; freed only after the stream is.
         let collect = Box::new(Mutex::new(Collect {
+            real: real.clone(),
             root: root.to_path_buf(),
             changes: Changes::default(),
             broken: false,
             done: Some(tx),
+            until: unsafe { FSEventsGetCurrentEventId() },
+            caught_up: Some(caught_tx),
         }));
         let context = FSEventStreamContext {
             version: 0,
@@ -225,7 +269,7 @@ mod macos {
             release: std::ptr::null(),
             copy_description: std::ptr::null(),
         };
-        let watch = CFArray::from_CFTypes(&[CFString::new(&root.to_string_lossy())]);
+        let watch = CFArray::from_CFTypes(&[CFString::new(&real.to_string_lossy())]);
         let finished = unsafe {
             let stream = FSEventStreamCreate(
                 std::ptr::null(),
@@ -243,6 +287,9 @@ mod macos {
             FSEventStreamSetDispatchQueue(stream, queue);
             let started = FSEventStreamStart(stream) != 0;
             let finished = started && rx.recv_timeout(TIMEOUT).is_ok();
+            if finished {
+                let _ = caught_rx.recv_timeout(CATCH_UP);
+            }
             if started {
                 FSEventStreamStop(stream);
             }
