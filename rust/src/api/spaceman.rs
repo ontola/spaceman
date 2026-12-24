@@ -24,10 +24,12 @@ struct State {
     // A new request can cancel the scanner even while a cache save holds
     // a read lock. Publishing a result always requires the state write lock.
     scan: Mutex<ScanSession>,
-    tree: Option<Tree>,
+    // Shared, so a rescan can reuse the loaded tree without copying it or
+    // reading the cache file again, and a cache save holds no lock.
+    tree: Option<Arc<Tree>>,
     // At most one other index: the containing drive while browsing its
     // folders, or a fresh folder to graft into the next drive scan.
-    related: Option<Tree>,
+    related: Option<Arc<Tree>>,
     /// The running scan so far, shown while there is no `tree` yet.
     live: Option<Live>,
     protect: ProtectList,
@@ -83,7 +85,7 @@ impl State {
                 !t.partial && (root.starts_with(&t.root_path) || t.root_path.starts_with(root))
             });
         }
-        self.tree = self.related.as_ref().and_then(|t| t.subtree(root));
+        self.tree = self.related.as_ref().and_then(|t| t.subtree(root)).map(Arc::new);
         self.tree.is_some()
     }
 
@@ -99,7 +101,7 @@ impl State {
             return Some(false);
         }
         state.related = None;
-        state.tree = Some(tree);
+        state.tree = Some(Arc::new(tree));
         Some(true)
     }
 
@@ -252,7 +254,7 @@ pub fn load_cached_scan(root: String, scan_id: u32) -> Option<i64> {
             return state.tree.as_ref().map(|t| t.scanned_at);
         }
     }
-    let cached = previous_scan(Path::new(&root));
+    let cached = previous_scan(Path::new(&root)).map(Arc::new);
     let mut state = STATE.write().unwrap();
     let state = state.for_scan(scan_id)?;
     state.live = None;
@@ -301,7 +303,7 @@ pub fn scan_dir(root: String, scan_id: u32, full: bool, skip_prompting_folders: 
             opts.skip.extend(privacy::prompting_folders(&h));
         }
     }
-    let (progress, show_live, recent) = {
+    let (progress, show_live, recent, loaded) = {
         let mut state = STATE.write().unwrap();
         let Some(state) = state.for_scan(scan_id) else { return };
         state.live = None;
@@ -333,7 +335,9 @@ pub fn scan_dir(root: String, scan_id: u32, full: bool, skip_prompting_folders: 
         } else {
             None
         };
-        (session.progress.clone().unwrap(), state.tree.is_none(), recent)
+        // The tree on screen is the cache of this folder, or fresher.
+        let loaded = state.tree.clone().filter(|t| !full && t.root_path == root);
+        (session.progress.clone().unwrap(), state.tree.is_none(), recent, loaded)
     };
     let start = Instant::now();
     let update = |done: bool, error: Option<String>, live: bool| ScanUpdate {
@@ -363,10 +367,14 @@ pub fn scan_dir(root: String, scan_id: u32, full: bool, skip_prompting_folders: 
                 }
             }
         });
-        let previous = if full { None } else { previous_scan(&root) };
+        let previous = match loaded {
+            Some(tree) => Some(tree),
+            None if !full => previous_scan(&root).map(Arc::new),
+            None => None,
+        };
         opts.live = show_live;
         let r = scan_pool().install(|| {
-            scan::scan_with_recent(&root, &opts, &progress, previous.as_ref(), recent.as_ref())
+            scan::scan_with_recent(&root, &opts, &progress, previous.as_deref(), recent.as_deref())
         });
         finished.store(true, Ordering::Relaxed);
         r
@@ -381,12 +389,15 @@ pub fn scan_dir(root: String, scan_id: u32, full: bool, skip_prompting_folders: 
         // carry no stamp, so the next scan reads them. Only a read lock is
         // held, so the UI keeps browsing meanwhile.
         std::thread::spawn(move || {
-            let state = STATE.read().unwrap();
-            if state.scan.lock().unwrap().id != scan_id {
-                return;
-            }
-            if let Some(tree) = state.tree.as_ref() {
-                save_cache(state.cache_dir.as_deref(), tree);
+            let (tree, dir) = {
+                let state = STATE.read().unwrap();
+                if state.scan.lock().unwrap().id != scan_id {
+                    return;
+                }
+                (state.tree.clone(), state.cache_dir.clone())
+            };
+            if let Some(tree) = tree {
+                save_cache(dir.as_deref(), &tree);
             }
         });
     }
@@ -688,7 +699,7 @@ fn delete_inner(
                 Ok(()) => {
                     let mut state = state.write().unwrap();
                     state.related = None;
-                    if let Some(tree) = state.tree.as_mut() {
+                    if let Some(tree) = state.tree.as_mut().map(Arc::make_mut) {
                         if let Some(id) = tree.find(&target) {
                             let n = &tree.nodes[id as usize];
                             report.freed += n.size as i64;
@@ -709,7 +720,7 @@ fn delete_inner(
         if any_failed.is_none() && removal != Removal::Whole {
             // Small files are not tracked one by one; drop their bucket too.
             let mut state = state.write().unwrap();
-            if let Some(tree) = state.tree.as_mut() {
+            if let Some(tree) = state.tree.as_mut().map(Arc::make_mut) {
                 report.freed += remove_small_files(tree, &path);
             }
         }
@@ -883,7 +894,7 @@ mod tests {
             }
             let tree = scan::scan(&root, &ScanOptions::default(), &ScanProgress::default()).unwrap();
             let state = State {
-                tree: Some(tree),
+                tree: Some(Arc::new(tree)),
                 related: None,
                 scan: Mutex::default(),
                 live: None,
@@ -958,10 +969,10 @@ mod tests {
         let current = state.scan.get_mut().unwrap().begin();
         assert!(progress.cancel.load(Ordering::Relaxed));
         assert!(state.for_scan(old).is_none());
-        let new_tree = e.state.write().unwrap().tree.take().unwrap();
+        let new_tree = Arc::unwrap_or_clone(e.state.write().unwrap().tree.take().unwrap());
         assert_eq!(state.finish_scan(current, Some(new_tree)), Some(true));
 
-        let old_tree = d.state.write().unwrap().tree.take().unwrap();
+        let old_tree = Arc::unwrap_or_clone(d.state.write().unwrap().tree.take().unwrap());
         assert!(state.finish_scan(old, Some(old_tree)).is_none());
         assert_eq!(state.shown().unwrap().0.root_path, e.root());
         assert!(check_deletable(&state, None, &e.root().join("new.bin")).is_ok());
@@ -1200,7 +1211,7 @@ mod tests {
         let (t, pending) = state.shown().unwrap();
         assert_eq!(t.root_path, Path::new("/live"));
         assert_eq!(pending, &[true]);
-        state.tree = Some(Tree { root_path: "/done".into(), ..Default::default() });
+        state.tree = Some(Arc::new(Tree { root_path: "/done".into(), ..Default::default() }));
         let (t, pending) = state.shown().unwrap();
         assert_eq!(t.root_path, Path::new("/done"));
         assert!(pending.is_empty());
@@ -1225,7 +1236,7 @@ mod tests {
     fn remove_small_files_drops_only_the_bucket() {
         let f = Fixture::new(&[("a/big.bin", 2 * MB), ("a/s1", 10), ("a/s2", 10)]);
         let mut state = f.state.write().unwrap();
-        let tree = state.tree.as_mut().unwrap();
+        let tree = Arc::make_mut(state.tree.as_mut().unwrap());
         let a = tree.find(&f.root().join("a")).unwrap();
         let before = tree.get(a).unwrap().size;
         let freed = remove_small_files(tree, &f.root().join("a"));

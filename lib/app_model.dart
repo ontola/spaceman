@@ -558,24 +558,32 @@ class AppModel extends ChangeNotifier {
 
   Future<void> _openDisk() async {
     final request = _scanId;
-    drives = await loadDrives();
+    // The cached scan of the last folder does not need the drives, so read
+    // both at once: listing drives can take a moment on macOS.
+    final listed = loadDrives().then((found) {
+      drives = found;
+      notifyListeners();
+    });
+    final path = await _savedRoot() ?? await listed.then((_) => _defaultRoot());
     if (request != _scanId) return;
-    final path = await _initialRoot();
-    if (request != _scanId) return;
-    await _loadRoot(path);
+    await _loadRoot(path, drivesListed: listed);
   }
 
   /// Still reading the cached scan at startup; there is nothing to say
   /// about the folder yet.
   bool loadingCache = true;
 
-  Future<String> _initialRoot() async {
+  Future<String?> _savedRoot() async {
     try {
       final saved = (await _lastRootFile.readAsString()).trim();
       if (saved.isNotEmpty && Directory(saved).existsSync()) return saved;
     } on FileSystemException {
       // First launch.
     }
+    return null;
+  }
+
+  Future<String> _defaultRoot() async {
     if (Platform.isAndroid) {
       final storage = await androidStorageRoot();
       if (storage != null) return storage;
@@ -598,7 +606,13 @@ class AppModel extends ChangeNotifier {
     await _loadRoot(path, remember: true);
   }
 
-  Future<void> _loadRoot(String path, {bool remember = false}) async {
+  /// [drivesListed] completes once [drives] is known, which the scan's
+  /// progress estimate needs.
+  Future<void> _loadRoot(
+    String path, {
+    bool remember = false,
+    Future<void>? drivesListed,
+  }) async {
     final id = _beginScan();
     root = path;
     _addFolder(path);
@@ -626,6 +640,10 @@ class AppModel extends ChangeNotifier {
     scannedAt = at;
     loadingCache = false;
     if (at != null) _reloadTree();
+    if (drivesListed != null) {
+      notifyListeners();
+      await drivesListed;
+    }
     _startScan(id);
   }
 

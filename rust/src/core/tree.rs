@@ -45,7 +45,23 @@ pub struct Node {
     pub removed: bool,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+/// A file with more than one name (hard link), seen in folder `dir`. Its
+/// space counts only once: for the first of its names in node order, which
+/// is then `counted` and shown in the tree like any other file. Every name
+/// is kept, so a rescan can reuse a folder's listing and still count each
+/// file once.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HardLink {
+    pub dir: NodeId,
+    pub name: Box<str>,
+    pub dev: u64,
+    pub ino: u64,
+    pub size: u64,
+    pub modified: i64,
+    pub counted: bool,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Tree {
     pub root_path: PathBuf,
     /// When the scan finished, in seconds since the Unix epoch.
@@ -57,10 +73,19 @@ pub struct Tree {
     /// Folders that could not be read (capped, see `scan::MAX_UNREADABLE`).
     pub unreadable: Vec<PathBuf>,
     pub nodes: Vec<Node>,
+    /// Hard-linked files, sorted by `dir`.
+    pub links: Vec<HardLink>,
 }
 
 impl Tree {
     pub const ROOT: NodeId = 0;
+
+    /// The hard-linked files seen in folder `dir`.
+    pub fn links_of(&self, dir: NodeId) -> &[HardLink] {
+        let start = self.links.partition_point(|l| l.dir < dir);
+        let len = self.links[start..].partition_point(|l| l.dir == dir);
+        &self.links[start..start + len]
+    }
 
     pub fn get(&self, id: NodeId) -> Option<&Node> {
         self.nodes.get(id as usize).filter(|n| !n.removed)
@@ -140,19 +165,44 @@ impl Tree {
             unreadable: self.unreadable.iter().filter(|p| p.starts_with(path)).cloned().collect(),
             ..Default::default()
         };
-        tree.append_branch(self, id, None);
+        let mut ids = Vec::new();
+        tree.append_branch(self, id, None, (!self.links.is_empty()).then_some(&mut ids));
         tree.nodes[0].name = "".into();
+        // Hard links of the branch, under their new folder ids. One that
+        // was counted elsewhere stays uncounted, as the sizes were.
+        if !self.links.is_empty() {
+            let new_id: std::collections::HashMap<NodeId, NodeId> = ids.into_iter().collect();
+            tree.links = self
+                .links
+                .iter()
+                .filter_map(|l| Some(HardLink { dir: *new_id.get(&l.dir)?, ..l.clone() }))
+                .collect();
+            tree.links.sort_by_key(|l| l.dir);
+        }
         Some(tree)
     }
 
-    pub(super) fn append_branch(&mut self, source: &Tree, id: NodeId, parent: Option<NodeId>) -> NodeId {
+    /// Copies node `id` of `source` and everything below it; returns the new
+    /// id. With `ids`, records each (old id, new id) pair.
+    pub(super) fn append_branch(
+        &mut self,
+        source: &Tree,
+        id: NodeId,
+        parent: Option<NodeId>,
+        mut ids: Option<&mut Vec<(NodeId, NodeId)>>,
+    ) -> NodeId {
         let new_id = self.nodes.len() as NodeId;
         let node = &source.nodes[id as usize];
         self.nodes.push(Node { parent, children: Vec::new(), ..node.clone() });
-        let children = node.children.iter().copied()
-            .filter(|&child| source.get(child).is_some())
-            .map(|child| self.append_branch(source, child, Some(new_id)))
-            .collect();
+        if let Some(ids) = ids.as_deref_mut() {
+            ids.push((id, new_id));
+        }
+        let mut children = Vec::with_capacity(node.children.len());
+        for &child in &node.children {
+            if source.get(child).is_some() {
+                children.push(self.append_branch(source, child, Some(new_id), ids.as_deref_mut()));
+            }
+        }
         self.nodes[new_id as usize].children = children;
         new_id
     }
