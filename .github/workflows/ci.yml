@@ -129,7 +129,9 @@ jobs:
       contents: read
       id-token: write
     env:
-      SIGN: ${{ github.repository == 'ontola/spaceman' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.ref_protected && vars.ARTIFACT_SIGNING_ACCOUNT != '' }}
+      # Signing is on once AZURE_CLIENT_ID is set. From then on, a release
+      # with incomplete signing variables fails instead of going out unsigned.
+      SIGN: ${{ github.repository == 'ontola/spaceman' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.ref_protected && vars.AZURE_CLIENT_ID != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -146,6 +148,16 @@ jobs:
           channel: stable
           cache: true
       - run: flutter build windows --release
+      - name: Check signing configuration
+        if: env.SIGN == 'true'
+        shell: pwsh
+        env:
+          SIGNING_VARIABLES: ${{ toJSON(vars) }}
+        run: |
+          $vars = $env:SIGNING_VARIABLES | ConvertFrom-Json
+          $missing = @('AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'ARTIFACT_SIGNING_ENDPOINT',
+            'ARTIFACT_SIGNING_ACCOUNT', 'ARTIFACT_SIGNING_PROFILE') | Where-Object { !$vars.$_ }
+          if ($missing) { throw "Signing is configured, but these variables are missing: $($missing -join ', ')" }
       - name: Log in to Azure for signing
         if: env.SIGN == 'true'
         uses: azure/login@v2

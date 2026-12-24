@@ -373,7 +373,9 @@ if (!$install -or [IO.Path]::Combine($install, 'SpaceMan.exe') -ne $env:SPACEMAN
 # publishes for the release. Once SpaceMan is signed, only installers from the
 # same publisher may replace it: the same certificate, or (for Artifact
 # Signing, whose certificates renew daily) a Microsoft-issued certificate with
-# the same durable identity EKU, which is unique to the validated organization.
+# the same durable EKU, which is unique to the certificate profile. Ontola's
+# other apps share that profile, so the product name, version and GitHub's
+# SHA-256 for this repository's release are checked below as well.
 $app = Get-AuthenticodeSignature -LiteralPath $env:SPACEMAN_APP
 $signed = $app.Status -eq 'Valid' -and $app.SignerCertificate
 if (!$signed -and $app.Status -ne 'NotSigned') { throw 'Untrusted app.' }

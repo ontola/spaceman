@@ -36,11 +36,18 @@ secret is stored in GitHub. One-time setup:
 
 1. In an Azure subscription, create an Artifact Signing account, complete
    the organization identity validation for Argu B.V. and create a Public
-   Trust certificate profile.
+   Trust certificate profile. Ontola shares one account, validation and
+   profile across its Windows apps. Never delete or recreate the profile:
+   its durable EKU is what installed copies trust for updates.
 2. Create a Microsoft Entra app registration. Give it the *Artifact Signing
    Certificate Profile Signer* role on the account, and add a GitHub
    federated credential for repository `ontola/spaceman`, entity type
-   *Environment*, name `windows-signing`.
+   *Environment*, name `windows-signing`. The repository was created after
+   15 July 2026, so GitHub sends [immutable subject claims](https://blog.github.com/changelog/2026-04-23-immutable-subject-claims-for-github-actions-oidc-tokens/):
+   the subject is
+   `repo:ontola@38978098/spaceman@1428144822:environment:windows-signing`,
+   not `repo:ontola/spaceman:environment:windows-signing`. Confirm it in the
+   repository's OIDC settings before creating the credential.
 3. In the repository settings, create the environment `windows-signing` and
    allow only tags matching `v*`. Protect the `v*` tag namespace with a rule.
 4. Add these repository variables (none of them is secret):
@@ -50,7 +57,9 @@ secret is stored in GitHub. One-time setup:
 
 Only protected release tags in the upstream repository use the environment
 and sign. Pull requests and development builds stay unsigned. Without
-`ARTIFACT_SIGNING_ACCOUNT` a release builds unsigned. When configured, the
+`AZURE_CLIENT_ID` a release builds unsigned; once it is set, a release with
+any of the other variables missing fails instead of shipping unsigned, since
+signed installations refuse unsigned updates. When configured, the
 job signs and verifies SpaceMan.exe before packaging and the installer after
 compilation. A signing failure or a mismatched release tag stops the release.
 See [Microsoft's SignTool reference](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool).
@@ -69,13 +78,15 @@ matching the release. An unsigned installation accepts an unsigned or signed
 installer that matches the digest. Once SpaceMan is signed, the installer must
 carry a valid signature from the same publisher: either the same certificate,
 or a certificate from Microsoft's Artifact Signing CA with the same durable
-identity EKU (`1.3.6.1.4.1.311.97.*`, unique to the identity validation). See
+EKU (`1.3.6.1.4.1.311.97.*`, unique to the certificate profile). Other
+Ontola apps share that profile, so the updater also requires the product name
+SpaceMan and the SHA-256 that GitHub publishes for this repository's release. See
 [Artifact Signing certificate management](https://learn.microsoft.com/azure/artifact-signing/concept-certificate-management). On quit, a separate
 Windows PowerShell process waits for SpaceMan to exit, locks and rechecks the
 installer, then performs an unattended in-place upgrade without restarting
 Windows or closing other apps. Missing verification data, blocked PowerShell
-or a new identity validation requires a manual upgrade. After such a change,
-install the first release signed with the new identity manually.
+or a new certificate profile requires a manual upgrade. After such a change,
+install the first release signed with the new profile manually.
 
 Before enabling automatic installation for a release, test the full sequence
 on a disposable Windows account with two consecutively signed releases.
