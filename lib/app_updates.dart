@@ -370,19 +370,36 @@ $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{2B6E8E87-06E4
 $install = (Get-ItemProperty -LiteralPath $key -Name InstallLocation).InstallLocation
 if (!$install -or [IO.Path]::Combine($install, 'SpaceMan.exe') -ne $env:SPACEMAN_APP) { throw 'Not installed for this user.' }
 # An unsigned SpaceMan accepts an installer that matches the SHA-256 GitHub
-# publishes for the release. Once SpaceMan is signed, only installers signed
-# with the same certificate may replace it.
+# publishes for the release. Once SpaceMan is signed, only installers from the
+# same publisher may replace it: the same certificate, or (for Artifact
+# Signing, whose certificates renew daily) a Microsoft-issued certificate with
+# the same durable EKU, which is unique to the certificate profile. Ontola's
+# other apps share that profile, so the product name, version and GitHub's
+# SHA-256 for this repository's release are checked below as well.
 $app = Get-AuthenticodeSignature -LiteralPath $env:SPACEMAN_APP
 $signed = $app.Status -eq 'Valid' -and $app.SignerCertificate
 if (!$signed -and $app.Status -ne 'NotSigned') { throw 'Untrusted app.' }
+function Get-SpaceManIdentity($certificate) {
+  if ($certificate.Issuer -notmatch '(^|, )O=Microsoft Corporation(,|$)') { return $null }
+  $usages = @($certificate.Extensions |
+    Where-Object { $_ -is [Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension] } |
+    ForEach-Object { $_.EnhancedKeyUsages } | ForEach-Object { $_.Value } |
+    Where-Object { $_.StartsWith('1.3.6.1.4.1.311.97.') -and $_ -ne '1.3.6.1.4.1.311.97.1.0' } |
+    Sort-Object -Unique)
+  if ($usages.Count -eq 0) { return $null }
+  return $usages -join ','
+}
 ''';
 
 const _checkPackage = r'''
 $file = $env:SPACEMAN_SETUP
 $setup = Get-AuthenticodeSignature -LiteralPath $file
 if ($signed) {
-  if ($setup.Status -ne 'Valid' -or !$setup.SignerCertificate -or
-      $setup.SignerCertificate.Thumbprint -ne $app.SignerCertificate.Thumbprint) { throw 'Untrusted publisher.' }
+  if ($setup.Status -ne 'Valid' -or !$setup.SignerCertificate) { throw 'Untrusted publisher.' }
+  if ($setup.SignerCertificate.Thumbprint -ne $app.SignerCertificate.Thumbprint) {
+    $identity = Get-SpaceManIdentity $app.SignerCertificate
+    if (!$identity -or $identity -cne (Get-SpaceManIdentity $setup.SignerCertificate)) { throw 'Untrusted publisher.' }
+  }
 } elseif ($setup.Status -ne 'NotSigned' -and $setup.Status -ne 'Valid') { throw 'Damaged installer.' }
 if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $env:SPACEMAN_SHA256) { throw 'Unexpected installer hash.' }
 $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($file)

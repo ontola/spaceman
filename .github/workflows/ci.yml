@@ -119,9 +119,19 @@ jobs:
           path: SpaceMan-macOS.dmg
 
   windows:
-    # A dedicated signing runner must only be available to protected release
-    # tags in the upstream repository. Pull requests always use a hosted VM.
-    runs-on: ${{ github.repository == 'ontola/spaceman' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.ref_protected && vars.WINDOWS_SIGNING_RUNNER || 'windows-latest' }}
+    runs-on: windows-latest
+    # Protected release tags in the upstream repository run in the
+    # windows-signing environment. Only that environment can log in to Azure
+    # Artifact Signing (its federated credential names it), and its variables
+    # hold the signing account. Restrict the environment to v* tags.
+    environment: ${{ github.repository == 'ontola/spaceman' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.ref_protected && 'windows-signing' || '' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # Signing is on once AZURE_CLIENT_ID is set. From then on, a release
+      # with incomplete signing variables fails instead of going out unsigned.
+      SIGN: ${{ github.repository == 'ontola/spaceman' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.ref_protected && vars.AZURE_CLIENT_ID != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -138,26 +148,63 @@ jobs:
           channel: stable
           cache: true
       - run: flutter build windows --release
+      - name: Check signing configuration
+        if: env.SIGN == 'true'
+        shell: pwsh
+        env:
+          SIGNING_VARIABLES: ${{ toJSON(vars) }}
+        run: |
+          $vars = $env:SIGNING_VARIABLES | ConvertFrom-Json
+          $missing = @('AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'ARTIFACT_SIGNING_ENDPOINT',
+            'ARTIFACT_SIGNING_ACCOUNT', 'ARTIFACT_SIGNING_PROFILE') | Where-Object { !$vars.$_ }
+          if ($missing) { throw "Signing is configured, but these variables are missing: $($missing -join ', ')" }
+      - name: Log in to Azure for signing
+        if: env.SIGN == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      # The Artifact Signing dlib runs on .NET 10.
+      - if: env.SIGN == 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Prepare Artifact Signing
+        if: env.SIGN == 'true'
+        shell: pwsh
+        env:
+          ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'artifact-signing'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $package = Join-Path $dir 'client.zip'
+          Invoke-WebRequest -Uri 'https://api.nuget.org/v3-flatcontainer/microsoft.artifactsigning.client/1.0.151/microsoft.artifactsigning.client.1.0.151.nupkg' -OutFile $package
+          Expand-Archive -LiteralPath $package -DestinationPath $dir
+          # Only the Azure CLI login from the step above may sign.
+          @{
+            Endpoint = $env:ENDPOINT
+            CodeSigningAccountName = $env:ACCOUNT
+            CertificateProfileName = $env:PROFILE
+            ExcludeCredentials = @('EnvironmentCredential', 'ManagedIdentityCredential', 'WorkloadIdentityCredential',
+              'SharedTokenCacheCredential', 'VisualStudioCredential', 'VisualStudioCodeCredential',
+              'AzurePowerShellCredential', 'AzureDeveloperCliCredential', 'InteractiveBrowserCredential')
+          } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dir 'metadata.json')
       - name: Package Windows installer and portable ZIP
         shell: pwsh
         env:
           RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
-          SIGNING_RUNNER: ${{ vars.WINDOWS_SIGNING_RUNNER }}
-          SIGNING_THUMBPRINT: ${{ vars.WINDOWS_SIGNING_THUMBPRINT }}
-          PROTECTED_TAG: ${{ github.repository == 'ontola/spaceman' && github.event_name == 'push' && github.ref_protected }}
         run: |
           $arguments = @{}
-          if ($env:RELEASE_TAG) {
-            $arguments.ReleaseTag = $env:RELEASE_TAG
-            if ($env:SIGNING_RUNNER -or $env:SIGNING_THUMBPRINT) {
-              if ($env:PROTECTED_TAG -ne 'true' -or !$env:SIGNING_RUNNER -or !$env:SIGNING_THUMBPRINT) {
-                throw 'Signing requires a protected release tag, runner and certificate thumbprint.'
-              }
-              $arguments.SigningThumbprint = $env:SIGNING_THUMBPRINT
-            }
+          if ($env:RELEASE_TAG) { $arguments.ReleaseTag = $env:RELEASE_TAG }
+          if ($env:SIGN -eq 'true') {
+            $dir = Join-Path $env:RUNNER_TEMP 'artifact-signing'
+            $arguments.SigningMetadata = Join-Path $dir 'metadata.json'
+            $arguments.SigningDlib = Join-Path $dir 'bin\x64\Azure.CodeSigning.Dlib.dll'
           }
           if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
-            if ($arguments.SigningThumbprint) { throw 'Preinstall Inno Setup on the signing runner.' }
             choco install innosetup -y --no-progress
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
