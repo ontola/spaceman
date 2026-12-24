@@ -5,7 +5,9 @@
 
 import 'api/performance.dart';
 import 'api/spaceman.dart';
+import 'api/startup.dart';
 import 'core/performance.dart';
+import 'core/startup.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -71,7 +73,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 2093343326;
+  int get rustContentHash => 381833115;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -149,6 +151,13 @@ abstract class RustLibApi extends BaseApi {
   });
 
   PlatformInt64? crateApiSpacemanScannedAt();
+
+  Future<void> crateApiStartupSetStartupItemEnabled({
+    required String id,
+    required bool enabled,
+  });
+
+  Future<List<StartupItem>> crateApiStartupStartupItems();
 
   Future<List<SuggestionView>> crateApiSpacemanSuggestions();
 
@@ -779,6 +788,68 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "scanned_at", argNames: []);
 
   @override
+  Future<void> crateApiStartupSetStartupItemEnabled({
+    required String id,
+    required bool enabled,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(id, serializer);
+          sse_encode_bool(enabled, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 23,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiStartupSetStartupItemEnabledConstMeta,
+        argValues: [id, enabled],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiStartupSetStartupItemEnabledConstMeta =>
+      const TaskConstMeta(
+        debugName: "set_startup_item_enabled",
+        argNames: ["id", "enabled"],
+      );
+
+  @override
+  Future<List<StartupItem>> crateApiStartupStartupItems() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 24,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_startup_item,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiStartupStartupItemsConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiStartupStartupItemsConstMeta =>
+      const TaskConstMeta(debugName: "startup_items", argNames: []);
+
+  @override
   Future<List<SuggestionView>> crateApiSpacemanSuggestions() {
     return handler.executeNormal(
       NormalTask(
@@ -787,7 +858,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 25,
             port: port_,
           );
         },
@@ -812,7 +883,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(path, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 24)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 26)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -834,7 +905,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 25)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_String,
@@ -1129,6 +1200,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<StartupFlag> dco_decode_list_startup_flag(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_startup_flag).toList();
+  }
+
+  @protected
+  List<StartupItem> dco_decode_list_startup_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_startup_item).toList();
+  }
+
+  @protected
   List<SuggestionView> dco_decode_list_suggestion_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_suggestion_view).toList();
@@ -1286,6 +1369,55 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  StartupFlag dco_decode_startup_flag(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return StartupFlag.values[raw as int];
+  }
+
+  @protected
+  StartupItem dco_decode_startup_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 15)
+      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
+    return StartupItem(
+      id: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      command: dco_decode_String(arr[2]),
+      program: dco_decode_opt_String(arr[3]),
+      location: dco_decode_String(arr[4]),
+      kind: dco_decode_startup_kind(arr[5]),
+      scope: dco_decode_startup_scope(arr[6]),
+      trigger: dco_decode_startup_trigger(arr[7]),
+      publisher: dco_decode_opt_String(arr[8]),
+      enabled: dco_decode_bool(arr[9]),
+      canToggle: dco_decode_bool(arr[10]),
+      needsAdmin: dco_decode_bool(arr[11]),
+      flags: dco_decode_list_startup_flag(arr[12]),
+      running: dco_decode_u_32(arr[13]),
+      memoryBytes: dco_decode_u_64(arr[14]),
+    );
+  }
+
+  @protected
+  StartupKind dco_decode_startup_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return StartupKind.values[raw as int];
+  }
+
+  @protected
+  StartupScope dco_decode_startup_scope(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return StartupScope.values[raw as int];
+  }
+
+  @protected
+  StartupTrigger dco_decode_startup_trigger(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return StartupTrigger.values[raw as int];
+  }
+
+  @protected
   SuggestionCategory dco_decode_suggestion_category(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return SuggestionCategory.values[raw as int];
@@ -1311,6 +1443,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int dco_decode_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
+  }
+
+  @protected
+  BigInt dco_decode_u_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeU64(raw);
   }
 
   @protected
@@ -1662,6 +1800,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<StartupFlag> sse_decode_list_startup_flag(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <StartupFlag>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_startup_flag(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<StartupItem> sse_decode_list_startup_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <StartupItem>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_startup_item(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<SuggestionView> sse_decode_list_suggestion_view(
     SseDeserializer deserializer,
   ) {
@@ -1927,6 +2089,71 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  StartupFlag sse_decode_startup_flag(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return StartupFlag.values[inner];
+  }
+
+  @protected
+  StartupItem sse_decode_startup_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_command = sse_decode_String(deserializer);
+    var var_program = sse_decode_opt_String(deserializer);
+    var var_location = sse_decode_String(deserializer);
+    var var_kind = sse_decode_startup_kind(deserializer);
+    var var_scope = sse_decode_startup_scope(deserializer);
+    var var_trigger = sse_decode_startup_trigger(deserializer);
+    var var_publisher = sse_decode_opt_String(deserializer);
+    var var_enabled = sse_decode_bool(deserializer);
+    var var_canToggle = sse_decode_bool(deserializer);
+    var var_needsAdmin = sse_decode_bool(deserializer);
+    var var_flags = sse_decode_list_startup_flag(deserializer);
+    var var_running = sse_decode_u_32(deserializer);
+    var var_memoryBytes = sse_decode_u_64(deserializer);
+    return StartupItem(
+      id: var_id,
+      name: var_name,
+      command: var_command,
+      program: var_program,
+      location: var_location,
+      kind: var_kind,
+      scope: var_scope,
+      trigger: var_trigger,
+      publisher: var_publisher,
+      enabled: var_enabled,
+      canToggle: var_canToggle,
+      needsAdmin: var_needsAdmin,
+      flags: var_flags,
+      running: var_running,
+      memoryBytes: var_memoryBytes,
+    );
+  }
+
+  @protected
+  StartupKind sse_decode_startup_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return StartupKind.values[inner];
+  }
+
+  @protected
+  StartupScope sse_decode_startup_scope(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return StartupScope.values[inner];
+  }
+
+  @protected
+  StartupTrigger sse_decode_startup_trigger(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return StartupTrigger.values[inner];
+  }
+
+  @protected
   SuggestionCategory sse_decode_suggestion_category(
     SseDeserializer deserializer,
   ) {
@@ -1958,6 +2185,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int sse_decode_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint32();
+  }
+
+  @protected
+  BigInt sse_decode_u_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getBigUint64();
   }
 
   @protected
@@ -2305,6 +2538,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_startup_flag(
+    List<StartupFlag> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_startup_flag(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_startup_item(
+    List<StartupItem> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_startup_item(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_suggestion_view(
     List<SuggestionView> self,
     SseSerializer serializer,
@@ -2511,6 +2768,53 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_startup_flag(StartupFlag self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_startup_item(StartupItem self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.command, serializer);
+    sse_encode_opt_String(self.program, serializer);
+    sse_encode_String(self.location, serializer);
+    sse_encode_startup_kind(self.kind, serializer);
+    sse_encode_startup_scope(self.scope, serializer);
+    sse_encode_startup_trigger(self.trigger, serializer);
+    sse_encode_opt_String(self.publisher, serializer);
+    sse_encode_bool(self.enabled, serializer);
+    sse_encode_bool(self.canToggle, serializer);
+    sse_encode_bool(self.needsAdmin, serializer);
+    sse_encode_list_startup_flag(self.flags, serializer);
+    sse_encode_u_32(self.running, serializer);
+    sse_encode_u_64(self.memoryBytes, serializer);
+  }
+
+  @protected
+  void sse_encode_startup_kind(StartupKind self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_startup_scope(StartupScope self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_startup_trigger(
+    StartupTrigger self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_suggestion_category(
     SuggestionCategory self,
     SseSerializer serializer,
@@ -2537,6 +2841,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_u_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint32(self);
+  }
+
+  @protected
+  void sse_encode_u_64(BigInt self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putBigUint64(self);
   }
 
   @protected

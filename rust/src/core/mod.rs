@@ -8,4 +8,5 @@ pub mod privacy;
 pub mod protect;
 pub mod rules;
 pub mod scan;
+pub mod startup;
 pub mod tree;

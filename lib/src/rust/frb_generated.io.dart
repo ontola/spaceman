@@ -5,7 +5,9 @@
 
 import 'api/performance.dart';
 import 'api/spaceman.dart';
+import 'api/startup.dart';
 import 'core/performance.dart';
+import 'core/startup.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -141,6 +143,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ProcessResourceLoad> dco_decode_list_process_resource_load(dynamic raw);
 
   @protected
+  List<StartupFlag> dco_decode_list_startup_flag(dynamic raw);
+
+  @protected
+  List<StartupItem> dco_decode_list_startup_item(dynamic raw);
+
+  @protected
   List<SuggestionView> dco_decode_list_suggestion_view(dynamic raw);
 
   @protected
@@ -189,6 +197,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ScanUpdate dco_decode_scan_update(dynamic raw);
 
   @protected
+  StartupFlag dco_decode_startup_flag(dynamic raw);
+
+  @protected
+  StartupItem dco_decode_startup_item(dynamic raw);
+
+  @protected
+  StartupKind dco_decode_startup_kind(dynamic raw);
+
+  @protected
+  StartupScope dco_decode_startup_scope(dynamic raw);
+
+  @protected
+  StartupTrigger dco_decode_startup_trigger(dynamic raw);
+
+  @protected
   SuggestionCategory dco_decode_suggestion_category(dynamic raw);
 
   @protected
@@ -196,6 +219,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int dco_decode_u_32(dynamic raw);
+
+  @protected
+  BigInt dco_decode_u_64(dynamic raw);
 
   @protected
   int dco_decode_u_8(dynamic raw);
@@ -330,6 +356,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<StartupFlag> sse_decode_list_startup_flag(SseDeserializer deserializer);
+
+  @protected
+  List<StartupItem> sse_decode_list_startup_item(SseDeserializer deserializer);
+
+  @protected
   List<SuggestionView> sse_decode_list_suggestion_view(
     SseDeserializer deserializer,
   );
@@ -390,6 +422,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ScanUpdate sse_decode_scan_update(SseDeserializer deserializer);
 
   @protected
+  StartupFlag sse_decode_startup_flag(SseDeserializer deserializer);
+
+  @protected
+  StartupItem sse_decode_startup_item(SseDeserializer deserializer);
+
+  @protected
+  StartupKind sse_decode_startup_kind(SseDeserializer deserializer);
+
+  @protected
+  StartupScope sse_decode_startup_scope(SseDeserializer deserializer);
+
+  @protected
+  StartupTrigger sse_decode_startup_trigger(SseDeserializer deserializer);
+
+  @protected
   SuggestionCategory sse_decode_suggestion_category(
     SseDeserializer deserializer,
   );
@@ -399,6 +446,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
+
+  @protected
+  BigInt sse_decode_u_64(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_8(SseDeserializer deserializer);
@@ -563,6 +613,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_startup_flag(
+    List<StartupFlag> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_startup_item(
+    List<StartupItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_suggestion_view(
     List<SuggestionView> self,
     SseSerializer serializer,
@@ -641,6 +703,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_scan_update(ScanUpdate self, SseSerializer serializer);
 
   @protected
+  void sse_encode_startup_flag(StartupFlag self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_startup_item(StartupItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_startup_kind(StartupKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_startup_scope(StartupScope self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_startup_trigger(
+    StartupTrigger self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_suggestion_category(
     SuggestionCategory self,
     SseSerializer serializer,
@@ -654,6 +734,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_64(BigInt self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_8(int self, SseSerializer serializer);

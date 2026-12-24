@@ -16,6 +16,7 @@ import 'screens/cleanup.dart';
 import 'screens/explorer.dart';
 import 'screens/performance.dart';
 import 'screens/protected.dart';
+import 'screens/startup.dart';
 import 'widgets/fly_to.dart';
 import 'widgets/help.dart';
 import 'widgets/logo.dart';
@@ -205,6 +206,12 @@ class _HomePageState extends State<HomePage> {
     // Android keeps apps out of reach of the file scan; see AppsScreen.
     if (AppModel.onAndroid)
       (icon: Icons.apps_outlined, active: Icons.apps, label: 'Apps'),
+    if (AppModel.hasStartup)
+      (
+        icon: Icons.rocket_launch_outlined,
+        active: Icons.rocket_launch,
+        label: 'Startup',
+      ),
   ];
 
   @override
@@ -251,6 +258,7 @@ class _HomePageState extends State<HomePage> {
           1 => CleanupScreen(key: ValueKey(model.root), model: model),
           2 => ProtectedScreen(model: model),
           AppModel.performanceTab => performance(),
+          _ when AppModel.hasStartup => const StartupScreen(),
           _ => AppsScreen(model: model),
         };
         final cleanupBadge = model.suggestions.isEmpty
@@ -271,7 +279,7 @@ class _HomePageState extends State<HomePage> {
                 final body = Column(
                   children: [
                     UpdateBanner(model: model),
-                    if (model.tab != AppModel.performanceTab) ...[
+                    if (!model.systemTab) ...[
                       ScanHeader(model: model, wide: wide),
                       const Divider(height: 1),
                     ],

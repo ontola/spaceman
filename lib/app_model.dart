@@ -210,7 +210,8 @@ class AppModel extends ChangeNotifier {
     }
   }
 
-  /// The tab that is shown: Explore, Clean up, Do not touch, Performance, Apps.
+  /// The tab that is shown: Explore, Clean up, Do not touch, Performance,
+  /// then Apps on Android or Startup on desktops.
   int tab = 0;
 
   void showTab(int i) {
@@ -227,13 +228,25 @@ class AppModel extends ChangeNotifier {
   static const performanceTab = 3;
   static const appsTab = 4;
 
+  /// Desktops only, where Android has its Apps tab.
+  static const startupTab = 4;
+
+  /// Programs that start at login can be listed and switched here.
+  static bool get hasStartup =>
+      !onAndroid &&
+      (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
+
+  /// Tabs about the whole computer rather than the scanned place.
+  bool get systemTab =>
+      tab == performanceTab || (tab == startupTab && hasStartup);
+
   /// The open tab, by its label, for feedback.
   String get screenName => switch (tab) {
     0 => 'Explore',
     1 => 'Clean up',
     2 => 'Do not touch',
     performanceTab => 'Performance',
-    _ => 'Apps',
+    _ => onAndroid ? 'Apps' : 'Startup',
   };
 
   /// Android: whether SpaceMan may read app sizes (usage access), unknown
@@ -301,7 +314,8 @@ class AppModel extends ChangeNotifier {
     final directory = await getApplicationSupportDirectory();
     _configDir = directory.path;
     await preferences.load(directory);
-    if (preferences.tab <= (onAndroid ? appsTab : performanceTab)) {
+    if (preferences.tab <=
+        (onAndroid ? appsTab : (hasStartup ? startupTab : performanceTab))) {
       tab = preferences.tab;
     }
     performance.retention = Duration(minutes: preferences.retentionMinutes);
