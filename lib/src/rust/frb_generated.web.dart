@@ -118,6 +118,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
+  ItemImpact dco_decode_item_impact(dynamic raw);
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
@@ -131,6 +134,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<GpuLoad> dco_decode_list_gpu_load(dynamic raw);
+
+  @protected
+  List<ItemImpact> dco_decode_list_item_impact(dynamic raw);
 
   @protected
   List<NodeView> dco_decode_list_node_view(dynamic raw);
@@ -152,6 +158,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SuggestionView> dco_decode_list_suggestion_view(dynamic raw);
+
+  @protected
+  LoginImpact dco_decode_login_impact(dynamic raw);
 
   @protected
   NodeView dco_decode_node_view(dynamic raw);
@@ -325,6 +334,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
+  ItemImpact sse_decode_item_impact(SseDeserializer deserializer);
+
+  @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
@@ -340,6 +352,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<GpuLoad> sse_decode_list_gpu_load(SseDeserializer deserializer);
+
+  @protected
+  List<ItemImpact> sse_decode_list_item_impact(SseDeserializer deserializer);
 
   @protected
   List<NodeView> sse_decode_list_node_view(SseDeserializer deserializer);
@@ -367,6 +382,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SuggestionView> sse_decode_list_suggestion_view(
     SseDeserializer deserializer,
   );
+
+  @protected
+  LoginImpact sse_decode_login_impact(SseDeserializer deserializer);
 
   @protected
   NodeView sse_decode_node_view(SseDeserializer deserializer);
@@ -573,6 +591,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
+  void sse_encode_item_impact(ItemImpact self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
@@ -592,6 +613,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_gpu_load(List<GpuLoad> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_item_impact(
+    List<ItemImpact> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_node_view(List<NodeView> self, SseSerializer serializer);
@@ -631,6 +658,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     List<SuggestionView> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_login_impact(LoginImpact self, SseSerializer serializer);
 
   @protected
   void sse_encode_node_view(NodeView self, SseSerializer serializer);

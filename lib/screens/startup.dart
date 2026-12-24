@@ -10,6 +10,7 @@ import '../format.dart';
 import '../platform.dart';
 import '../src/rust/api/startup.dart' as core;
 import '../src/rust/core/startup.dart';
+import '../startup_impact.dart';
 
 /// Programs that start by themselves when the user logs in: who made them,
 /// what they use right now, and a switch to keep them from starting.
@@ -21,7 +22,15 @@ class StartupScreen extends StatefulWidget {
     super.key,
     this.load = core.startupItems,
     this.setEnabled = _setEnabled,
+    this.impacts,
+    this.onMeasureAtLogin,
   });
+
+  /// Startup cost at recent logins, when SpaceMan measures it.
+  final StartupImpacts? impacts;
+
+  /// Turns on starting SpaceMan at login, so the next login gets measured.
+  final VoidCallback? onMeasureAtLogin;
 
   final Future<List<StartupItem>> Function() load;
   final Future<void> Function(String id, bool enabled) setEnabled;
@@ -105,12 +114,30 @@ class _StartupScreenState extends State<StartupScreen> {
       for (final i in items)
         if (i.trigger != StartupTrigger.login) i,
     ];
+    final impacts = widget.impacts;
+    if (impacts == null) return _list(items, atLogin, later);
+    return ListenableBuilder(
+      listenable: impacts,
+      builder: (context, _) => _list(items, atLogin, later),
+    );
+  }
+
+  Widget _list(
+    List<StartupItem> items,
+    List<StartupItem> atLogin,
+    List<StartupItem> later,
+  ) {
     return RefreshIndicator(
       onRefresh: _refresh,
       child: ListView(
         padding: const EdgeInsets.only(bottom: 16),
         children: [
           _Summary(items: atLogin, loading: _loading, onRefresh: _refresh),
+          if (widget.impacts case final impacts?)
+            _ImpactStatus(
+              impacts: impacts,
+              onMeasureAtLogin: widget.onMeasureAtLogin,
+            ),
           if (items.isEmpty)
             const Padding(
               padding: EdgeInsets.all(32),
@@ -132,6 +159,7 @@ class _StartupScreenState extends State<StartupScreen> {
     item: item,
     busy: _busy.contains(item.id),
     switched: _switched.contains(item.id),
+    cost: widget.impacts?.costOf(item.id),
     onChanged: (on) => _toggle(item, on),
   );
 }
@@ -203,6 +231,62 @@ class _Summary extends StatelessWidget {
   }
 }
 
+/// Whether startup impact has been measured, and how to get it measured.
+class _ImpactStatus extends StatelessWidget {
+  const _ImpactStatus({required this.impacts, this.onMeasureAtLogin});
+
+  final StartupImpacts impacts;
+  final VoidCallback? onMeasureAtLogin;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final logins = impacts.recordings.length;
+    final String text;
+    if (impacts.pendingAt != null) {
+      text =
+          'Measuring what each app costs at this login. '
+          'Results show here about two minutes after you logged in.';
+    } else if (logins == 0) {
+      text =
+          'Startup impact is measured in the first two minutes after you '
+          'log in, when SpaceMan starts with your computer.';
+    } else {
+      text =
+          'Startup impact: CPU and disk use in the first two minutes after '
+          '${logins == 1 ? 'the last login' : 'the last $logins logins'}.';
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 12, 8),
+      child: Row(
+        children: [
+          Icon(
+            Icons.timer_outlined,
+            size: 18,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text, style: theme.textTheme.bodySmall)),
+          if (logins == 0 &&
+              impacts.pendingAt == null &&
+              onMeasureAtLogin != null)
+            TextButton(
+              onPressed: onMeasureAtLogin,
+              child: const Text('Start SpaceMan at login'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// CPU time in words: "0.4 s", "41 s", "3 min".
+String formatCpuTime(int ms) {
+  if (ms < 10 * 1000) return '${(ms / 1000).toStringAsFixed(1)} s';
+  if (ms < 120 * 1000) return '${(ms / 1000).round()} s';
+  return '${(ms / 60000).round()} min';
+}
+
 class _Label extends StatelessWidget {
   const _Label(this.text);
   final String text;
@@ -254,9 +338,11 @@ class _StartupRow extends StatelessWidget {
     required this.busy,
     required this.switched,
     required this.onChanged,
+    this.cost,
   });
 
   final StartupItem item;
+  final ItemStartupCost? cost;
   final bool busy;
   final bool switched;
   final ValueChanged<bool> onChanged;
@@ -274,6 +360,14 @@ class _StartupRow extends StatelessWidget {
       if (item.trigger == StartupTrigger.periodic) 'on a schedule',
       if (item.trigger == StartupTrigger.onDemand) 'when needed',
     ].join(' · ');
+    final usage = item.running == 0
+        ? null
+        : [
+            'CPU ${item.cpuPercent < 1 && item.cpuPercent > 0 ? '<1' : item.cpuPercent.round()}% now',
+            '${formatCpuTime(item.cpuMs.toInt())} CPU since it started',
+            if (item.ioBytes > BigInt.zero)
+              '${formatBytes(item.ioBytes.toInt())} read and written',
+          ].join(' · ');
     final memory = item.running > 0
         ? formatBytes(item.memoryBytes.toInt())
         : 'Not running';
@@ -305,6 +399,9 @@ class _StartupRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(details, style: muted, overflow: TextOverflow.ellipsis),
+            if (usage != null)
+              Text(usage, style: muted, overflow: TextOverflow.ellipsis),
+            if (cost case final cost?) _ImpactLine(cost: cost),
             for (final f in item.flags)
               Text(
                 startupFlagLabel(f),
@@ -378,6 +475,51 @@ class _StartupRow extends StatelessWidget {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ImpactLine extends StatelessWidget {
+  const _ImpactLine({required this.cost});
+
+  final ItemStartupCost cost;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final impact = cost.impact;
+    final color = switch (impact) {
+      StartupImpact.high => scheme.error,
+      StartupImpact.medium => scheme.tertiary,
+      StartupImpact.low => scheme.onSurfaceVariant,
+    };
+    final logins = cost.readings.length == 1
+        ? 'the last login'
+        : '${cost.readings.length} of the last ${cost.logins} logins';
+    return Tooltip(
+      message:
+          'Typical at $logins: ${formatCpuTime(cost.cpuMs)} CPU and '
+          '${formatBytes(cost.ioBytes)} of disk use in the first two '
+          'minutes, started ${cost.startedAfter} s after logging in.',
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: impact.label,
+              style: TextStyle(color: color, fontWeight: FontWeight.w600),
+            ),
+            TextSpan(
+              text:
+                  ' · ${formatCpuTime(cost.cpuMs)} CPU, '
+                  '${formatBytes(cost.ioBytes)} at login',
+            ),
+          ],
+        ),
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: scheme.onSurfaceVariant,
         ),
       ),
     );

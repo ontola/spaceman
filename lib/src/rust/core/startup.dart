@@ -7,6 +7,67 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+class ItemImpact {
+  final String id;
+  final BigInt cpuMs;
+  final BigInt ioBytes;
+
+  /// Seconds between the login and its first process.
+  final int startedAfterSecs;
+
+  const ItemImpact({
+    required this.id,
+    required this.cpuMs,
+    required this.ioBytes,
+    required this.startedAfterSecs,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      cpuMs.hashCode ^
+      ioBytes.hashCode ^
+      startedAfterSecs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ItemImpact &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          cpuMs == other.cpuMs &&
+          ioBytes == other.ioBytes &&
+          startedAfterSecs == other.startedAfterSecs;
+}
+
+/// What startup items used in the first minutes after a login.
+class LoginImpact {
+  /// When the session started, in Unix seconds.
+  final PlatformInt64 loginAt;
+
+  /// How long after the login this was measured, in seconds.
+  final int windowSecs;
+  final List<ItemImpact> items;
+
+  const LoginImpact({
+    required this.loginAt,
+    required this.windowSecs,
+    required this.items,
+  });
+
+  @override
+  int get hashCode => loginAt.hashCode ^ windowSecs.hashCode ^ items.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LoginImpact &&
+          runtimeType == other.runtimeType &&
+          loginAt == other.loginAt &&
+          windowSecs == other.windowSecs &&
+          items == other.items;
+}
+
 /// Facts worth a second look. None of these say an item is harmful.
 enum StartupFlag {
   /// The program it would start is not there any more.
@@ -51,6 +112,19 @@ class StartupItem {
   /// Memory those processes use now, in bytes.
   final BigInt memoryBytes;
 
+  /// Share of the whole machine's CPU they use now, 0 to 100.
+  final double cpuPercent;
+
+  /// CPU time they used since they started, in milliseconds.
+  final BigInt cpuMs;
+
+  /// Bytes they read and wrote since they started. On Windows this
+  /// includes network and device I/O.
+  final BigInt ioBytes;
+
+  /// When the first of them started, in Unix seconds.
+  final PlatformInt64? startedAt;
+
   const StartupItem({
     required this.id,
     required this.name,
@@ -67,6 +141,10 @@ class StartupItem {
     required this.flags,
     required this.running,
     required this.memoryBytes,
+    required this.cpuPercent,
+    required this.cpuMs,
+    required this.ioBytes,
+    this.startedAt,
   });
 
   @override
@@ -85,7 +163,11 @@ class StartupItem {
       needsAdmin.hashCode ^
       flags.hashCode ^
       running.hashCode ^
-      memoryBytes.hashCode;
+      memoryBytes.hashCode ^
+      cpuPercent.hashCode ^
+      cpuMs.hashCode ^
+      ioBytes.hashCode ^
+      startedAt.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -106,7 +188,11 @@ class StartupItem {
           needsAdmin == other.needsAdmin &&
           flags == other.flags &&
           running == other.running &&
-          memoryBytes == other.memoryBytes;
+          memoryBytes == other.memoryBytes &&
+          cpuPercent == other.cpuPercent &&
+          cpuMs == other.cpuMs &&
+          ioBytes == other.ioBytes &&
+          startedAt == other.startedAt;
 }
 
 /// Where an item is registered.

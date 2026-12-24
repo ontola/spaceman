@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spaceman/screens/startup.dart';
 import 'package:spaceman/src/rust/core/startup.dart';
+import 'package:spaceman/startup_impact.dart';
 
 StartupItem item(
   String name, {
@@ -30,12 +31,17 @@ StartupItem item(
   flags: flags,
   running: running,
   memoryBytes: BigInt.from(memory),
+  cpuPercent: running > 0 ? 2.4 : 0,
+  cpuMs: BigInt.from(running > 0 ? 41000 : 0),
+  ioBytes: BigInt.from(running > 0 ? 120 * 1000 * 1000 : 0),
 );
 
 void main() {
   late List<StartupItem> items;
   late List<(String, bool)> switched;
   Object? failure;
+
+  StartupImpacts? impacts;
 
   Future<void> pump(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1600, 1000);
@@ -45,6 +51,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: StartupScreen(
+            impacts: impacts,
             load: () async => List.of(items),
             setEnabled: (id, on) async {
               if (failure != null) throw failure!;
@@ -69,6 +76,7 @@ void main() {
   }
 
   setUp(() {
+    impacts = null;
     switched = [];
     failure = null;
     items = [
@@ -96,6 +104,12 @@ void main() {
     expect(find.text('Chat'), findsOne);
     expect(find.textContaining('Chat Inc.'), findsOne);
     expect(find.text('300 MB'), findsOne);
+    expect(
+      find.text(
+        'CPU 2% now · 41 s CPU since it started · 120 MB read and written',
+      ),
+      findsOne,
+    );
     expect(find.text('Not running'), findsNWidgets(3));
     expect(find.text('Program is missing'), findsOne);
     expect(find.text('Runs from a temporary or downloads folder'), findsOne);
@@ -143,5 +157,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SnackBar), findsNothing);
     expect(switched, isEmpty);
+  });
+
+  testWidgets('shows startup impact from measured logins', (tester) async {
+    impacts = StartupImpacts()
+      ..recordings = [
+        ImpactRecording(
+          loginAt: 2000,
+          windowSecs: 120,
+          items: {'id-Chat': (cpuMs: 4200, ioBytes: 50000000, startedAfter: 6)},
+        ),
+        ImpactRecording(loginAt: 1000, windowSecs: 130, items: {}),
+      ];
+    await pump(tester);
+    expect(find.textContaining('the last 2 logins'), findsOne);
+    expect(find.text('High impact · 4.2 s CPU, 50.0 MB at login'), findsOne);
   });
 }

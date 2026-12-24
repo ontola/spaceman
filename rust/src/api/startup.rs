@@ -12,3 +12,15 @@ pub fn startup_items() -> Vec<StartupItem> {
 pub fn set_startup_item_enabled(id: String, enabled: bool) -> anyhow::Result<()> {
     crate::core::startup::set_enabled(&id, enabled)
 }
+
+pub use crate::core::startup::{ItemImpact, LoginImpact};
+
+/// When the current login session started, in Unix seconds.
+pub fn startup_login_at() -> i64 {
+    crate::core::startup::login_at()
+}
+
+/// What startup items used since the login; see `core::startup`.
+pub fn startup_login_impact() -> LoginImpact {
+    crate::core::startup::login_impact()
+}

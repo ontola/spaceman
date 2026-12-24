@@ -73,7 +73,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 381833115;
+  int get rustContentHash => -783656177;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -158,6 +158,10 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<List<StartupItem>> crateApiStartupStartupItems();
+
+  Future<PlatformInt64> crateApiStartupStartupLoginAt();
+
+  Future<LoginImpact> crateApiStartupStartupLoginImpact();
 
   Future<List<SuggestionView>> crateApiSpacemanSuggestions();
 
@@ -850,7 +854,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "startup_items", argNames: []);
 
   @override
-  Future<List<SuggestionView>> crateApiSpacemanSuggestions() {
+  Future<PlatformInt64> crateApiStartupStartupLoginAt() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -859,6 +863,60 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             generalizedFrbRustBinding,
             serializer,
             funcId: 25,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiStartupStartupLoginAtConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiStartupStartupLoginAtConstMeta =>
+      const TaskConstMeta(debugName: "startup_login_at", argNames: []);
+
+  @override
+  Future<LoginImpact> crateApiStartupStartupLoginImpact() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 26,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_login_impact,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiStartupStartupLoginImpactConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiStartupStartupLoginImpactConstMeta =>
+      const TaskConstMeta(debugName: "startup_login_impact", argNames: []);
+
+  @override
+  Future<List<SuggestionView>> crateApiSpacemanSuggestions() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 27,
             port: port_,
           );
         },
@@ -883,7 +941,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(path, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 26)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 28)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -905,7 +963,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 29)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_String,
@@ -1144,6 +1202,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ItemImpact dco_decode_item_impact(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return ItemImpact(
+      id: dco_decode_String(arr[0]),
+      cpuMs: dco_decode_u_64(arr[1]),
+      ioBytes: dco_decode_u_64(arr[2]),
+      startedAfterSecs: dco_decode_u_32(arr[3]),
+    );
+  }
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_String).toList();
@@ -1171,6 +1243,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<GpuLoad> dco_decode_list_gpu_load(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_gpu_load).toList();
+  }
+
+  @protected
+  List<ItemImpact> dco_decode_list_item_impact(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_item_impact).toList();
   }
 
   @protected
@@ -1215,6 +1293,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<SuggestionView> dco_decode_list_suggestion_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_suggestion_view).toList();
+  }
+
+  @protected
+  LoginImpact dco_decode_login_impact(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return LoginImpact(
+      loginAt: dco_decode_i_64(arr[0]),
+      windowSecs: dco_decode_u_32(arr[1]),
+      items: dco_decode_list_item_impact(arr[2]),
+    );
   }
 
   @protected
@@ -1378,8 +1469,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   StartupItem dco_decode_startup_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 15)
-      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
+    if (arr.length != 19)
+      throw Exception('unexpected arr length: expect 19 but see ${arr.length}');
     return StartupItem(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -1396,6 +1487,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       flags: dco_decode_list_startup_flag(arr[12]),
       running: dco_decode_u_32(arr[13]),
       memoryBytes: dco_decode_u_64(arr[14]),
+      cpuPercent: dco_decode_f_64(arr[15]),
+      cpuMs: dco_decode_u_64(arr[16]),
+      ioBytes: dco_decode_u_64(arr[17]),
+      startedAt: dco_decode_opt_box_autoadd_i_64(arr[18]),
     );
   }
 
@@ -1691,6 +1786,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ItemImpact sse_decode_item_impact(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_cpuMs = sse_decode_u_64(deserializer);
+    var var_ioBytes = sse_decode_u_64(deserializer);
+    var var_startedAfterSecs = sse_decode_u_32(deserializer);
+    return ItemImpact(
+      id: var_id,
+      cpuMs: var_cpuMs,
+      ioBytes: var_ioBytes,
+      startedAfterSecs: var_startedAfterSecs,
+    );
+  }
+
+  @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -1748,6 +1858,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <GpuLoad>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_gpu_load(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<ItemImpact> sse_decode_list_item_impact(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ItemImpact>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_item_impact(deserializer));
     }
     return ans_;
   }
@@ -1835,6 +1957,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       ans_.add(sse_decode_suggestion_view(deserializer));
     }
     return ans_;
+  }
+
+  @protected
+  LoginImpact sse_decode_login_impact(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_loginAt = sse_decode_i_64(deserializer);
+    var var_windowSecs = sse_decode_u_32(deserializer);
+    var var_items = sse_decode_list_item_impact(deserializer);
+    return LoginImpact(
+      loginAt: var_loginAt,
+      windowSecs: var_windowSecs,
+      items: var_items,
+    );
   }
 
   @protected
@@ -2113,6 +2248,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_flags = sse_decode_list_startup_flag(deserializer);
     var var_running = sse_decode_u_32(deserializer);
     var var_memoryBytes = sse_decode_u_64(deserializer);
+    var var_cpuPercent = sse_decode_f_64(deserializer);
+    var var_cpuMs = sse_decode_u_64(deserializer);
+    var var_ioBytes = sse_decode_u_64(deserializer);
+    var var_startedAt = sse_decode_opt_box_autoadd_i_64(deserializer);
     return StartupItem(
       id: var_id,
       name: var_name,
@@ -2129,6 +2268,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       flags: var_flags,
       running: var_running,
       memoryBytes: var_memoryBytes,
+      cpuPercent: var_cpuPercent,
+      cpuMs: var_cpuMs,
+      ioBytes: var_ioBytes,
+      startedAt: var_startedAt,
     );
   }
 
@@ -2438,6 +2581,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_item_impact(ItemImpact self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_u_64(self.cpuMs, serializer);
+    sse_encode_u_64(self.ioBytes, serializer);
+    sse_encode_u_32(self.startedAfterSecs, serializer);
+  }
+
+  @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
@@ -2488,6 +2640,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_gpu_load(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_item_impact(
+    List<ItemImpact> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_item_impact(item, serializer);
     }
   }
 
@@ -2571,6 +2735,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     for (final item in self) {
       sse_encode_suggestion_view(item, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_login_impact(LoginImpact self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.loginAt, serializer);
+    sse_encode_u_32(self.windowSecs, serializer);
+    sse_encode_list_item_impact(self.items, serializer);
   }
 
   @protected
@@ -2791,6 +2963,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_startup_flag(self.flags, serializer);
     sse_encode_u_32(self.running, serializer);
     sse_encode_u_64(self.memoryBytes, serializer);
+    sse_encode_f_64(self.cpuPercent, serializer);
+    sse_encode_u_64(self.cpuMs, serializer);
+    sse_encode_u_64(self.ioBytes, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.startedAt, serializer);
   }
 
   @protected

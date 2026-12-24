@@ -18,6 +18,7 @@ import 'format.dart';
 import 'paths.dart';
 import 'process_history.dart';
 import 'performance_recorder.dart';
+import 'startup_impact.dart';
 import 'platform.dart';
 import 'src/rust/api/spaceman.dart' as core;
 
@@ -59,6 +60,9 @@ class AppModel extends ChangeNotifier {
 
   final performance = PerformanceRecorder();
   final batteries = BatteryHistory();
+
+  /// What startup items cost at recent logins.
+  final startupImpacts = StartupImpacts();
   final preferences = AppPreferences();
   final DesktopIntegration desktop;
   final AppUpdates updates;
@@ -235,6 +239,21 @@ class AppModel extends ChangeNotifier {
   static bool get hasStartup =>
       !onAndroid &&
       (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
+
+  /// Has SpaceMan start (hidden) at login, so it can measure startup
+  /// impact then. Null where that is not possible or already on.
+  VoidCallback? get measureAtLogin =>
+      !canStartAtLogin || preferences.startWithWindows
+      ? null
+      : () async {
+          await desktop.configure(
+            tray: preferences.tray,
+            startWithWindows: true,
+          );
+          preferences.startWithWindows = true;
+          await preferences.save();
+          notifyListeners();
+        };
 
   /// Tabs about the whole computer rather than the scanned place.
   bool get systemTab =>
@@ -539,6 +558,7 @@ class AppModel extends ChangeNotifier {
     final cacheDir = (await getApplicationCacheDirectory()).path;
     core.configure(configDir: _configDir, cacheDir: cacheDir);
     protectedPaths = core.protectedPaths();
+    if (hasStartup) unawaited(startupImpacts.start(_configDir));
     if (onAndroid) {
       await _loadCachedApps();
       _lifecycle = AppLifecycleListener(onResume: loadApps);

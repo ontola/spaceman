@@ -258,7 +258,10 @@ class _HomePageState extends State<HomePage> {
           1 => CleanupScreen(key: ValueKey(model.root), model: model),
           2 => ProtectedScreen(model: model),
           AppModel.performanceTab => performance(),
-          _ when AppModel.hasStartup => const StartupScreen(),
+          _ when AppModel.hasStartup => StartupScreen(
+            impacts: model.startupImpacts,
+            onMeasureAtLogin: model.measureAtLogin,
+          ),
           _ => AppsScreen(model: model),
         };
         final cleanupBadge = model.suggestions.isEmpty

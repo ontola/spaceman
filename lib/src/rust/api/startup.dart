@@ -21,3 +21,11 @@ Future<void> setStartupItemEnabled({
   id: id,
   enabled: enabled,
 );
+
+/// When the current login session started, in Unix seconds.
+Future<PlatformInt64> startupLoginAt() =>
+    RustLib.instance.api.crateApiStartupStartupLoginAt();
+
+/// What startup items used since the login; see `core::startup`.
+Future<LoginImpact> startupLoginImpact() =>
+    RustLib.instance.api.crateApiStartupStartupLoginImpact();
