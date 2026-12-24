@@ -4,7 +4,10 @@ param(
     [switch]$PortableOnly,
     [string]$InnoCompiler = (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
     [string]$ReleaseTag,
-    [string]$SigningThumbprint
+    # metadata.json for Azure Artifact Signing (endpoint, account, profile).
+    [string]$SigningMetadata,
+    # Azure.CodeSigning.Dlib.dll from the Microsoft.ArtifactSigning.Client package.
+    [string]$SigningDlib
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,17 +22,27 @@ if (!$version -or ($ReleaseTag -and $ReleaseTag -cne "v$version")) {
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) {
     throw 'Build the Windows release before packaging.'
 }
-if ($SigningThumbprint) {
-    if (!$ReleaseTag -or $SigningThumbprint -notmatch '^[0-9A-Fa-f]{40}$') {
-        throw 'Signing requires a matching release tag and certificate thumbprint.'
+if ($SigningMetadata -or $SigningDlib) {
+    if (!$ReleaseTag -or !(Test-Path -LiteralPath $SigningMetadata -PathType Leaf) -or
+        !(Test-Path -LiteralPath $SigningDlib -PathType Leaf)) {
+        throw 'Signing requires a matching release tag, signing metadata and the Artifact Signing dlib.'
     }
-    $signTool = (Get-Command signtool.exe -CommandType Application -ErrorAction Stop).Source
+    $signTool = Get-Command signtool.exe -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1 -ExpandProperty Source
+    if (!$signTool) {
+        # Hosted runners have the Windows SDK, but not on PATH.
+        $signTool = Get-ChildItem -Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin\*\x64\signtool.exe') |
+            Sort-Object { [Version]$_.Directory.Parent.Name } | Select-Object -Last 1 -ExpandProperty FullName
+    }
+    if (!$signTool) { throw 'SignTool not found. Install the Windows SDK.' }
 }
 
-# The code signing key stays in the signing runner's certificate store.
+# Azure Artifact Signing keeps the key in Microsoft's HSM. The dlib signs with
+# the Azure login of the release job; certificates are valid for 72 hours, so the
+# timestamp keeps signatures valid afterwards.
 function Set-SpaceManSignature([string]$Path) {
-    if (!$SigningThumbprint) { return }
-    & $signTool sign /sha1 $SigningThumbprint /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $Path
+    if (!$SigningMetadata) { return }
+    & $signTool sign /v /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256 /dlib $SigningDlib /dmdf $SigningMetadata $Path
     if ($LASTEXITCODE -ne 0) { throw "Signing failed for $Path" }
     & $signTool verify /pa /v $Path
     if ($LASTEXITCODE -ne 0) { throw "Signature verification failed for $Path" }
