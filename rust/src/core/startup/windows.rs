@@ -221,8 +221,10 @@ fn marker(enabled: bool) -> Vec<u8> {
 
 fn reg_string(bytes: &[u8]) -> String {
     let wide: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&c| u16::from_le_bytes(c))
         .take_while(|&c| c != 0)
         .collect();
     String::from_utf16_lossy(&wide)
@@ -338,7 +340,7 @@ fn company_name(program: &str) -> Option<String> {
             && len >= 4
         {
             let pairs = std::slice::from_raw_parts(ptr as *const u16, (len / 2) as usize);
-            for pair in pairs.chunks_exact(2) {
+            for pair in pairs.as_chunks::<2>().0 {
                 langs.push(format!("{:04x}{:04x}", pair[0], pair[1]));
             }
         }
