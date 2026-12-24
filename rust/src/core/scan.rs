@@ -5,6 +5,11 @@
 //! other filesystems (mount points) are skipped and hard-linked files are
 //! only counted once.
 //!
+//! On macOS, a rescan first asks the file system's change history
+//! (FSEvents, see [`super::journal`]) which folders changed since the last
+//! scan. Only those are read again; everything else is copied from the
+//! previous scan without touching the disk.
+//!
 //! On macOS, folders are read with `getattrlistbulk`, which returns the
 //! sizes of many entries per system call instead of one `lstat` per file.
 //!
@@ -24,6 +29,7 @@ use std::time::UNIX_EPOCH;
 
 use rayon::prelude::*;
 
+use super::journal::{self, Changes};
 use super::live::{self, LiveNode, LiveTree};
 
 #[cfg(target_os = "macos")]
@@ -41,11 +47,14 @@ pub struct ScanOptions {
     pub skip: Vec<PathBuf>,
     /// Keep a live view of the top folders in [`ScanProgress::live`].
     pub live: bool,
+    /// On a rescan, trust the file system's change history (where there is
+    /// one) over checking every folder.
+    pub journal: bool,
 }
 
 impl Default for ScanOptions {
     fn default() -> Self {
-        Self { min_file_size: 1024 * 1024, same_filesystem: true, skip: Vec::new(), live: false }
+        Self { min_file_size: 1024 * 1024, same_filesystem: true, skip: Vec::new(), live: false, journal: true }
     }
 }
 
@@ -83,11 +92,100 @@ struct Ctx<'a> {
     /// Directories whose skipped children differ from the previous scan;
     /// their cached listing is incomplete or too big, so read them again.
     skip_changed: Vec<PathBuf>,
+    /// What the change history says about `previous`, if it can be trusted.
+    plan: Option<Plan>,
+}
+
+/// Per node of the previous scan: what a rescan has to do with it, going
+/// by the change history.
+struct Plan {
+    marks: Vec<u8>,
+    /// Bytes and files of hard links counted in each node's branch. A copied
+    /// branch leaves them out, since they are counted again afterwards.
+    share: Vec<(u64, u64)>,
+}
+
+/// Its own entries changed: read it again.
+const CHANGED: u8 = 1;
+/// Something below it changed: visit it, but its own entries are as before.
+const DESCEND: u8 = 2;
+/// The history lost track of its branch: check every folder in it.
+const RESCAN: u8 = 4;
+
+impl Plan {
+    fn new(prev: &Tree, changes: &Changes, skip_changed: &[PathBuf]) -> Self {
+        let mut marks = vec![0u8; prev.nodes.len()];
+        let mut mark = |id: NodeId, bit: u8| {
+            marks[id as usize] |= bit;
+            let mut cur = prev.nodes[id as usize].parent;
+            while let Some(c) = cur {
+                if marks[c as usize] & DESCEND != 0 {
+                    break;
+                }
+                marks[c as usize] |= DESCEND;
+                cur = prev.nodes[c as usize].parent;
+            }
+        };
+        for p in changes.changed.iter().chain(skip_changed) {
+            mark(deepest_dir(prev, p), CHANGED);
+        }
+        for p in &changes.rescan {
+            mark(deepest_dir(prev, p), RESCAN);
+        }
+        // Folders the last scan could not read or did not finish.
+        for (i, n) in prev.nodes.iter().enumerate() {
+            if n.kind == NodeKind::Dir && n.stamp == 0 && !n.removed {
+                mark(i as NodeId, CHANGED);
+            }
+        }
+        let mut share = Vec::new();
+        if prev.links.iter().any(|l| l.counted) {
+            share = vec![(0, 0); prev.nodes.len()];
+            for l in prev.links.iter().filter(|l| l.counted) {
+                let mut cur = Some(l.dir);
+                while let Some(c) = cur {
+                    share[c as usize].0 += l.size;
+                    share[c as usize].1 += 1;
+                    cur = prev.nodes[c as usize].parent;
+                }
+            }
+        }
+        Self { marks, share }
+    }
+
+    fn mark(&self, id: NodeId) -> u8 {
+        self.marks[id as usize]
+    }
+
+    fn share(&self, id: NodeId) -> (u64, u64) {
+        self.share.get(id as usize).copied().unwrap_or_default()
+    }
+}
+
+/// The deepest folder of `tree` on the way to `path`: the folder itself if
+/// the tree has it, else the closest folder above it.
+fn deepest_dir(tree: &Tree, path: &Path) -> NodeId {
+    let Ok(rel) = path.strip_prefix(&tree.root_path) else { return Tree::ROOT };
+    let mut cur = Tree::ROOT;
+    for comp in rel.components() {
+        let name = comp.as_os_str().to_string_lossy();
+        let next = tree.nodes[cur as usize].children.iter().copied().find(|c| {
+            let n = &tree.nodes[*c as usize];
+            !n.removed && n.kind == NodeKind::Dir && *n.name == *name
+        });
+        match next {
+            Some(n) => cur = n,
+            None => break,
+        }
+    }
+    cur
 }
 
 /// Intermediate owned tree, built in parallel and flattened afterwards.
 struct DirTree {
     reuse_recent: bool,
+    /// Copied as a whole from this node of the previous scan.
+    graft: Option<NodeId>,
     name: Box<str>,
     modified: i64,
     stamp: u64,
@@ -179,26 +277,53 @@ pub fn scan_with_recent(
     if !meta.is_dir() {
         return Err(ScanError::NotADirectory(root.to_path_buf()));
     }
+    // Taken before the walk, so changes during it show up next time.
+    let point = journal::now(device(&meta));
+    let changes = previous
+        .filter(|p| opts.journal && p.root_path == root && !p.partial)
+        .filter(|p| (0..journal::MAX_AGE_SECS).contains(&unix_now().saturating_sub(p.scanned_at)))
+        .and_then(|p| p.journal.as_ref())
+        .and_then(|j| journal::changes_since(root, j));
+    let mut tree = scan_inner(root, &meta, opts, progress, previous, recent, changes.as_ref())?;
+    tree.journal = point;
+    Ok(tree)
+}
+
+/// The scan itself. With `changes`, folders of `previous` that did not
+/// change are copied instead of checked.
+fn scan_inner(
+    root: &Path,
+    meta: &Metadata,
+    opts: &ScanOptions,
+    progress: &ScanProgress,
+    previous: Option<&Tree>,
+    recent: Option<&Tree>,
+    changes: Option<&Changes>,
+) -> Result<Tree, ScanError> {
+    let previous = previous.filter(|p| p.root_path == root && p.root().is_some());
+    let skip_changed: Vec<PathBuf> = previous
+        .map(|p| {
+            p.skipped
+                .iter()
+                .filter(|d| !opts.skip.contains(d))
+                .chain(opts.skip.iter().filter(|d| !p.skipped.contains(d)))
+                .filter_map(|d| d.parent().map(Path::to_path_buf))
+                .collect()
+        })
+        .unwrap_or_default();
+    let plan = previous.zip(changes).map(|(p, c)| Plan::new(p, c, &skip_changed));
     let ctx = Ctx {
         opts,
         progress,
-        root_dev: device(&meta),
+        root_dev: device(meta),
         recent,
-        previous: previous.filter(|p| p.root_path == root && p.root().is_some()),
-        skip_changed: previous
-            .map(|p| {
-                p.skipped
-                    .iter()
-                    .filter(|d| !opts.skip.contains(d))
-                    .chain(opts.skip.iter().filter(|d| !p.skipped.contains(d)))
-                    .filter_map(|d| d.parent().map(Path::to_path_buf))
-                    .collect()
-            })
-            .unwrap_or_default(),
+        previous,
+        skip_changed,
+        plan,
     };
     let cached = ctx.previous.map(|_| Tree::ROOT);
-    let at = Place { depth: 0, live: None };
-    let dir = walk(root, String::new().into_boxed_str(), DirInfo::of(&meta), cached, &at, &ctx);
+    let at = Place { depth: 0, live: None, checked: false };
+    let dir = walk(root, String::new().into_boxed_str(), DirInfo::of(meta), cached, &at, &ctx);
     let mut tree = Tree {
         root_path: root.to_path_buf(),
         scanned_at: unix_now(),
@@ -211,8 +336,10 @@ pub fn scan_with_recent(
         },
         nodes: Vec::new(),
         links: Vec::new(),
+        journal: None,
     };
-    flatten(dir, None, &mut tree, recent);
+    let from = Sources { recent, previous: ctx.previous, plan: ctx.plan.as_ref() };
+    flatten(dir, None, &mut tree, &from);
     count_links(&mut tree, opts.min_file_size, progress);
     Ok(tree)
 }
@@ -222,6 +349,9 @@ pub fn scan_with_recent(
 struct Place<'a> {
     depth: usize,
     live: Option<&'a Arc<LiveNode>>,
+    /// Inside a branch the change history lost track of: check every
+    /// folder's stamp, as without a history.
+    checked: bool,
 }
 
 fn walk(path: &Path, name: Box<str>, info: DirInfo, cached: Option<NodeId>, at: &Place, ctx: &Ctx) -> DirTree {
@@ -229,6 +359,7 @@ fn walk(path: &Path, name: Box<str>, info: DirInfo, cached: Option<NodeId>, at: 
     let live = own_live.as_ref().or(at.live);
     let mut out = DirTree {
         reuse_recent: false,
+        graft: None,
         name,
         modified: info.modified,
         stamp: info.stamp,
@@ -247,7 +378,7 @@ fn walk(path: &Path, name: Box<str>, info: DirInfo, cached: Option<NodeId>, at: 
         out.stamp = 0;
         return out;
     }
-    let out = walk_inner(path, out, cached, live, at.depth, ctx);
+    let out = walk_inner(path, out, cached, live, at, ctx);
     if let Some(n) = own_live {
         n.done.store(true, Ordering::Relaxed);
     }
@@ -259,9 +390,12 @@ fn walk_inner(
     mut out: DirTree,
     cached: Option<NodeId>,
     live: Option<&Arc<LiveNode>>,
-    depth: usize,
+    at: &Place,
     ctx: &Ctx,
 ) -> DirTree {
+    let depth = at.depth;
+    let mut checked = at.checked;
+    let mut grafts = Vec::new();
     if let Some(tree) = ctx.recent.filter(|t| {
         // A hard link outside this folder may already count one of its
         // files on the wider scan, so a folder with hard links is read.
@@ -280,8 +414,25 @@ fn walk_inner(
         }
         return out;
     }
-    let subdirs = match (ctx.previous, cached) {
-        (Some(prev), Some(id))
+    let planned = match (ctx.previous, cached, &ctx.plan) {
+        (Some(prev), Some(id), Some(plan)) if !checked => {
+            let mark = plan.mark(id);
+            if mark & RESCAN != 0 {
+                checked = true;
+                None
+            } else if mark & CHANGED != 0 {
+                Some(read_listing(path, &mut out, cached, ctx))
+            } else if mark & DESCEND != 0 {
+                Some(follow_listing(path, prev, plan, id, &mut out, &mut grafts, live, ctx))
+            } else {
+                return graft(prev, plan, id, out.name, live, ctx);
+            }
+        }
+        _ => None,
+    };
+    let subdirs = match (planned, ctx.previous, cached) {
+        (Some(subdirs), _, _) => subdirs,
+        (None, Some(prev), Some(id))
             if out.stamp != 0
                 && prev.nodes[id as usize].stamp == out.stamp
                 && !ctx.skip_changed.iter().any(|d| d == path) =>
@@ -295,11 +446,12 @@ fn walk_inner(
         l.own_bytes.fetch_add(out.size, Ordering::Relaxed);
         l.own_files.fetch_add(out.file_count, Ordering::Relaxed);
     }
-    let at = Place { depth: depth + 1, live };
+    let at = Place { depth: depth + 1, live, checked };
     out.dirs = subdirs
         .into_par_iter()
         .map(|(p, n, info, c)| walk(&p, n, info, c, &at, ctx))
         .collect();
+    out.dirs.extend(grafts);
     for d in &out.dirs {
         out.size += d.size;
         out.file_count += d.file_count;
@@ -457,14 +609,7 @@ fn reuse_listing(path: &Path, prev: &Tree, id: NodeId, out: &mut DirTree, ctx: &
     }
     if let Some((size, files)) = small {
         // Counted hard links without a node of their own were small files.
-        let size = size.saturating_sub(counted.values().sum());
-        let files = files.saturating_sub(counted.len() as u64);
-        ctx.progress.files.fetch_add(files, Ordering::Relaxed);
-        ctx.progress.bytes.fetch_add(size, Ordering::Relaxed);
-        out.size += size;
-        out.file_count += files;
-        out.small_size += size;
-        out.small_count += files;
+        add_small(out, size.saturating_sub(counted.values().sum()), files.saturating_sub(counted.len() as u64), ctx);
     }
     for l in links {
         if l.size >= ctx.opts.min_file_size {
@@ -488,6 +633,93 @@ fn recheck_file(path: &Path, name: Box<str>, size: u64, modified: i64, out: &mut
         // normally catches that, so trust the listing no further.
         Ok(_) | Err(_) => out.stamp = 0,
     }
+}
+
+/// The listing of a folder the history says is unchanged, though something
+/// below it changed. Its files come from the cache as they are; subfolders
+/// with nothing changed below them are copied without looking at them.
+#[allow(clippy::too_many_arguments)]
+fn follow_listing(
+    path: &Path,
+    prev: &Tree,
+    plan: &Plan,
+    id: NodeId,
+    out: &mut DirTree,
+    grafts: &mut Vec<DirTree>,
+    live: Option<&Arc<LiveNode>>,
+    ctx: &Ctx,
+) -> Vec<Subdir> {
+    let links = prev.links_of(id);
+    let mut counted: std::collections::HashMap<&str, u64> =
+        links.iter().filter(|l| l.counted).map(|l| (&*l.name, l.size)).collect();
+    let mut small = None;
+    let mut subdirs = Vec::new();
+    for &c in &prev.nodes[id as usize].children {
+        let n = &prev.nodes[c as usize];
+        if n.removed {
+            continue;
+        }
+        match n.kind {
+            NodeKind::File => {
+                if counted.remove(&*n.name).is_none() {
+                    add_file(out, n.name.clone(), n.size, n.modified, ctx);
+                }
+            }
+            NodeKind::Aggregate => small = Some((n.size, n.file_count)),
+            NodeKind::Dir if plan.mark(c) == 0 => grafts.push(graft(prev, plan, c, n.name.clone(), live, ctx)),
+            NodeKind::Dir => {
+                let p = path.join(&*n.name);
+                let Ok(meta) = p.symlink_metadata() else { continue };
+                if meta.is_dir() {
+                    subdirs.push((p, n.name.clone(), DirInfo::of(&meta), Some(c)));
+                }
+            }
+        }
+    }
+    if let Some((size, files)) = small {
+        add_small(out, size.saturating_sub(counted.values().sum()), files.saturating_sub(counted.len() as u64), ctx);
+    }
+    for l in links {
+        out.links.push((l.name.clone(), l.dev, l.ino, l.size, l.modified));
+    }
+    subdirs
+}
+
+/// A branch of the previous scan to copy as it is, hard links left out.
+fn graft(prev: &Tree, plan: &Plan, id: NodeId, name: Box<str>, live: Option<&Arc<LiveNode>>, ctx: &Ctx) -> DirTree {
+    let n = &prev.nodes[id as usize];
+    let (link_bytes, link_files) = plan.share(id);
+    let size = n.size.saturating_sub(link_bytes);
+    let file_count = n.file_count.saturating_sub(link_files);
+    ctx.progress.bytes.fetch_add(size, Ordering::Relaxed);
+    ctx.progress.files.fetch_add(file_count, Ordering::Relaxed);
+    if let Some(l) = live {
+        l.own_bytes.fetch_add(size, Ordering::Relaxed);
+        l.own_files.fetch_add(file_count, Ordering::Relaxed);
+    }
+    DirTree {
+        reuse_recent: false,
+        graft: Some(id),
+        name,
+        modified: n.modified,
+        stamp: n.stamp,
+        size,
+        file_count,
+        files: Vec::new(),
+        small_size: 0,
+        small_count: 0,
+        links: Vec::new(),
+        dirs: Vec::new(),
+    }
+}
+
+fn add_small(out: &mut DirTree, size: u64, files: u64, ctx: &Ctx) {
+    ctx.progress.files.fetch_add(files, Ordering::Relaxed);
+    ctx.progress.bytes.fetch_add(size, Ordering::Relaxed);
+    out.size += size;
+    out.file_count += files;
+    out.small_size += size;
+    out.small_count += files;
 }
 
 fn add_file(out: &mut DirTree, name: Box<str>, size: u64, modified: i64, ctx: &Ctx) {
@@ -529,9 +761,21 @@ pub fn can_reuse(tree: &Tree, opts: &ScanOptions) -> bool {
 }
 
 /// Appends `dir` and everything below it to `tree`; returns its id.
-fn flatten(dir: DirTree, parent: Option<NodeId>, tree: &mut Tree, recent: Option<&Tree>) -> NodeId {
+/// Trees that `flatten` copies branches from.
+struct Sources<'a> {
+    recent: Option<&'a Tree>,
+    previous: Option<&'a Tree>,
+    plan: Option<&'a Plan>,
+}
+
+fn flatten(dir: DirTree, parent: Option<NodeId>, tree: &mut Tree, from: &Sources) -> NodeId {
     if dir.reuse_recent {
-        let id = tree.append_branch(recent.unwrap(), Tree::ROOT, parent, None);
+        let id = tree.append_branch(from.recent.unwrap(), Tree::ROOT, parent, None);
+        tree.nodes[id as usize].name = dir.name;
+        return id;
+    }
+    if let Some(old) = dir.graft {
+        let id = copy_branch(from.previous.unwrap(), from.plan.unwrap(), old, parent, tree);
         tree.nodes[id as usize].name = dir.name;
         return id;
     }
@@ -581,10 +825,63 @@ fn flatten(dir: DirTree, parent: Option<NodeId>, tree: &mut Tree, recent: Option
         });
     }
     for sub in dir.dirs {
-        children.push(flatten(sub, Some(id), tree, recent));
+        children.push(flatten(sub, Some(id), tree, from));
     }
     tree.nodes[id as usize].children = children;
     id
+}
+
+/// Copies node `id` of `prev` and its branch into `tree`, leaving out the
+/// hard links it counted: [`count_links`] counts them again, with the rest.
+fn copy_branch(prev: &Tree, plan: &Plan, id: NodeId, parent: Option<NodeId>, tree: &mut Tree) -> NodeId {
+    let n = &prev.nodes[id as usize];
+    let new_id = tree.nodes.len() as NodeId;
+    let (link_bytes, link_files) = plan.share(id);
+    tree.nodes.push(Node {
+        parent,
+        children: Vec::new(),
+        size: n.size.saturating_sub(link_bytes),
+        file_count: n.file_count.saturating_sub(link_files),
+        ..n.clone()
+    });
+    if n.kind != NodeKind::Dir {
+        return new_id;
+    }
+    let links = prev.links_of(id);
+    let mut counted: std::collections::HashMap<&str, u64> =
+        links.iter().filter(|l| l.counted).map(|l| (&*l.name, l.size)).collect();
+    for l in links {
+        tree.links.push(HardLink { dir: new_id, counted: false, ..l.clone() });
+    }
+    let mut children = Vec::with_capacity(n.children.len());
+    let mut small = None;
+    for &c in &n.children {
+        let child = &prev.nodes[c as usize];
+        if child.removed {
+            continue;
+        }
+        match child.kind {
+            NodeKind::File if counted.remove(&*child.name).is_some() => {}
+            NodeKind::Aggregate => small = Some(c),
+            _ => children.push(copy_branch(prev, plan, c, Some(new_id), tree)),
+        }
+    }
+    if let Some(c) = small {
+        let child = &prev.nodes[c as usize];
+        let files = child.file_count.saturating_sub(counted.len() as u64);
+        if files > 0 {
+            children.push(tree.nodes.len() as NodeId);
+            tree.nodes.push(Node {
+                parent: Some(new_id),
+                name: small_files_name(files),
+                size: child.size.saturating_sub(counted.values().sum()),
+                file_count: files,
+                ..child.clone()
+            });
+        }
+    }
+    tree.nodes[new_id as usize].children = children;
+    new_id
 }
 
 fn small_files_name(count: u64) -> Box<str> {
@@ -988,6 +1285,103 @@ mod tests {
         assert!(again.root().unwrap().size >= before + 4 * 1024 * 1024);
         let img = again.find(&root.join("vm/disk.img")).unwrap();
         assert!(again.nodes[img as usize].size >= 6 * 1024 * 1024);
+    }
+
+    /// Every node by path and kind, with its size and file count.
+    fn summary(t: &Tree) -> std::collections::BTreeMap<(PathBuf, String), (u64, u64)> {
+        (0..t.nodes.len() as NodeId)
+            .filter_map(|id| t.get(id).map(|n| ((t.path(id), format!("{:?} {}", n.kind, n.name)), (n.size, n.file_count))))
+            .collect()
+    }
+
+    fn rescan(root: &Path, prev: &Tree, changes: Changes) -> (Tree, ScanProgress) {
+        let progress = ScanProgress::default();
+        let meta = fs::symlink_metadata(root).unwrap();
+        let tree =
+            scan_inner(root, &meta, &ScanOptions::default(), &progress, Some(prev), None, Some(&changes)).unwrap();
+        (tree, progress)
+    }
+
+    #[test]
+    fn history_rescans_copy_unchanged_branches() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write(&root.join("a/b/big.bin"), 2 * 1024 * 1024);
+        write(&root.join("a/b/small"), 10);
+        write(&root.join("a/other/x"), 10);
+        write(&root.join("keep/deep/er/big.bin"), 3 * 1024 * 1024);
+        write(&root.join("gone/file"), 10);
+        let opts = ScanOptions::default();
+        let first = scan(root, &opts, &ScanProgress::default()).unwrap();
+
+        // Nothing changed: only the root is visited.
+        let (same, progress) = rescan(root, &first, Changes::default());
+        assert_eq!(progress.dirs.load(Ordering::Relaxed), 1);
+        assert_eq!(summary(&same), summary(&first));
+
+        write(&root.join("a/b/new.bin"), 2 * 1024 * 1024);
+        write(&root.join("fresh/inner/file"), 2 * 1024 * 1024);
+        fs::remove_dir_all(root.join("gone")).unwrap();
+        let changes = Changes { changed: vec![root.join("a/b"), root.to_path_buf(), root.join("fresh/inner")], rescan: vec![] };
+        let (after, progress) = rescan(root, &first, changes);
+        assert_eq!(summary(&after), summary(&scan(root, &opts, &ScanProgress::default()).unwrap()));
+        // keep/ and a/other/ were copied without being visited.
+        let visited = progress.dirs.load(Ordering::Relaxed);
+        assert!(visited <= 6, "{visited}");
+        assert_eq!(progress.files.load(Ordering::Relaxed), after.root().unwrap().file_count);
+    }
+
+    #[test]
+    fn history_can_ask_for_a_branch_to_be_checked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write(&root.join("a/b/f"), 10);
+        let opts = ScanOptions::default();
+        let first = scan(root, &opts, &ScanProgress::default()).unwrap();
+        write(&root.join("a/b/c/new.bin"), 2 * 1024 * 1024);
+        let (after, _) = rescan(root, &first, Changes { changed: vec![], rescan: vec![root.join("a")] });
+        assert!(after.find(&root.join("a/b/c/new.bin")).is_some());
+        assert_eq!(summary(&after), summary(&scan(root, &opts, &ScanProgress::default()).unwrap()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn history_rescans_count_hard_links_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write(&root.join("store/big"), 2 * 1024 * 1024);
+        write(&root.join("store/small"), 10);
+        for pkg in ["a/x", "b/y", "c/z"] {
+            fs::create_dir_all(root.join(pkg)).unwrap();
+            fs::hard_link(root.join("store/big"), root.join(pkg).join("big")).unwrap();
+            fs::hard_link(root.join("store/small"), root.join(pkg).join("small")).unwrap();
+        }
+        let opts = ScanOptions::default();
+        let first = scan(root, &opts, &ScanProgress::default()).unwrap();
+        let (same, _) = rescan(root, &first, Changes::default());
+        assert_eq!(summary(&same), summary(&first));
+        assert_eq!(same.links.len(), first.links.len());
+        // The name that counted goes away; another one takes over.
+        let winner = first.links.iter().find(|l| l.counted && &*l.name == "big").unwrap();
+        let winner_dir = first.path(winner.dir);
+        fs::remove_file(winner_dir.join("big")).unwrap();
+        let (after, _) = rescan(root, &same, Changes { changed: vec![winner_dir], rescan: vec![] });
+        let full = scan(root, &opts, &ScanProgress::default()).unwrap();
+        assert_eq!(summary(&after), summary(&full));
+        assert_eq!(after.root().unwrap().file_count, 2);
+    }
+
+    #[test]
+    fn history_points_survive_the_cache_and_subtrees() {
+        let tmp = tempfile::tempdir().unwrap();
+        write(&tmp.path().join("a/f"), 10);
+        let mut tree = scan(tmp.path(), &ScanOptions::default(), &ScanProgress::default()).unwrap();
+        let point = journal::Journal { event: 42, volumes: vec![(1, [7; 16])] };
+        tree.journal = Some(point.clone());
+        let f = tmp.path().join("c.bin");
+        crate::core::cache::save(&f, &tree).unwrap();
+        assert_eq!(crate::core::cache::load(&f).unwrap().journal, Some(point.clone()));
+        assert_eq!(tree.subtree(&tmp.path().join("a")).unwrap().journal, Some(point));
     }
 
     #[cfg(unix)]

@@ -75,6 +75,8 @@ pub struct Tree {
     pub nodes: Vec<Node>,
     /// Hard-linked files, sorted by `dir`.
     pub links: Vec<HardLink>,
+    /// Where the file system's change history stood when the scan started.
+    pub journal: Option<super::journal::Journal>,
 }
 
 impl Tree {
@@ -163,6 +165,7 @@ impl Tree {
             scanned_at: self.scanned_at,
             skipped: self.skipped.clone(),
             unreadable: self.unreadable.iter().filter(|p| p.starts_with(path)).cloned().collect(),
+            journal: self.journal.clone(),
             ..Default::default()
         };
         let mut ids = Vec::new();

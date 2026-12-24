@@ -3,6 +3,8 @@
 //!
 //! With a cache file, the second run reuses unchanged directories. With
 //! `LIVE=1`, a live view is kept and snapshotted twice a second, like the app.
+//! `NOJOURNAL=1` checks every folder instead of asking the change history
+//! (macOS) what changed, and `THREADS=n` sets the number of threads.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -20,7 +22,8 @@ fn main() {
     }
 
     let live = std::env::var_os("LIVE").is_some();
-    let opts = scan::ScanOptions { live, ..Default::default() };
+    let journal = std::env::var_os("NOJOURNAL").is_none();
+    let opts = scan::ScanOptions { live, journal, ..Default::default() };
     if let Some(n) = std::env::var("THREADS").ok().and_then(|n| n.parse().ok()) {
         rayon::ThreadPoolBuilder::new().num_threads(n).build_global().unwrap();
     }
@@ -42,6 +45,9 @@ fn main() {
             });
         }
         let tree = scan::scan_with_cache(&root, &opts, &progress, previous.as_ref()).unwrap();
+        if previous.is_some() {
+            println!("{} folders visited", progress.dirs.load(std::sync::atomic::Ordering::Relaxed));
+        }
         done.store(true, std::sync::atomic::Ordering::Relaxed);
         tree
     });
