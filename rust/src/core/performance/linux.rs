@@ -45,7 +45,7 @@ impl DiskCounters {
             let previous = previous?;
             let elapsed = self.time.duration_since(previous.time).as_secs_f64();
             let delta = value.checked_sub(old(previous))?;
-            (elapsed > 0.0).then(|| delta as f64 / elapsed)
+            (elapsed > 0.0).then_some(delta as f64 / elapsed)
         };
         DiskLoad {
             name,
