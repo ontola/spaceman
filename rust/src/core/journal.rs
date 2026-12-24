@@ -122,7 +122,10 @@ mod macos {
     extern "C" {
         fn dispatch_queue_create(label: *const c_char, attr: *const c_void) -> *mut c_void;
         fn dispatch_release(object: *mut c_void);
+        fn dispatch_sync_f(queue: *mut c_void, context: *mut c_void, work: extern "C" fn(*mut c_void));
     }
+
+    extern "C" fn nothing(_: *mut c_void) {}
 
     const MUST_SCAN_SUB_DIRS: u32 = 0x1;
     const EVENT_IDS_WRAPPED: u32 = 0x8;
@@ -294,6 +297,10 @@ mod macos {
                 FSEventStreamStop(stream);
             }
             FSEventStreamInvalidate(stream);
+            // A callback can still be running on the queue after the stream
+            // is stopped and invalidated. The queue is serial, so this waits
+            // for it to finish before `collect` is freed below.
+            dispatch_sync_f(queue, std::ptr::null_mut(), nothing);
             FSEventStreamRelease(stream);
             dispatch_release(queue);
             finished
