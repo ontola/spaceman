@@ -169,7 +169,8 @@ class ProcessResourceLoad {
   final double? writeBytesPerSecond;
   final double? gpuPercent;
 
-  /// Dedicated video memory committed by this process, summed over GPUs.
+  /// Video memory held by this process, summed over GPUs. Windows counts
+  /// dedicated and shared usage, like Task Manager's "GPU memory".
   final double? gpuMemoryBytes;
 
   /// Total attributed traffic, including on systems that only expose a combined counter.

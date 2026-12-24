@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 2093343326;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -783656177;
 
 // Section: executor
 
@@ -791,6 +791,139 @@ fn wire__crate__api__spaceman__scanned_at_impl(
         },
     )
 }
+fn wire__crate__api__startup__set_startup_item_enabled_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "set_startup_item_enabled",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <String>::sse_decode(&mut deserializer);
+            let api_enabled = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok =
+                            crate::api::startup::set_startup_item_enabled(api_id, api_enabled)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__startup__startup_items_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "startup_items",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::startup::startup_items())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__startup__startup_login_at_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "startup_login_at",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::startup::startup_login_at())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__startup__startup_login_impact_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "startup_login_impact",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::startup::startup_login_impact())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__spaceman__suggestions_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1095,6 +1228,22 @@ impl SseDecode for i64 {
     }
 }
 
+impl SseDecode for crate::core::startup::ItemImpact {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <String>::sse_decode(deserializer);
+        let mut var_cpuMs = <u64>::sse_decode(deserializer);
+        let mut var_ioBytes = <u64>::sse_decode(deserializer);
+        let mut var_startedAfterSecs = <u32>::sse_decode(deserializer);
+        return crate::core::startup::ItemImpact {
+            id: var_id,
+            cpu_ms: var_cpuMs,
+            io_bytes: var_ioBytes,
+            started_after_secs: var_startedAfterSecs,
+        };
+    }
+}
+
 impl SseDecode for Vec<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1163,6 +1312,18 @@ impl SseDecode for Vec<crate::core::performance::GpuLoad> {
     }
 }
 
+impl SseDecode for Vec<crate::core::startup::ItemImpact> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::core::startup::ItemImpact>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::spaceman::NodeView> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1213,6 +1374,34 @@ impl SseDecode for Vec<crate::core::performance::ProcessResourceLoad> {
     }
 }
 
+impl SseDecode for Vec<crate::core::startup::StartupFlag> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::core::startup::StartupFlag>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::core::startup::StartupItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::core::startup::StartupItem>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::spaceman::SuggestionView> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1224,6 +1413,20 @@ impl SseDecode for Vec<crate::api::spaceman::SuggestionView> {
             ));
         }
         return ans_;
+    }
+}
+
+impl SseDecode for crate::core::startup::LoginImpact {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_loginAt = <i64>::sse_decode(deserializer);
+        let mut var_windowSecs = <u32>::sse_decode(deserializer);
+        let mut var_items = <Vec<crate::core::startup::ItemImpact>>::sse_decode(deserializer);
+        return crate::core::startup::LoginImpact {
+            login_at: var_loginAt,
+            window_secs: var_windowSecs,
+            items: var_items,
+        };
     }
 }
 
@@ -1480,6 +1683,105 @@ impl SseDecode for crate::api::spaceman::ScanUpdate {
     }
 }
 
+impl SseDecode for crate::core::startup::StartupFlag {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::core::startup::StartupFlag::MissingProgram,
+            1 => crate::core::startup::StartupFlag::UnusualLocation,
+            _ => unreachable!("Invalid variant for StartupFlag: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::core::startup::StartupItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_command = <String>::sse_decode(deserializer);
+        let mut var_program = <Option<String>>::sse_decode(deserializer);
+        let mut var_location = <String>::sse_decode(deserializer);
+        let mut var_kind = <crate::core::startup::StartupKind>::sse_decode(deserializer);
+        let mut var_scope = <crate::core::startup::StartupScope>::sse_decode(deserializer);
+        let mut var_trigger = <crate::core::startup::StartupTrigger>::sse_decode(deserializer);
+        let mut var_publisher = <Option<String>>::sse_decode(deserializer);
+        let mut var_enabled = <bool>::sse_decode(deserializer);
+        let mut var_canToggle = <bool>::sse_decode(deserializer);
+        let mut var_needsAdmin = <bool>::sse_decode(deserializer);
+        let mut var_flags = <Vec<crate::core::startup::StartupFlag>>::sse_decode(deserializer);
+        let mut var_running = <u32>::sse_decode(deserializer);
+        let mut var_memoryBytes = <u64>::sse_decode(deserializer);
+        let mut var_cpuPercent = <f64>::sse_decode(deserializer);
+        let mut var_cpuMs = <u64>::sse_decode(deserializer);
+        let mut var_ioBytes = <u64>::sse_decode(deserializer);
+        let mut var_startedAt = <Option<i64>>::sse_decode(deserializer);
+        return crate::core::startup::StartupItem {
+            id: var_id,
+            name: var_name,
+            command: var_command,
+            program: var_program,
+            location: var_location,
+            kind: var_kind,
+            scope: var_scope,
+            trigger: var_trigger,
+            publisher: var_publisher,
+            enabled: var_enabled,
+            can_toggle: var_canToggle,
+            needs_admin: var_needsAdmin,
+            flags: var_flags,
+            running: var_running,
+            memory_bytes: var_memoryBytes,
+            cpu_percent: var_cpuPercent,
+            cpu_ms: var_cpuMs,
+            io_bytes: var_ioBytes,
+            started_at: var_startedAt,
+        };
+    }
+}
+
+impl SseDecode for crate::core::startup::StartupKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::core::startup::StartupKind::Registry,
+            1 => crate::core::startup::StartupKind::StartupFolder,
+            2 => crate::core::startup::StartupKind::LaunchAgent,
+            3 => crate::core::startup::StartupKind::LaunchDaemon,
+            4 => crate::core::startup::StartupKind::Autostart,
+            _ => unreachable!("Invalid variant for StartupKind: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::core::startup::StartupScope {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::core::startup::StartupScope::CurrentUser,
+            1 => crate::core::startup::StartupScope::AllUsers,
+            2 => crate::core::startup::StartupScope::System,
+            _ => unreachable!("Invalid variant for StartupScope: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::core::startup::StartupTrigger {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::core::startup::StartupTrigger::Login,
+            1 => crate::core::startup::StartupTrigger::Periodic,
+            2 => crate::core::startup::StartupTrigger::OnDemand,
+            _ => unreachable!("Invalid variant for StartupTrigger: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::spaceman::SuggestionCategory {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1521,6 +1823,13 @@ impl SseDecode for u32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         deserializer.cursor.read_u32::<NativeEndian>().unwrap()
+    }
+}
+
+impl SseDecode for u64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_u64::<NativeEndian>().unwrap()
     }
 }
 
@@ -1575,7 +1884,18 @@ fn pde_ffi_dispatcher_primary_impl(
         15 => wire__crate__api__spaceman__init_app_impl(port, ptr, rust_vec_len, data_len),
         16 => wire__crate__api__spaceman__load_cached_scan_impl(port, ptr, rust_vec_len, data_len),
         21 => wire__crate__api__spaceman__scan_dir_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__spaceman__suggestions_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__startup__set_startup_item_enabled_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        24 => wire__crate__api__startup__startup_items_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__startup__startup_login_at_impl(port, ptr, rust_vec_len, data_len),
+        26 => {
+            wire__crate__api__startup__startup_login_impact_impl(port, ptr, rust_vec_len, data_len)
+        }
+        27 => wire__crate__api__spaceman__suggestions_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1602,8 +1922,8 @@ fn pde_ffi_dispatcher_sync_impl(
         19 => wire__crate__api__spaceman__protected_paths_impl(ptr, rust_vec_len, data_len),
         20 => wire__crate__api__spaceman__root_node_impl(ptr, rust_vec_len, data_len),
         22 => wire__crate__api__spaceman__scanned_at_impl(ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__spaceman__unprotect_path_impl(ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__spaceman__unreadable_folders_impl(ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__spaceman__unprotect_path_impl(ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__spaceman__unreadable_folders_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1807,6 +2127,51 @@ impl flutter_rust_bridge::IntoIntoDart<crate::core::performance::GpuLoad>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::core::startup::ItemImpact {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.cpu_ms.into_into_dart().into_dart(),
+            self.io_bytes.into_into_dart().into_dart(),
+            self.started_after_secs.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::core::startup::ItemImpact
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::core::startup::ItemImpact>
+    for crate::core::startup::ItemImpact
+{
+    fn into_into_dart(self) -> crate::core::startup::ItemImpact {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::core::startup::LoginImpact {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.login_at.into_into_dart().into_dart(),
+            self.window_secs.into_into_dart().into_dart(),
+            self.items.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::core::startup::LoginImpact
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::core::startup::LoginImpact>
+    for crate::core::startup::LoginImpact
+{
+    fn into_into_dart(self) -> crate::core::startup::LoginImpact {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::spaceman::NodeView {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -1968,6 +2333,133 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::spaceman::ScanUpdate>
     for crate::api::spaceman::ScanUpdate
 {
     fn into_into_dart(self) -> crate::api::spaceman::ScanUpdate {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::core::startup::StartupFlag {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::MissingProgram => 0.into_dart(),
+            Self::UnusualLocation => 1.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::core::startup::StartupFlag
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::core::startup::StartupFlag>
+    for crate::core::startup::StartupFlag
+{
+    fn into_into_dart(self) -> crate::core::startup::StartupFlag {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::core::startup::StartupItem {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.command.into_into_dart().into_dart(),
+            self.program.into_into_dart().into_dart(),
+            self.location.into_into_dart().into_dart(),
+            self.kind.into_into_dart().into_dart(),
+            self.scope.into_into_dart().into_dart(),
+            self.trigger.into_into_dart().into_dart(),
+            self.publisher.into_into_dart().into_dart(),
+            self.enabled.into_into_dart().into_dart(),
+            self.can_toggle.into_into_dart().into_dart(),
+            self.needs_admin.into_into_dart().into_dart(),
+            self.flags.into_into_dart().into_dart(),
+            self.running.into_into_dart().into_dart(),
+            self.memory_bytes.into_into_dart().into_dart(),
+            self.cpu_percent.into_into_dart().into_dart(),
+            self.cpu_ms.into_into_dart().into_dart(),
+            self.io_bytes.into_into_dart().into_dart(),
+            self.started_at.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::core::startup::StartupItem
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::core::startup::StartupItem>
+    for crate::core::startup::StartupItem
+{
+    fn into_into_dart(self) -> crate::core::startup::StartupItem {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::core::startup::StartupKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Registry => 0.into_dart(),
+            Self::StartupFolder => 1.into_dart(),
+            Self::LaunchAgent => 2.into_dart(),
+            Self::LaunchDaemon => 3.into_dart(),
+            Self::Autostart => 4.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::core::startup::StartupKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::core::startup::StartupKind>
+    for crate::core::startup::StartupKind
+{
+    fn into_into_dart(self) -> crate::core::startup::StartupKind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::core::startup::StartupScope {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::CurrentUser => 0.into_dart(),
+            Self::AllUsers => 1.into_dart(),
+            Self::System => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::core::startup::StartupScope
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::core::startup::StartupScope>
+    for crate::core::startup::StartupScope
+{
+    fn into_into_dart(self) -> crate::core::startup::StartupScope {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::core::startup::StartupTrigger {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Login => 0.into_dart(),
+            Self::Periodic => 1.into_dart(),
+            Self::OnDemand => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::core::startup::StartupTrigger
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::core::startup::StartupTrigger>
+    for crate::core::startup::StartupTrigger
+{
+    fn into_into_dart(self) -> crate::core::startup::StartupTrigger {
         self
     }
 }
@@ -2186,6 +2678,16 @@ impl SseEncode for i64 {
     }
 }
 
+impl SseEncode for crate::core::startup::ItemImpact {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.id, serializer);
+        <u64>::sse_encode(self.cpu_ms, serializer);
+        <u64>::sse_encode(self.io_bytes, serializer);
+        <u32>::sse_encode(self.started_after_secs, serializer);
+    }
+}
+
 impl SseEncode for Vec<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2236,6 +2738,16 @@ impl SseEncode for Vec<crate::core::performance::GpuLoad> {
     }
 }
 
+impl SseEncode for Vec<crate::core::startup::ItemImpact> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::core::startup::ItemImpact>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::spaceman::NodeView> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2276,6 +2788,26 @@ impl SseEncode for Vec<crate::core::performance::ProcessResourceLoad> {
     }
 }
 
+impl SseEncode for Vec<crate::core::startup::StartupFlag> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::core::startup::StartupFlag>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::core::startup::StartupItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::core::startup::StartupItem>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::spaceman::SuggestionView> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2283,6 +2815,15 @@ impl SseEncode for Vec<crate::api::spaceman::SuggestionView> {
         for item in self {
             <crate::api::spaceman::SuggestionView>::sse_encode(item, serializer);
         }
+    }
+}
+
+impl SseEncode for crate::core::startup::LoginImpact {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i64>::sse_encode(self.login_at, serializer);
+        <u32>::sse_encode(self.window_secs, serializer);
+        <Vec<crate::core::startup::ItemImpact>>::sse_encode(self.items, serializer);
     }
 }
 
@@ -2482,6 +3023,100 @@ impl SseEncode for crate::api::spaceman::ScanUpdate {
     }
 }
 
+impl SseEncode for crate::core::startup::StartupFlag {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::core::startup::StartupFlag::MissingProgram => 0,
+                crate::core::startup::StartupFlag::UnusualLocation => 1,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::core::startup::StartupItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.id, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.command, serializer);
+        <Option<String>>::sse_encode(self.program, serializer);
+        <String>::sse_encode(self.location, serializer);
+        <crate::core::startup::StartupKind>::sse_encode(self.kind, serializer);
+        <crate::core::startup::StartupScope>::sse_encode(self.scope, serializer);
+        <crate::core::startup::StartupTrigger>::sse_encode(self.trigger, serializer);
+        <Option<String>>::sse_encode(self.publisher, serializer);
+        <bool>::sse_encode(self.enabled, serializer);
+        <bool>::sse_encode(self.can_toggle, serializer);
+        <bool>::sse_encode(self.needs_admin, serializer);
+        <Vec<crate::core::startup::StartupFlag>>::sse_encode(self.flags, serializer);
+        <u32>::sse_encode(self.running, serializer);
+        <u64>::sse_encode(self.memory_bytes, serializer);
+        <f64>::sse_encode(self.cpu_percent, serializer);
+        <u64>::sse_encode(self.cpu_ms, serializer);
+        <u64>::sse_encode(self.io_bytes, serializer);
+        <Option<i64>>::sse_encode(self.started_at, serializer);
+    }
+}
+
+impl SseEncode for crate::core::startup::StartupKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::core::startup::StartupKind::Registry => 0,
+                crate::core::startup::StartupKind::StartupFolder => 1,
+                crate::core::startup::StartupKind::LaunchAgent => 2,
+                crate::core::startup::StartupKind::LaunchDaemon => 3,
+                crate::core::startup::StartupKind::Autostart => 4,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::core::startup::StartupScope {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::core::startup::StartupScope::CurrentUser => 0,
+                crate::core::startup::StartupScope::AllUsers => 1,
+                crate::core::startup::StartupScope::System => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::core::startup::StartupTrigger {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::core::startup::StartupTrigger::Login => 0,
+                crate::core::startup::StartupTrigger::Periodic => 1,
+                crate::core::startup::StartupTrigger::OnDemand => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::spaceman::SuggestionCategory {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2519,6 +3154,13 @@ impl SseEncode for u32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         serializer.cursor.write_u32::<NativeEndian>(self).unwrap();
+    }
+}
+
+impl SseEncode for u64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_u64::<NativeEndian>(self).unwrap();
     }
 }
 

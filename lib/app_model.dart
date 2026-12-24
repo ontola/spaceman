@@ -18,6 +18,7 @@ import 'format.dart';
 import 'paths.dart';
 import 'process_history.dart';
 import 'performance_recorder.dart';
+import 'startup_impact.dart';
 import 'platform.dart';
 import 'src/rust/api/spaceman.dart' as core;
 
@@ -59,6 +60,9 @@ class AppModel extends ChangeNotifier {
 
   final performance = PerformanceRecorder();
   final batteries = BatteryHistory();
+
+  /// What startup items cost at recent logins.
+  final startupImpacts = StartupImpacts();
   final preferences = AppPreferences();
   final DesktopIntegration desktop;
   final AppUpdates updates;
@@ -210,7 +214,8 @@ class AppModel extends ChangeNotifier {
     }
   }
 
-  /// The tab that is shown: Explore, Clean up, Do not touch, Performance, Apps.
+  /// The tab that is shown: Explore, Clean up, Do not touch, Performance,
+  /// then Apps on Android or Startup on desktops.
   int tab = 0;
 
   void showTab(int i) {
@@ -227,13 +232,40 @@ class AppModel extends ChangeNotifier {
   static const performanceTab = 3;
   static const appsTab = 4;
 
+  /// Desktops only, where Android has its Apps tab.
+  static const startupTab = 4;
+
+  /// Programs that start at login can be listed and switched here.
+  static bool get hasStartup =>
+      !onAndroid &&
+      (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
+
+  /// Has SpaceMan start (hidden) at login, so it can measure startup
+  /// impact then. Null where that is not possible or already on.
+  VoidCallback? get measureAtLogin =>
+      !canStartAtLogin || preferences.startWithWindows
+      ? null
+      : () async {
+          await desktop.configure(
+            tray: preferences.tray,
+            startWithWindows: true,
+          );
+          preferences.startWithWindows = true;
+          await preferences.save();
+          notifyListeners();
+        };
+
+  /// Tabs about the whole computer rather than the scanned place.
+  bool get systemTab =>
+      tab == performanceTab || (tab == startupTab && hasStartup);
+
   /// The open tab, by its label, for feedback.
   String get screenName => switch (tab) {
     0 => 'Explore',
     1 => 'Clean up',
     2 => 'Do not touch',
     performanceTab => 'Performance',
-    _ => 'Apps',
+    _ => onAndroid ? 'Apps' : 'Startup',
   };
 
   /// Android: whether SpaceMan may read app sizes (usage access), unknown
@@ -301,7 +333,8 @@ class AppModel extends ChangeNotifier {
     final directory = await getApplicationSupportDirectory();
     _configDir = directory.path;
     await preferences.load(directory);
-    if (preferences.tab <= (onAndroid ? appsTab : performanceTab)) {
+    if (preferences.tab <=
+        (onAndroid ? appsTab : (hasStartup ? startupTab : performanceTab))) {
       tab = preferences.tab;
     }
     performance.retention = Duration(minutes: preferences.retentionMinutes);
@@ -554,6 +587,7 @@ class AppModel extends ChangeNotifier {
     final cacheDir = (await getApplicationCacheDirectory()).path;
     core.configure(configDir: _configDir, cacheDir: cacheDir);
     protectedPaths = core.protectedPaths();
+    if (hasStartup) unawaited(startupImpacts.start(_configDir));
     if (onAndroid) {
       await _loadCachedApps();
       _lifecycle = AppLifecycleListener(onResume: loadApps);
