@@ -564,7 +564,11 @@ class AppModel extends ChangeNotifier {
       drives = found;
       notifyListeners();
     });
-    final path = await _savedRoot() ?? await listed.then((_) => _defaultRoot());
+    var path = await _savedRoot();
+    if (path == null) {
+      await listed;
+      path = await _defaultRoot();
+    }
     if (request != _scanId) return;
     await _loadRoot(path, drivesListed: listed);
   }
