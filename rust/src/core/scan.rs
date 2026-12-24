@@ -1338,6 +1338,9 @@ mod tests {
         write(&root.join("a/b/f"), 10);
         let opts = ScanOptions::default();
         let first = scan(root, &opts, &ScanProgress::default()).unwrap();
+        // Checking means comparing folder stamps, and Windows clocks tick
+        // in steps of about 16 ms.
+        std::thread::sleep(std::time::Duration::from_millis(50));
         write(&root.join("a/b/c/new.bin"), 2 * 1024 * 1024);
         let (after, _) = rescan(root, &first, Changes { changed: vec![], rescan: vec![root.join("a")] });
         assert!(after.find(&root.join("a/b/c/new.bin")).is_some());
