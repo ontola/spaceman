@@ -158,15 +158,8 @@ class _SidebarState extends State<Sidebar> {
             ),
             if (AppModel.hasStartup)
               Padding(
-                padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
-                child: _Row(
-                  icon: model.tab == AppModel.startupTab
-                      ? Icons.rocket_launch
-                      : Icons.rocket_launch_outlined,
-                  label: 'Startup apps',
-                  selected: model.tab == AppModel.startupTab,
-                  onTap: () => model.showTab(AppModel.startupTab),
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: _StartupSection(model: model),
               ),
             // Keep both monitors in view while drives and folders scroll.
             // A long device list can scroll without crowding out navigation.
@@ -485,6 +478,43 @@ class _Row extends StatelessWidget {
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A header like Performance's that opens Startup apps.
+class _StartupSection extends StatelessWidget {
+  const _StartupSection({required this.model});
+
+  final AppModel model;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final selected = model.tab == AppModel.startupTab;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => model.showTab(AppModel.startupTab),
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Row(
+            children: [
+              const Expanded(child: _SectionLabel('Startup apps')),
+              Padding(
+                padding: const EdgeInsets.only(right: 12, top: 8),
+                child: Icon(
+                  Icons.chevron_right,
+                  size: 16,
+                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
           ),
         ),
       ),
