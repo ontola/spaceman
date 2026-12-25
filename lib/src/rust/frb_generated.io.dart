@@ -3,9 +3,11 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'api/batteries.dart';
 import 'api/performance.dart';
 import 'api/spaceman.dart';
 import 'api/startup.dart';
+import 'core/batteries.dart';
 import 'core/performance.dart';
 import 'core/startup.dart';
 
@@ -83,6 +85,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NodeView dco_decode_box_autoadd_node_view(dynamic raw);
 
   @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
   CoreUsage dco_decode_core_usage(dynamic raw);
 
   @protected
@@ -90,6 +95,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DeleteReport dco_decode_delete_report(dynamic raw);
+
+  @protected
+  DeviceBattery dco_decode_device_battery(dynamic raw);
+
+  @protected
+  DeviceKind dco_decode_device_kind(dynamic raw);
 
   @protected
   DiskLoad dco_decode_disk_load(dynamic raw);
@@ -123,6 +134,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CoreUsage> dco_decode_list_core_usage(dynamic raw);
+
+  @protected
+  List<DeviceBattery> dco_decode_list_device_battery(dynamic raw);
 
   @protected
   List<DiskLoad> dco_decode_list_disk_load(dynamic raw);
@@ -183,6 +197,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NodeView? dco_decode_opt_box_autoadd_node_view(dynamic raw);
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
   List<CoreUsage>? dco_decode_opt_list_core_usage(dynamic raw);
@@ -299,6 +316,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NodeView sse_decode_box_autoadd_node_view(SseDeserializer deserializer);
 
   @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
   CoreUsage sse_decode_core_usage(SseDeserializer deserializer);
 
   @protected
@@ -306,6 +326,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DeleteReport sse_decode_delete_report(SseDeserializer deserializer);
+
+  @protected
+  DeviceBattery sse_decode_device_battery(SseDeserializer deserializer);
+
+  @protected
+  DeviceKind sse_decode_device_kind(SseDeserializer deserializer);
 
   @protected
   DiskLoad sse_decode_disk_load(SseDeserializer deserializer);
@@ -339,6 +365,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CoreUsage> sse_decode_list_core_usage(SseDeserializer deserializer);
+
+  @protected
+  List<DeviceBattery> sse_decode_list_device_battery(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<DiskLoad> sse_decode_list_disk_load(SseDeserializer deserializer);
@@ -411,6 +442,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NodeView? sse_decode_opt_box_autoadd_node_view(SseDeserializer deserializer);
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
   List<CoreUsage>? sse_decode_opt_list_core_usage(SseDeserializer deserializer);
@@ -553,6 +587,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
   void sse_encode_core_usage(CoreUsage self, SseSerializer serializer);
 
   @protected
@@ -563,6 +600,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_delete_report(DeleteReport self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_device_battery(DeviceBattery self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_device_kind(DeviceKind self, SseSerializer serializer);
 
   @protected
   void sse_encode_disk_load(DiskLoad self, SseSerializer serializer);
@@ -597,6 +640,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_core_usage(
     List<CoreUsage> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_device_battery(
+    List<DeviceBattery> self,
     SseSerializer serializer,
   );
 
@@ -695,6 +744,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     NodeView? self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_list_core_usage(

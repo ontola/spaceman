@@ -3,6 +3,9 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import 'src/rust/api/batteries.dart' as rust;
+import 'src/rust/core/batteries.dart';
+
 enum BatteryKind { device, laptop, headphones, mouse, keyboard, accessory }
 
 enum ChargeState { charging, discharging, idle, unknown }
@@ -65,8 +68,37 @@ Future<List<Battery>> readAndroidBattery() async {
   return const [];
 }
 
+/// Windows: the PC's own battery, connected Bluetooth accessories, and
+/// dongle accessories whose protocol the Rust core knows.
+Future<List<Battery>> readWindowsBatteries() async {
+  try {
+    return [for (final b in await rust.deviceBatteries()) fromDevice(b)];
+  } on Object {
+    return const [];
+  }
+}
+
+Battery fromDevice(DeviceBattery device) => Battery(
+  device.name,
+  switch (device.kind) {
+    DeviceKind.laptop => BatteryKind.laptop,
+    DeviceKind.mouse => BatteryKind.mouse,
+    DeviceKind.keyboard => BatteryKind.keyboard,
+    DeviceKind.headphones => BatteryKind.headphones,
+    DeviceKind.accessory => BatteryKind.accessory,
+  },
+  device.percent,
+  state: switch (device.charging) {
+    true => ChargeState.charging,
+    false => ChargeState.discharging,
+    null => ChargeState.unknown,
+  },
+  remainingMinutes: device.remainingMinutes,
+);
+
 Future<List<Battery>> readBatteries() async {
   if (Platform.isAndroid) return readAndroidBattery();
+  if (Platform.isWindows) return readWindowsBatteries();
   if (!Platform.isMacOS) return const [];
   final output = await Future.wait([
     _read('/usr/bin/pmset', ['-g', 'accps']),

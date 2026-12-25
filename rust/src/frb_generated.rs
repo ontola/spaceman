@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -783656177;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1801972389;
 
 // Section: executor
 
@@ -392,6 +392,38 @@ fn wire__crate__api__spaceman__delete_paths_with_progress_impl(
                             api_sink,
                         );
                     })?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__batteries__device_batteries_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "device_batteries",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::batteries::device_batteries())?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -1140,6 +1172,39 @@ impl SseDecode for crate::api::spaceman::DeleteReport {
     }
 }
 
+impl SseDecode for crate::core::batteries::DeviceBattery {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_kind = <crate::core::batteries::DeviceKind>::sse_decode(deserializer);
+        let mut var_percent = <u8>::sse_decode(deserializer);
+        let mut var_charging = <Option<bool>>::sse_decode(deserializer);
+        let mut var_remainingMinutes = <Option<u32>>::sse_decode(deserializer);
+        return crate::core::batteries::DeviceBattery {
+            name: var_name,
+            kind: var_kind,
+            percent: var_percent,
+            charging: var_charging,
+            remaining_minutes: var_remainingMinutes,
+        };
+    }
+}
+
+impl SseDecode for crate::core::batteries::DeviceKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::core::batteries::DeviceKind::Laptop,
+            1 => crate::core::batteries::DeviceKind::Mouse,
+            2 => crate::core::batteries::DeviceKind::Keyboard,
+            3 => crate::core::batteries::DeviceKind::Headphones,
+            4 => crate::core::batteries::DeviceKind::Accessory,
+            _ => unreachable!("Invalid variant for DeviceKind: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::core::performance::DiskLoad {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1263,6 +1328,20 @@ impl SseDecode for Vec<crate::core::performance::CoreUsage> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::core::performance::CoreUsage>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::core::batteries::DeviceBattery> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::core::batteries::DeviceBattery>::sse_decode(
                 deserializer,
             ));
         }
@@ -1531,6 +1610,17 @@ impl SseDecode for Option<crate::api::spaceman::NodeView> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::spaceman::NodeView>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<u32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<u32>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -1880,22 +1970,23 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        12 => wire__crate__api__performance__end_process_impl(port, ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__spaceman__init_app_impl(port, ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__spaceman__load_cached_scan_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__spaceman__scan_dir_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__startup__set_startup_item_enabled_impl(
+        11 => wire__crate__api__batteries__device_batteries_impl(port, ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__performance__end_process_impl(port, ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__spaceman__init_app_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__spaceman__load_cached_scan_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__spaceman__scan_dir_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__startup__set_startup_item_enabled_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        24 => wire__crate__api__startup__startup_items_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__startup__startup_login_at_impl(port, ptr, rust_vec_len, data_len),
-        26 => {
+        25 => wire__crate__api__startup__startup_items_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__startup__startup_login_at_impl(port, ptr, rust_vec_len, data_len),
+        27 => {
             wire__crate__api__startup__startup_login_impact_impl(port, ptr, rust_vec_len, data_len)
         }
-        27 => wire__crate__api__spaceman__suggestions_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__spaceman__suggestions_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1914,16 +2005,16 @@ fn pde_ffi_dispatcher_sync_impl(
         5 => wire__crate__api__spaceman__cancel_scan_impl(ptr, rust_vec_len, data_len),
         6 => wire__crate__api__spaceman__children_impl(ptr, rust_vec_len, data_len),
         7 => wire__crate__api__spaceman__configure_impl(ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__spaceman__disk_space_impl(ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__spaceman__has_full_disk_access_impl(ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__spaceman__home_dir_impl(ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__spaceman__node_at_impl(ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__spaceman__protect_path_impl(ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__spaceman__protected_paths_impl(ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__spaceman__root_node_impl(ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__spaceman__scanned_at_impl(ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__spaceman__unprotect_path_impl(ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__spaceman__unreadable_folders_impl(ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__spaceman__disk_space_impl(ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__spaceman__has_full_disk_access_impl(ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__spaceman__home_dir_impl(ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__spaceman__node_at_impl(ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__spaceman__protect_path_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__spaceman__protected_paths_impl(ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__spaceman__root_node_impl(ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__spaceman__scanned_at_impl(ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__spaceman__unprotect_path_impl(ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__spaceman__unreadable_folders_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2014,6 +2105,54 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::spaceman::DeleteReport>
     for crate::api::spaceman::DeleteReport
 {
     fn into_into_dart(self) -> crate::api::spaceman::DeleteReport {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::core::batteries::DeviceBattery {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.name.into_into_dart().into_dart(),
+            self.kind.into_into_dart().into_dart(),
+            self.percent.into_into_dart().into_dart(),
+            self.charging.into_into_dart().into_dart(),
+            self.remaining_minutes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::core::batteries::DeviceBattery
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::core::batteries::DeviceBattery>
+    for crate::core::batteries::DeviceBattery
+{
+    fn into_into_dart(self) -> crate::core::batteries::DeviceBattery {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::core::batteries::DeviceKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Laptop => 0.into_dart(),
+            Self::Mouse => 1.into_dart(),
+            Self::Keyboard => 2.into_dart(),
+            Self::Headphones => 3.into_dart(),
+            Self::Accessory => 4.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::core::batteries::DeviceKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::core::batteries::DeviceKind>
+    for crate::core::batteries::DeviceKind
+{
+    fn into_into_dart(self) -> crate::core::batteries::DeviceKind {
         self
     }
 }
@@ -2605,6 +2744,36 @@ impl SseEncode for crate::api::spaceman::DeleteReport {
     }
 }
 
+impl SseEncode for crate::core::batteries::DeviceBattery {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.name, serializer);
+        <crate::core::batteries::DeviceKind>::sse_encode(self.kind, serializer);
+        <u8>::sse_encode(self.percent, serializer);
+        <Option<bool>>::sse_encode(self.charging, serializer);
+        <Option<u32>>::sse_encode(self.remaining_minutes, serializer);
+    }
+}
+
+impl SseEncode for crate::core::batteries::DeviceKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::core::batteries::DeviceKind::Laptop => 0,
+                crate::core::batteries::DeviceKind::Mouse => 1,
+                crate::core::batteries::DeviceKind::Keyboard => 2,
+                crate::core::batteries::DeviceKind::Headphones => 3,
+                crate::core::batteries::DeviceKind::Accessory => 4,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::core::performance::DiskLoad {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2704,6 +2873,16 @@ impl SseEncode for Vec<crate::core::performance::CoreUsage> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::core::performance::CoreUsage>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::core::batteries::DeviceBattery> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::core::batteries::DeviceBattery>::sse_encode(item, serializer);
         }
     }
 }
@@ -2909,6 +3088,16 @@ impl SseEncode for Option<crate::api::spaceman::NodeView> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::spaceman::NodeView>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<u32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <u32>::sse_encode(value, serializer);
         }
     }
 }
