@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SpaceMan — Free up disk space and spot slowdowns</title>
-  <meta name="description" content="See what fills your drive, safely clear caches, build output and old downloads, and track CPU, GPU, memory, disk and network usage. Free and open source for Windows, macOS, Linux and Android.">
-  <meta property="og:title" content="SpaceMan — Free up space. Spot slowdowns.">
-  <meta property="og:description" content="See what fills your drive and clean it up safely. Trace slowdowns back to the app behind them.">
+  <title>SpaceMan — Free up space. Speed it up.</title>
+  <meta name="description" content="A free all-in-one system monitor and cleaner. See what fills your drive and clear it safely, find the app behind a slowdown, choose what starts at login and check your batteries. Open source, for Windows, macOS, Linux and Android.">
+  <meta property="og:title" content="SpaceMan — Free up space. Speed it up.">
+  <meta property="og:description" content="Disk space, performance, startup apps and batteries in one fast, free app. See what is going on, then fix it safely.">
   <meta property="og:image" content="https://ontola.github.io/spaceman/screenshots/explore.png">
   <meta property="og:image:alt" content="SpaceMan showing disk usage as colored rectangles sized by folder">
   <meta property="og:type" content="website">
@@ -24,6 +24,8 @@
     <symbol id="disk-icon" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 12h9m0-7v14m0-4h9"/></symbol>
     <symbol id="lock" viewBox="0 0 24 24"><path d="M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4"/></symbol>
     <symbol id="pulse" viewBox="0 0 24 24"><path d="M1 12h5l4-9 4 18 4-9h5"/></symbol>
+    <symbol id="rocket" viewBox="0 0 24 24"><path d="M5 15c-1.5 1.3-2 5-2 5s3.7-.5 5-2m3.5-1.5L7.5 12.5C9 8 12.5 3.5 20.5 3.5c0 8-4.5 11.5-9 13zM7.5 12.5 4 12l3-4h4m1.5 8.5L13 20l4-3v-4"/></symbol>
+    <symbol id="battery" viewBox="0 0 24 24"><path d="M2 7h17v10H2zM22 10.5v3M5 10v4m3-4v4m3-4v4"/></symbol>
     <symbol id="github" viewBox="0 0 24 24">
       <path fill="currentColor" stroke="none" d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.23c-3.34.72-4.04-1.42-4.04-1.42-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.08 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.49 1 .11-.78.42-1.31.76-1.61-2.66-.3-5.46-1.33-5.46-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.8 5.62-5.47 5.92.43.37.81 1.1.81 2.22v3.3c0 .32.22.7.83.58A12 12 0 0 0 12 .5Z"/>
     </symbol>
@@ -35,23 +37,24 @@
         <a class="brand" href="#top"><img src="logo.png" width="44" height="44" alt="">SpaceMan</a>
         <a href="#disk">Disk space</a>
         <a href="#performance">Performance</a>
+        <a href="#startup">Startup</a>
+        <a href="#batteries">Batteries</a>
         <a href="#downloads">Downloads</a>
-        <a href="#faq">FAQ</a>
         <a class="github" href="https://github.com/ontola/spaceman" aria-label="SpaceMan on GitHub">
           <svg aria-hidden="true"><use href="#github"/></svg><span>GitHub</span>
         </a>
       </nav>
       <div class="hero">
         <div class="intro">
-          <h1>Free up space.<br><span>Spot slowdowns.</span></h1>
-          <p>See what fills your drive, then clear caches, build output and old downloads in a few clicks. When your computer slows down, find the app behind it.</p>
+          <h1>Free up space.<br><span>Speed it up.</span></h1>
+          <p>See what fills your drive, what slows your computer down, what starts at login and how full your batteries are. Then fix it, safely, in a few clicks.</p>
           <div class="actions">
             <a class="primary" id="primary" href="#downloads">
               <svg aria-hidden="true"><use href="#download"/></svg><span>Download SpaceMan</span>
             </a>
-            <a href="#disk" class="tour-link">Take a tour <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+            <a href="#tools" class="tour-link">Take a tour <svg aria-hidden="true"><use href="#arrow"/></svg></a>
           </div>
-          <p class="note">Free and open source · <a href="#downloads">All platforms</a></p>
+          <p class="note">Free and open source · Windows, macOS, Linux and Android · <a href="#downloads">All downloads</a></p>
         </div>
 
         <div class="showcase">
@@ -93,6 +96,20 @@
   </header>
 
   <main>
+    <section id="tools" class="tools-section">
+      <div class="wrap">
+        <p class="eyebrow">All in one</p>
+        <h2>One app instead of four</h2>
+        <p class="sub">SpaceMan does the work of a disk cleaner, a task manager, a startup manager and a battery monitor. A fast Rust core does the measuring, and what it measures stays on your device.</p>
+        <ul class="tools">
+          <li><a href="#disk"><svg aria-hidden="true"><use href="#disk-icon"/></svg><strong>Disk space</strong><span>See every folder by size and clear caches, build output and old downloads safely.</span></a></li>
+          <li><a href="#performance"><svg aria-hidden="true"><use href="#pulse"/></svg><strong>Performance</strong><span>CPU, memory, GPU, disk and network per app, with up to 24 hours of history.</span></a></li>
+          <li><a href="#startup"><svg aria-hidden="true"><use href="#rocket"/></svg><strong>Startup apps</strong><span>See what starts with your computer and what it costs, and switch it off.</span></a></li>
+          <li><a href="#batteries"><svg aria-hidden="true"><use href="#battery"/></svg><strong>Batteries</strong><span>Your laptop, mouse, keyboard and headphones at a glance, with charge history.</span></a></li>
+        </ul>
+      </div>
+    </section>
+
     <section id="disk">
       <div class="wrap">
         <p class="eyebrow">Disk space</p>
@@ -102,7 +119,7 @@
           <div class="tour" role="group" aria-label="Explore the disk screenshots">
             <button type="button" aria-controls="cleanup-shot" aria-pressed="true">
               <strong>Clean up in a few clicks</strong>
-              <span><b>Clean up</b> collects caches, build output, old downloads and large files, grouped and summed. Tick what you want gone and move it to the Trash.</span>
+              <span><b>Clean up</b> collects caches, build output, old downloads and large files, and shows how much can go safely. Tick what you want gone, or <b>Tick all safe</b>, and move it to the Trash.</span>
             </button>
             <button type="button" aria-controls="explore-shot" aria-pressed="false">
               <strong>Find what fills your drive</strong>
@@ -174,10 +191,50 @@
           </div>
         </div>
         <div class="shortcut">
-          <div class="keys" aria-label="Control plus Alt plus M"><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd></div>
+          <div class="keys badge"><svg aria-hidden="true"><use href="#pulse"/></svg></div>
           <div>
-            <h3>Open the monitor from anywhere on Windows</h3>
-            <p>Use the shortcut in SpaceMan, or turn on <b>Use Ctrl+Alt+M system-wide</b> in Settings to use it from another app. Enable <b>Keep running in the system tray</b> to keep recording after you close the window.</p>
+            <h3>Always one click away</h3>
+            <p>On macOS, <b>Show in menu bar</b> puts live graphs for CPU, memory, GPU, disk or network next to the clock. On Windows, <b>Keep running in the system tray</b> keeps recording after you close the window, and <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd> brings the monitor up from any app.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="startup">
+      <div class="wrap">
+        <p class="eyebrow">Startup apps</p>
+        <h2>Start up faster. Choose what comes along.</h2>
+        <p class="sub">Many apps quietly add themselves to your login. SpaceMan lists them all, shows who made them and what they use, and lets you switch them off.</p>
+        <div class="split">
+          <ul class="points">
+            <li><strong>Everything that starts by itself</strong><span>Login items and background services on macOS, Run keys and the Startup folder on Windows, autostart entries on Linux.</span></li>
+            <li><strong>See the cost</strong><span>Memory, CPU and disk use right now, and the startup impact measured in the first two minutes after you log in.</span></li>
+            <li><strong>Off, not gone</strong><span>Switching an item off keeps the app installed. It just won’t start next time, and you can switch it back on.</span></li>
+          </ul>
+          <div class="screens">
+            <a href="screenshots/startup.png" aria-label="Enlarge the startup apps list">
+              <img class="shot" loading="lazy" width="1280" height="800" src="screenshots/startup.png" alt="A list of apps that start at login, each with its publisher, startup impact, CPU, memory and disk use and an on/off switch">
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="batteries">
+      <div class="wrap">
+        <p class="eyebrow">Batteries</p>
+        <h2>Every battery at a glance</h2>
+        <p class="sub">See the charge of your laptop and the accessories connected to it, such as a mouse, keyboard or headphones. Click one for its history and an estimate of when it runs out.</p>
+        <div class="split">
+          <ul class="points">
+            <li><strong>Laptop and accessories</strong><span>Everything that reports a charge level shows up in the sidebar, with a small graph of the last hours.</span></li>
+            <li><strong>History and forecast</strong><span>SpaceMan records charge levels once a minute on your device, so you can see when a device was last charged and when it will be empty.</span></li>
+            <li><strong>Where it works</strong><span>On macOS, Windows and Android. On Windows that includes the PC’s own battery and Bluetooth accessories.</span></li>
+          </ul>
+          <div class="screens">
+            <a href="screenshots/batteries.png" aria-label="Enlarge the battery history">
+              <img class="shot" loading="lazy" width="1280" height="800" src="screenshots/batteries.png" alt="Battery levels of a laptop, headphones, mouse and keyboard in the sidebar, with the laptop’s charge history and an estimate of when it will be empty">
+            </a>
           </div>
         </div>
       </div>
@@ -264,7 +321,7 @@
             <p>In SpaceMan, open Settings and choose <b>Send feedback</b>. You can also open an <a href="https://github.com/ontola/spaceman/issues">issue on GitHub</a>, where everyone can read it. Report security problems through <b>Send feedback</b>, which only Ontola reads, not in a public issue.</p>
           </details>
           <details>
-            <summary>How does SpaceMan compare with other disk tools?</summary>
+            <summary>How does SpaceMan compare with other tools?</summary>
             <div class="table-scroll" tabindex="0" role="region" aria-label="Disk tool comparison">
               <table>
               <thead><tr><th>Feature</th><th>SpaceMan</th><th>DaisyDisk</th><th>WinDirStat / WizTree</th><th>ncdu / dust</th></tr></thead>
@@ -273,6 +330,8 @@
               <tr><td>Open source</td><td class="yes">Yes, MIT</td><td>No</td><td>WinDirStat yes, WizTree no</td><td>Yes</td></tr>
               <tr><td>Platforms</td><td class="yes">macOS, Windows, Linux, Android</td><td>macOS</td><td>Windows</td><td>Terminal</td></tr>
               <tr><td>Interface</td><td class="yes">Treemap and list</td><td>Sunburst</td><td>Treemap and list</td><td>Text</td></tr>
+              <tr><td>Performance monitor</td><td class="yes">Yes, with history</td><td>No</td><td>No</td><td>No</td></tr>
+              <tr><td>Startup apps</td><td class="yes">Yes</td><td>No</td><td>No</td><td>No</td></tr>
               </tbody>
               </table>
             </div>
@@ -286,6 +345,7 @@
     <div class="wrap">
       <a class="brand" href="#top"><img src="logo.png" width="36" height="36" alt="">SpaceMan</a>
       <span>Made by <a href="https://ontola.io">Ontola</a> · MIT license</span>
+      <a href="#faq">FAQ</a>
       <a href="#privacy">Privacy</a>
       <a href="#feedback">Feedback</a>
       <a href="https://github.com/ontola/spaceman">Source on GitHub</a>

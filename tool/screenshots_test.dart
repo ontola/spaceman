@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:spaceman/app_model.dart';
+import 'package:spaceman/batteries.dart';
 import 'package:spaceman/desktop_integration.dart';
 import 'package:spaceman/drives.dart';
 import 'package:spaceman/main.dart';
@@ -317,6 +318,43 @@ void main() {
     model.treemap = !list;
     final end = DateTime.now();
     model.performance.frames.addAll(_frames(end));
+    // Eight hours of made-up charge levels: the laptop unplugged after a
+    // charge, the headphones used in two sessions, the mouse slowly draining.
+    final now = end;
+    const minutes = 8 * 60;
+    await tester.runAsync(() async {
+      for (var m = minutes; m >= 0; m--) {
+        final t = (minutes - m) / minutes;
+        final laptop = t < .3
+            ? 54 + t / .3 * 46
+            : 100 - (t - .3) / .7 * 29 + math.sin(t * 40);
+        final headphones = t < .2
+            ? 92 - t / .2 * 30
+            : t < .55
+            ? 62 + (t - .2) / .35 * 38
+            : 100 - (t - .55) / .45 * 42;
+        final batteries = [
+          Battery(
+            'MacBook',
+            BatteryKind.laptop,
+            laptop.round().clamp(0, 100),
+            state: m == 0 ? ChargeState.discharging : ChargeState.unknown,
+            remainingMinutes: m == 0 ? 7 * 60 + 40 : null,
+          ),
+          Battery(
+            'AirPods',
+            BatteryKind.headphones,
+            headphones.round().clamp(0, 100),
+          ),
+          Battery('Mouse', BatteryKind.mouse, (64 - t * 5).round()),
+          Battery('Keyboard', BatteryKind.keyboard, (88 - t * 3).round()),
+        ];
+        await model.batteries.record(
+          batteries,
+          now.subtract(Duration(minutes: m)),
+        );
+      }
+    });
     await tester.pumpWidget(
       RepaintBoundary(
         key: const ValueKey('screenshot'),
@@ -581,6 +619,16 @@ void main() {
     await tester.tap(find.textContaining('Browser').first);
     await tester.pumpAndSettle();
     await _shot(tester, 'performance-usage');
+  });
+
+  testWidgets('batteries', (tester) async {
+    await start(tester, const Size(1280, 800));
+    model.showTab(AppModel.performanceTab);
+    await tester.pumpAndSettle();
+    await _shot(tester, 'batteries-sidebar');
+    await tester.tap(find.text('MacBook'));
+    await tester.pumpAndSettle();
+    await _shot(tester, 'batteries');
   });
 
   testWidgets('phone-sized list', (tester) async {
