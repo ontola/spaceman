@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:spaceman/batteries.dart';
+import 'package:spaceman/src/rust/core/batteries.dart';
 import 'package:spaceman/widgets/sidebar.dart';
 
 void main() {
@@ -112,5 +113,38 @@ void main() {
     expect(find.text('12h 45m left'), findsOneWidget);
     await tester.pumpWidget(section([]));
     expect(find.text('BATTERIES'), findsNothing);
+  });
+
+  test('Windows readings keep kind and charge state', () {
+    final mouse = fromDevice(
+      const DeviceBattery(
+        name: 'Cooler Master MM712',
+        kind: DeviceKind.mouse,
+        percent: 52,
+        charging: false,
+      ),
+    );
+    expect(mouse.kind, BatteryKind.mouse);
+    expect(mouse.percent, 52);
+    expect(mouse.state, ChargeState.discharging);
+    final pad = fromDevice(
+      const DeviceBattery(
+        name: 'Xbox Wireless Controller',
+        kind: DeviceKind.accessory,
+        percent: 90,
+      ),
+    );
+    expect(pad.state, ChargeState.unknown);
+    expect(pad.status, isNull);
+    final pc = fromDevice(
+      const DeviceBattery(
+        name: 'This PC',
+        kind: DeviceKind.laptop,
+        percent: 80,
+        charging: false,
+        remainingMinutes: 95,
+      ),
+    );
+    expect(pc.status, '1h 35m left');
   });
 }

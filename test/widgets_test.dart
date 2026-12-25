@@ -48,9 +48,20 @@ void main() {
     model = AppModel();
   });
 
-  tearDown(() {
+  tearDown(() async {
     model.dispose();
-    tmp.deleteSync(recursive: true);
+    // The model saves files without awaiting (view, last root, prefs), and
+    // such a write can land while the folder is being deleted. Give those
+    // writes time to finish instead of failing on "Directory not empty".
+    for (var attempt = 0; ; attempt++) {
+      try {
+        tmp.deleteSync(recursive: true);
+        return;
+      } on FileSystemException {
+        if (attempt >= 20) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
   });
 
   /// Starts the app on a [width] wide window with a finished scan, showing
@@ -96,8 +107,9 @@ void main() {
       );
       expect(tester.getCenter(logo).dx, tester.getCenter(sidebar).dx);
       expect(tester.getSize(logo).width, 80);
-      // The number of suggestions sits on the Clean up tab.
-      expect(find.widgetWithText(Badge, '1'), findsOneWidget);
+      // How much there is to gain sits on the Clean up tab.
+      final gain = formatBytes(core.suggestionList.single.node.size);
+      expect(find.widgetWithText(Badge, gain), findsOneWidget);
     });
 
     testWidgets('Batteries stays above Performance as drives scroll', (
@@ -240,6 +252,7 @@ void main() {
               BatteryKind.device,
               73,
               state: ChargeState.charging,
+              remainingMinutes: 168,
             ),
           ], DateTime.now()),
         );
@@ -249,7 +262,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Performance'), findsOneWidget);
         expect(find.text('73%'), findsOneWidget);
-        expect(find.text('Charging'), findsOneWidget);
+        expect(find.textContaining('2h48', findRichText: true), findsOneWidget);
+        expect(find.byIcon(Icons.bolt), findsOneWidget);
         await tester.tap(find.text('This device'));
         await tester.pumpAndSettle();
         expect(find.text('Battery level · Last 15 min'), findsOneWidget);

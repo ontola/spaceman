@@ -397,6 +397,11 @@ class AppModel extends ChangeNotifier {
           if (m.name == name) setMenuBarMetric(m);
         }
       },
+      onToggleMenuBarMetric: (name) {
+        for (final m in MenuBarMetric.graphs) {
+          if (m.name == name) toggleMenuBarMetric(m);
+        }
+      },
     );
     canStartAtLogin = await desktop.canStartAtLogin();
     performance.addListener(updateMenuBar);
@@ -484,48 +489,50 @@ class AppModel extends ChangeNotifier {
   }
 
   DateTime? _menuBarFrame;
-  MenuBarMetric? _menuBarShown;
+  String? _menuBarShown;
 
-  /// Sends the chosen metric to the menu bar after each new reading.
+  /// Sends the chosen graphs to the menu bar after each new reading.
   void updateMenuBar({bool force = false}) {
     if (force) _menuBarShown = null;
-    final metric = preferences.tray
-        ? preferences.menuBarMetric
-        : MenuBarMetric.icon;
+    final metrics = preferences.tray
+        ? preferences.menuBarMetrics
+        : const <MenuBarMetric>[];
+    final shown = metrics.map((m) => m.name).join(',');
     final last = performance.frames.lastOrNull;
-    if (metric == _menuBarShown && last?.time == _menuBarFrame) return;
-    _menuBarShown = metric;
+    if (shown == _menuBarShown && last?.time == _menuBarFrame) return;
+    _menuBarShown = shown;
     _menuBarFrame = last?.time;
-    if (metric == MenuBarMetric.icon) {
-      unawaited(desktop.setMenuBarStatus(metric: metric.name));
-      return;
-    }
     // About a minute of live readings, since the last gap.
     final frames = <ProcessHistoryFrame>[];
-    for (final frame in performance.frames.reversed) {
-      if (frames.length == menuBarSamples || frame.restored) break;
-      frames.add(frame);
-      if (frame.gapBefore) break;
+    if (metrics.isNotEmpty) {
+      for (final frame in performance.frames.reversed) {
+        if (frames.length == menuBarSamples || frame.restored) break;
+        frames.add(frame);
+        if (frame.gapBefore) break;
+      }
     }
-    final values = [
-      for (final f in frames.reversed) menuBarValue(metric, f) ?? 0,
-    ];
-    final current = frames.isEmpty ? 0.0 : values.last;
-    // Network has no fixed maximum: scale to the busiest moment, at least
-    // 1 MB/s, so an idle connection stays a flat line.
-    final scale = metric == MenuBarMetric.network
-        ? values.fold(1e6, math.max)
-        : 100.0;
-    unawaited(
-      desktop.setMenuBarStatus(
+    MenuBarReading reading(MenuBarMetric metric) {
+      final values = [
+        for (final f in frames.reversed) menuBarValue(metric, f) ?? 0,
+      ];
+      final current = frames.isEmpty ? 0.0 : values.last;
+      // Network has no fixed maximum: scale to the busiest moment, at least
+      // 1 MB/s, so an idle connection stays a flat line.
+      final scale = metric == MenuBarMetric.network
+          ? values.fold(1e6, math.max)
+          : 100.0;
+      return (
         metric: metric.name,
         title: metric.label,
         label: metric == MenuBarMetric.network
             ? '${formatBytes(current.round())}/s'
             : '${current.round()}%',
         history: [for (final v in values) (v / scale * 100).clamp(0, 100)],
-      ),
-    );
+        icon: metric.symbol.codePoint,
+      );
+    }
+
+    unawaited(desktop.setMenuBarStatus([for (final m in metrics) reading(m)]));
   }
 
   /// The reading of [metric] in [frame]: a percentage, or bytes per second
@@ -551,8 +558,23 @@ class AppModel extends ChangeNotifier {
 
   static const menuBarSamples = 30;
 
+  /// Shows only [metric], or only the icon.
   void setMenuBarMetric(MenuBarMetric metric) {
     preferences.menuBarMetric = metric;
+    _menuBarMetricsChanged();
+  }
+
+  /// Adds [metric]'s graph to the menu bar, or takes it away.
+  void toggleMenuBarMetric(MenuBarMetric metric) {
+    final shown = preferences.menuBarMetrics;
+    preferences.menuBarMetrics = [
+      for (final m in MenuBarMetric.graphs)
+        if ((m == metric) != shown.contains(m)) m,
+    ];
+    _menuBarMetricsChanged();
+  }
+
+  void _menuBarMetricsChanged() {
     unawaited(preferences.save());
     updateMenuBar();
     notifyListeners();

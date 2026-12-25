@@ -119,7 +119,11 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   impact. Switching an item off keeps it installed; it no longer starts at the
   next login.
 - **Batteries** on macOS shows the laptop and connected accessories that
-  report a charge level. Click a device in the sidebar for a larger chart.
+  report a charge level. On Windows it shows the PC's own battery, connected
+  Bluetooth accessories (the level Settings shows), and a Cooler Master
+  MM712 on its 2.4 GHz dongle or cable. Other dongle accessories are unknown
+  to Windows and need their vendor's protocol. Click a device in the sidebar
+  for a larger chart.
   SpaceMan records device names and percentages locally once a minute while
   running, using the history duration in Settings.
 - **Do not touch**: protect any file or folder. Protected items, and
