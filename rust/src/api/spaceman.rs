@@ -484,8 +484,12 @@ pub fn suggestions() -> Vec<SuggestionView> {
 }
 
 fn suggestion_view(tree: &Tree, protect: &ProtectList, s: rules::Suggestion) -> SuggestionView {
+    let mut node = view(tree, &[], protect, s.node);
+    // For a folder, when anything inside it last changed: for build output
+    // that is when the project was last built.
+    node.modified = tree.newest_inside(s.node);
     SuggestionView {
-        node: view(tree, &[], protect, s.node),
+        node,
         removal: match s.removal {
             Removal::Whole => RemovalMode::Whole,
             Removal::Contents => RemovalMode::Contents,

@@ -912,6 +912,15 @@ class AppModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Ticks or unticks all of [nodes] at once.
+  void setSelectedAll(Iterable<core.NodeView> nodes, bool on) {
+    for (final node in nodes) {
+      if (on && root.isNotEmpty && !isInside(node.path, root)) continue;
+      on ? selection[node.path] = node : selection.remove(node.path);
+    }
+    notifyListeners();
+  }
+
   void clearSelection() {
     selection.clear();
     notifyListeners();

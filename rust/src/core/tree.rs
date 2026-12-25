@@ -111,6 +111,19 @@ impl Tree {
     }
 
     /// Path of a node. Aggregate nodes resolve to their parent directory.
+    /// The newest modification time of `id` and everything inside it,
+    /// 0 when unknown.
+    pub fn newest_inside(&self, id: NodeId) -> i64 {
+        let mut newest = 0;
+        let mut stack = vec![id];
+        while let Some(id) = stack.pop() {
+            let Some(node) = self.get(id) else { continue };
+            newest = newest.max(node.modified);
+            stack.extend(node.children.iter().copied());
+        }
+        newest
+    }
+
     pub fn path(&self, id: NodeId) -> PathBuf {
         let mut parts = Vec::new();
         let mut cur = Some(id);
@@ -283,6 +296,18 @@ mod tests {
         assert_eq!(t.find(Path::new("/r/a/2 smaller files")), None);
         assert_eq!(t.find(Path::new("/r/c")), None);
         assert_eq!(t.find(Path::new("/elsewhere")), None);
+    }
+
+    #[test]
+    fn newest_inside_looks_at_everything_below() {
+        let mut t = sample();
+        t.nodes[1].modified = 10;
+        t.nodes[2].modified = 30;
+        t.nodes[3].modified = 20;
+        assert_eq!(t.newest_inside(1), 30);
+        assert_eq!(t.newest_inside(3), 20);
+        t.remove(2);
+        assert_eq!(t.newest_inside(1), 20);
     }
 
     #[test]
