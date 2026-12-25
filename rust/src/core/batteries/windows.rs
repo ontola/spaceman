@@ -1,6 +1,7 @@
 //! Windows keeps the level of a Bluetooth accessory as a device property,
 //! the same one Settings shows. Accessories on their own 2.4 GHz dongle are
-//! unknown to Windows; for those we ask the dongle in the vendor's protocol.
+//! unknown to Windows; for those we ask the dongle in the vendor's protocol:
+//! Cooler Master's for the MM712, and Logitech HID++ (see `hidpp`).
 
 use std::collections::HashSet;
 
@@ -17,23 +18,25 @@ use windows::Win32::Devices::HumanInterfaceDevice::{
 };
 use windows::Win32::Devices::Properties::{DEVPROPTYPE, DEVPROP_TYPE_BOOLEAN, DEVPROP_TYPE_BYTE};
 use windows::Win32::Foundation::{
-    CloseHandle, DEVPROPKEY, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, HANDLE,
+    CloseHandle, DEVPROPKEY, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_OBJECT_0,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE,
     OPEN_EXISTING,
 };
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-use windows::Win32::System::Threading::CreateEventW;
+use windows::Win32::System::Threading::{CreateEventW, WaitForMultipleObjects};
 use windows::Win32::System::IO::{
     CancelIoEx, GetOverlappedResult, GetOverlappedResultEx, OVERLAPPED,
 };
 
-use super::{kind_from_name, parse_mm712, DeviceBattery, DeviceKind};
+use super::{hidpp, kind_from_name, parse_mm712, DeviceBattery, DeviceKind};
 
 pub fn read() -> Vec<DeviceBattery> {
     let mut found: Vec<DeviceBattery> = this_pc().into_iter().collect();
-    found.extend(mm712());
+    let paths = hid_paths();
+    found.extend(mm712(&paths));
+    found.extend(logitech(&paths));
     let mut names: HashSet<String> = found.iter().map(|b| b.name.clone()).collect();
     for battery in bluetooth() {
         if names.insert(battery.name.clone()) {
@@ -58,7 +61,8 @@ fn this_pc() -> Option<DeviceBattery> {
         kind: DeviceKind::Laptop,
         percent: status.BatteryLifePercent,
         charging: Some(charging),
-        remaining_minutes: (!charging && seconds != u32::MAX && seconds > 0).then_some(seconds / 60),
+        remaining_minutes: (!charging && seconds != u32::MAX && seconds > 0)
+            .then_some(seconds / 60),
     })
 }
 
@@ -211,8 +215,7 @@ const MM712_KEEP: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 static MM712_LAST: std::sync::Mutex<Option<(DeviceBattery, std::time::Instant)>> =
     std::sync::Mutex::new(None);
 
-fn mm712() -> Option<DeviceBattery> {
-    let paths = hid_paths();
+fn mm712(paths: &[Vec<u16>]) -> Option<DeviceBattery> {
     let plugged = paths.iter().any(|p| {
         let p = String::from_utf16_lossy(p).to_lowercase();
         MM712_IDS.iter().any(|id| p.contains(id))
@@ -222,7 +225,7 @@ fn mm712() -> Option<DeviceBattery> {
         *last = None;
         return None;
     }
-    if let Some(now) = ask_any_mm712(&paths) {
+    if let Some(now) = ask_any_mm712(paths) {
         *last = Some((now.clone(), std::time::Instant::now()));
         return Some(now);
     }
@@ -255,7 +258,7 @@ fn ask_any_mm712(paths: &[Vec<u16>]) -> Option<DeviceBattery> {
     None
 }
 
-fn ask_mm712(path: &[u16]) -> Option<(u8, bool)> {
+fn open(path: &[u16]) -> Option<(Handle, HIDP_CAPS)> {
     let file = unsafe {
         CreateFileW(
             PCWSTR(path.as_ptr()),
@@ -278,6 +281,11 @@ fn ask_mm712(path: &[u16]) -> Option<(u8, bool)> {
         let _ = HidP_GetCaps(parsed, &mut caps);
         let _ = HidD_FreePreparsedData(parsed);
     }
+    Some((file, caps))
+}
+
+fn ask_mm712(path: &[u16]) -> Option<(u8, bool)> {
+    let (file, caps) = open(path)?;
     if caps.UsagePage != 0xff0a
         || caps.OutputReportByteLength < 4
         || caps.InputReportByteLength < 14
@@ -287,53 +295,141 @@ fn ask_mm712(path: &[u16]) -> Option<(u8, bool)> {
     let mut request = vec![0u8; caps.OutputReportByteLength as usize];
     request[1] = 0x46;
     request[2] = 0x81;
-    let mut reply = vec![0u8; caps.InputReportByteLength as usize];
-    let mut io = Io::new(&file)?;
+    let mut io = Io::new(file, caps.InputReportByteLength as usize)?;
     // Listen before asking, so the answer cannot slip past.
-    let mut pending = io.start_read(&mut reply);
-    if !io.write(&request, 500) {
+    if !io.start_read() || !io.write(&request, 500) {
         return None;
     }
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(700);
-    while pending {
+    loop {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
-        if left.is_zero() || !io.finish_read(left.as_millis() as u32) {
+        if left.is_zero() {
             return None;
         }
-        if let Some(answer) = parse_mm712(&reply) {
+        if let Some(answer) = parse_mm712(io.finish_read(left.as_millis() as u32)?) {
             return Some(answer);
         }
-        pending = io.start_read(&mut reply);
+        if !io.start_read() {
+            return None;
+        }
     }
-    None
+}
+
+/// Every Logitech HID++ interface: a receiver, or a wired or receiver-less
+/// device. Windows splits one interface into collections (`&col01`, ...);
+/// the long one takes requests, and the short one carries slot errors.
+fn logitech(paths: &[Vec<u16>]) -> Vec<DeviceBattery> {
+    let mut interfaces: std::collections::BTreeMap<String, Vec<&Vec<u16>>> = Default::default();
+    for path in paths {
+        let lower = String::from_utf16_lossy(path).to_lowercase();
+        if !lower.contains("vid_046d") {
+            continue;
+        }
+        let key = match lower.find("&col") {
+            Some(at) => format!("{}{}", &lower[..at], lower.get(at + 6..).unwrap_or("")),
+            None => lower.clone(),
+        };
+        interfaces.entry(key).or_default().push(path);
+    }
+    let mut found = Vec::new();
+    for collections in interfaces.values() {
+        let mut long = None;
+        let mut short = None;
+        for path in collections {
+            let Some((file, caps)) = open(path) else {
+                continue;
+            };
+            if caps.UsagePage != 0xff00 {
+                continue;
+            }
+            let length = caps.InputReportByteLength as usize;
+            match caps.Usage {
+                2 if length >= hidpp::LONG_LEN => long = Io::new(file, length),
+                1 if length >= 7 => short = Io::new(file, length),
+                _ => {}
+            }
+        }
+        if let Some(long) = long {
+            found.extend(hidpp::read(&mut HidppLink { long, short }));
+        }
+    }
+    found
+}
+
+struct HidppLink {
+    long: Io,
+    short: Option<Io>,
+}
+
+impl hidpp::Link for HidppLink {
+    fn send(&mut self, report: &[u8; hidpp::LONG_LEN]) -> bool {
+        // Listen before asking, so the answer cannot slip past.
+        if !self.long.reading && !self.long.start_read() {
+            return false;
+        }
+        if let Some(short) = &mut self.short {
+            if !short.reading && !short.start_read() {
+                self.short = None;
+            }
+        }
+        self.long.write(report, 500)
+    }
+
+    fn receive(&mut self, timeout: std::time::Duration) -> Option<Vec<u8>> {
+        for io in std::iter::once(&mut self.long).chain(self.short.as_mut()) {
+            if !io.reading && !io.start_read() {
+                return None;
+            }
+        }
+        let events: Vec<HANDLE> = std::iter::once(&self.long)
+            .chain(self.short.as_ref())
+            .map(|io| io.event.0)
+            .collect();
+        let woke = unsafe { WaitForMultipleObjects(&events, false, timeout.as_millis() as u32) };
+        let io = match woke.0.wrapping_sub(WAIT_OBJECT_0.0) {
+            0 => &mut self.long,
+            1 => self.short.as_mut()?,
+            _ => return None,
+        };
+        io.finish_read(0).map(<[u8]>::to_vec)
+    }
 }
 
 /// Overlapped reads and writes on one handle. A read that is still running
 /// is cancelled and waited for before its buffer can be dropped.
-struct Io<'a> {
-    file: &'a Handle,
+struct Io {
+    file: Handle,
     read: Box<OVERLAPPED>,
-    read_event: Handle,
+    event: Handle,
+    buffer: Vec<u8>,
     reading: bool,
 }
 
-impl<'a> Io<'a> {
-    fn new(file: &'a Handle) -> Option<Self> {
+impl Io {
+    fn new(file: Handle, input_length: usize) -> Option<Self> {
         let event = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.ok()?;
         Some(Io {
             file,
             read: Box::new(OVERLAPPED::default()),
-            read_event: Handle(event),
+            event: Handle(event),
+            buffer: vec![0; input_length],
             reading: false,
         })
     }
 
-    fn start_read(&mut self, buffer: &mut [u8]) -> bool {
+    fn start_read(&mut self) -> bool {
         *self.read = OVERLAPPED {
-            hEvent: self.read_event.0,
+            hEvent: self.event.0,
             ..Default::default()
         };
-        let result = unsafe { ReadFile(self.file.0, Some(buffer), None, Some(&mut *self.read)) };
+        let result = unsafe {
+            ReadFile(
+                self.file.0,
+                Some(&mut self.buffer),
+                None,
+                Some(&mut *self.read),
+            )
+        };
         self.reading = match result {
             Ok(()) => true,
             Err(e) => e.code() == ERROR_IO_PENDING.to_hresult(),
@@ -341,16 +437,13 @@ impl<'a> Io<'a> {
         self.reading
     }
 
-    fn finish_read(&mut self, timeout_ms: u32) -> bool {
+    /// The report the running read received, once it is in.
+    fn finish_read(&mut self, timeout_ms: u32) -> Option<&[u8]> {
         let mut done = 0u32;
-        let ok = unsafe {
-            GetOverlappedResultEx(self.file.0, &*self.read, &mut done, timeout_ms, false)
-        }
-        .is_ok();
-        if ok {
-            self.reading = false;
-        }
-        ok
+        unsafe { GetOverlappedResultEx(self.file.0, &*self.read, &mut done, timeout_ms, false) }
+            .ok()?;
+        self.reading = false;
+        Some(&self.buffer[..(done as usize).min(self.buffer.len())])
     }
 
     fn write(&self, data: &[u8], timeout_ms: u32) -> bool {
@@ -381,7 +474,7 @@ impl<'a> Io<'a> {
     }
 }
 
-impl Drop for Io<'_> {
+impl Drop for Io {
     fn drop(&mut self) {
         if self.reading {
             let mut done = 0u32;

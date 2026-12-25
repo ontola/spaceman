@@ -1,6 +1,8 @@
 //! Battery levels of the computer and its accessories that the OS or a
 //! known accessory protocol reports. macOS and Android are read from Dart.
 
+#[cfg_attr(not(windows), allow(dead_code))]
+mod hidpp;
 #[cfg(windows)]
 mod windows;
 
