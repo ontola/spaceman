@@ -23,12 +23,14 @@ import 'package:spaceman/drives.dart';
 import 'package:spaceman/main.dart';
 import 'package:spaceman/widgets/treemap.dart';
 import 'package:spaceman/process_history.dart';
+import 'package:spaceman/startup_impact.dart';
 import 'package:spaceman/src/rust/api/spaceman.dart';
 import 'package:spaceman/src/rust/core/performance.dart';
+import 'package:spaceman/src/rust/core/startup.dart';
 
 import '../test/support/fake_core.dart';
 
-const _out = 'docs/screenshots';
+final _out = Platform.environment['SHOTS_OUT'] ?? 'docs/screenshots';
 const _ratio = 2.0;
 
 Future<void> _loadFonts() async {
@@ -330,6 +332,146 @@ void main() {
     await start(tester, const Size(1280, 800));
     await _shot(tester, 'explore');
     await _shot(tester, 'desktop-treemap');
+  });
+
+  List<StartupItem> startupItems() {
+    StartupItem item(
+      String name,
+      String publisher,
+      StartupKind kind, {
+      StartupScope scope = StartupScope.currentUser,
+      StartupTrigger trigger = StartupTrigger.login,
+      bool enabled = true,
+      int memory = 0,
+      int running = 0,
+      double cpu = 0,
+      int cpuMs = 0,
+      int io = 0,
+      List<StartupFlag> flags = const [],
+    }) => StartupItem(
+      id: name,
+      name: name,
+      command: '"/Applications/$name.app/Contents/MacOS/$name" --background',
+      program: '/Applications/$name.app/Contents/MacOS/$name',
+      location: '/Users/sam/Library/LaunchAgents/$name.plist',
+      kind: kind,
+      scope: scope,
+      trigger: trigger,
+      publisher: publisher,
+      enabled: enabled,
+      canToggle: true,
+      needsAdmin: scope != StartupScope.currentUser,
+      flags: flags,
+      running: running,
+      memoryBytes: BigInt.from(memory),
+      cpuPercent: cpu,
+      cpuMs: BigInt.from(cpuMs),
+      ioBytes: BigInt.from(io),
+      startedAt: null,
+    );
+    return [
+      item(
+        'Steam',
+        'Valve',
+        StartupKind.registry,
+        memory: 612 * _mb,
+        running: 7,
+        cpu: 3.2,
+        cpuMs: 184000,
+        io: 820 * _mb,
+      ),
+      item(
+        'OneDrive',
+        'Microsoft Corporation',
+        StartupKind.registry,
+        memory: 188 * _mb,
+        running: 1,
+        cpu: .4,
+        cpuMs: 41000,
+        io: 310 * _mb,
+      ),
+      item(
+        'Docker Desktop',
+        'Docker Inc.',
+        StartupKind.startupFolder,
+        memory: 154 * _mb,
+        running: 3,
+        cpu: 1.1,
+        cpuMs: 22000,
+        io: 95 * _mb,
+      ),
+      item(
+        'Discord',
+        'Discord Inc.',
+        StartupKind.registry,
+        memory: 98 * _mb,
+        running: 4,
+        cpu: .2,
+        cpuMs: 12000,
+        io: 40 * _mb,
+      ),
+      item(
+        'Logitech G HUB',
+        'Logitech',
+        StartupKind.registry,
+        scope: StartupScope.allUsers,
+        memory: 76 * _mb,
+        running: 2,
+        cpu: .1,
+        cpuMs: 9000,
+        io: 12 * _mb,
+      ),
+      item('Spotify', 'Spotify AB', StartupKind.registry, enabled: false),
+      item(
+        'Epic Games Launcher',
+        'Epic Games, Inc.',
+        StartupKind.registry,
+        enabled: false,
+      ),
+      item(
+        'Updater',
+        'Unknown',
+        StartupKind.startupFolder,
+        flags: [StartupFlag.missingProgram],
+      ),
+      item(
+        'Adobe Update Service',
+        'Adobe Inc.',
+        StartupKind.launchDaemon,
+        scope: StartupScope.system,
+        trigger: StartupTrigger.periodic,
+      ),
+      item(
+        'Keystone',
+        'Google LLC',
+        StartupKind.launchAgent,
+        trigger: StartupTrigger.onDemand,
+      ),
+    ];
+  }
+
+  testWidgets('startup apps', (tester) async {
+    core.startupList = startupItems();
+    await start(tester, const Size(1280, 800));
+    model.startupImpacts.recordings = [
+      ImpactRecording(
+        loginAt: 1,
+        windowSecs: 120,
+        items: {
+          'Steam': (cpuMs: 9400, ioBytes: 210 * _mb, startedAfter: 4),
+          'OneDrive': (cpuMs: 2100, ioBytes: 30 * _mb, startedAfter: 9),
+          'Docker Desktop': (cpuMs: 700, ioBytes: 2 * _mb, startedAfter: 12),
+          'Discord': (cpuMs: 1400, ioBytes: 8 * _mb, startedAfter: 15),
+          'Logitech G HUB': (cpuMs: 200, ioBytes: 100000, startedAfter: 3),
+        },
+      ),
+    ];
+    model.showTab(AppModel.startupTab);
+    await tester.runAsync(() => pumpEventQueue());
+    await _shot(tester, 'startup');
+    tester.view.physicalSize = const Size(2200, 1300);
+    await tester.runAsync(() => pumpEventQueue());
+    await _shot(tester, 'startup-wide');
   });
 
   testWidgets('clean up', (tester) async {

@@ -99,24 +99,19 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    expect(find.textContaining('3 programs start when you log in'), findsOne);
-    expect(find.textContaining('2 are on'), findsOne);
+    expect(find.text('2 of 3 on at login · 300 MB in use'), findsOne);
     expect(find.text('Chat'), findsOne);
     expect(find.textContaining('Chat Inc.'), findsOne);
+    // Wide: CPU, memory and disk in columns, without an impact column
+    // until a login was measured.
+    expect(find.text('Memory'), findsNWidgets(2));
+    expect(find.text('Impact'), findsNothing);
     expect(find.text('300 MB'), findsOne);
-    expect(
-      find.text(
-        'CPU 2% now · 41 s CPU since it started · 120 MB read and written',
-      ),
-      findsOne,
-    );
-    expect(find.text('Not running'), findsNWidgets(3));
+    expect(find.text('2%'), findsOne);
+    expect(find.text('120 MB'), findsOne);
     expect(find.text('Program is missing'), findsOne);
     expect(find.text('Runs from a temporary or downloads folder'), findsOne);
-    expect(
-      find.text('IN THE BACKGROUND, ON A SCHEDULE OR WHEN NEEDED'),
-      findsOne,
-    );
+    expect(find.text('In the background'), findsOne);
   });
 
   testWidgets('switching an item off saves it and says when it applies', (
@@ -124,7 +119,7 @@ void main() {
   ) async {
     await pump(tester);
     final chatSwitch = find.descendant(
-      of: find.ancestor(of: find.text('Chat'), matching: find.byType(ListTile)),
+      of: find.byKey(const ValueKey('id-Chat')),
       matching: find.byType(Switch),
     );
     await tester.tap(chatSwitch);
@@ -139,10 +134,7 @@ void main() {
   ) async {
     await pump(tester);
     final updater = find.descendant(
-      of: find.ancestor(
-        of: find.text('Updater'),
-        matching: find.byType(ListTile),
-      ),
+      of: find.byKey(const ValueKey('id-Updater')),
       matching: find.byType(Switch),
     );
     failure = AnyhowException('Access is denied');
@@ -171,6 +163,16 @@ void main() {
       ];
     await pump(tester);
     expect(find.textContaining('the last 2 logins'), findsOne);
-    expect(find.text('High impact · 4.2 s CPU, 50.0 MB at login'), findsOne);
+    expect(find.text('Impact'), findsNWidgets(2));
+    expect(find.text('High'), findsOne);
+  });
+
+  testWidgets('narrow windows put the numbers under the name', (tester) async {
+    await pump(tester);
+    tester.view.physicalSize = const Size(700, 1000);
+    await tester.pumpAndSettle();
+    expect(find.text('Memory'), findsNothing);
+    expect(find.text('CPU 2% · 300 MB · 120 MB disk'), findsOne);
+    expect(find.text('Not running'), findsNWidgets(3));
   });
 }
