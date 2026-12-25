@@ -137,9 +137,11 @@ mod macos {
     const TIMEOUT: Duration = Duration::from_secs(10);
 
     /// Changes from just before the rescan can still be on their way into
-    /// the history. After replaying it, events are taken for up to this
-    /// long, until one at least as recent as the rescan shows up.
-    const CATCH_UP: Duration = Duration::from_secs(1);
+    /// the history. After replaying it, the rescan writes a file of its own
+    /// and waits this long, at most, for its event: FSEvents delivers in
+    /// order, so every earlier change has arrived by then. Without it the
+    /// history is not trusted.
+    const CATCH_UP: Duration = Duration::from_secs(2);
 
     /// The event store of `dev`, or `None` when it keeps no history (some
     /// external and network volumes).
@@ -179,9 +181,8 @@ mod macos {
         changes: Changes,
         broken: bool,
         done: Option<mpsc::Sender<()>>,
-        /// The newest event when the rescan started, and a signal for the
-        /// first event at least that recent.
-        until: u64,
+        /// A folder of our own, and a signal for its first event.
+        barrier: std::path::PathBuf,
         caught_up: Option<mpsc::Sender<()>>,
     }
 
@@ -201,19 +202,20 @@ mod macos {
         count: usize,
         paths: *mut c_void,
         flags: *const u32,
-        ids: *const u64,
+        _ids: *const u64,
     ) {
         let collect = unsafe { &*(info as *const Mutex<Collect>) };
         let mut c = collect.lock().unwrap();
         let paths = unsafe { std::slice::from_raw_parts(paths as *const *const c_char, count) };
         let flags = unsafe { std::slice::from_raw_parts(flags, count) };
-        let ids = unsafe { std::slice::from_raw_parts(ids, count) };
-        if ids.iter().any(|&id| id >= c.until) {
-            if let Some(tx) = c.caught_up.take() {
-                let _ = tx.send(());
-            }
-        }
         for (&p, &f) in paths.iter().zip(flags) {
+            let path = unsafe { CStr::from_ptr(p) }.to_string_lossy();
+            if Path::new(path.trim_end_matches('/')) == c.barrier {
+                if let Some(tx) = c.caught_up.take() {
+                    let _ = tx.send(());
+                }
+                continue;
+            }
             if f & HISTORY_DONE != 0 {
                 if let Some(done) = c.done.take() {
                     let _ = done.send(());
@@ -224,7 +226,6 @@ mod macos {
                 c.broken = true;
                 continue;
             }
-            let path = unsafe { CStr::from_ptr(p) }.to_string_lossy();
             let real = c.real.clone();
             match under_root(&real, &path) {
                 Some(dir) if f & MUST_SCAN_SUB_DIRS != 0 => {
@@ -245,6 +246,33 @@ mod macos {
         }
     }
 
+    /// An empty folder of our own in the temporary folder, removed on drop.
+    struct Barrier(std::path::PathBuf);
+
+    impl Barrier {
+        fn new() -> Option<Self> {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static SEQ: AtomicU64 = AtomicU64::new(0);
+            let base = std::env::temp_dir().canonicalize().ok()?;
+            let n = SEQ.fetch_add(1, Ordering::Relaxed);
+            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+            let dir = base.join(format!("spaceman-journal-{}-{n}-{nanos}", std::process::id()));
+            std::fs::create_dir(&dir).ok()?;
+            Some(Self(dir))
+        }
+
+        /// Writes a file in it, for an event that comes after all earlier ones.
+        fn touch(&self) -> bool {
+            std::fs::write(self.0.join("mark"), b"").is_ok()
+        }
+    }
+
+    impl Drop for Barrier {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     /// The folders below `root` that changed since `since`, or `None` when
     /// the history can not say for sure.
     pub fn changes_since(root: &Path, since: &Journal) -> Option<Changes> {
@@ -255,6 +283,7 @@ mod macos {
         let (caught_tx, caught_rx) = mpsc::channel();
         // FSEvents names folders with links resolved (/private/var, ...).
         let real = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let barrier = Barrier::new()?;
         // Boxed so its address stays put; freed only after the stream is.
         let collect = Box::new(Mutex::new(Collect {
             real: real.clone(),
@@ -262,7 +291,7 @@ mod macos {
             changes: Changes::default(),
             broken: false,
             done: Some(tx),
-            until: unsafe { FSEventsGetCurrentEventId() },
+            barrier: barrier.0.clone(),
             caught_up: Some(caught_tx),
         }));
         let context = FSEventStreamContext {
@@ -272,7 +301,10 @@ mod macos {
             release: std::ptr::null(),
             copy_description: std::ptr::null(),
         };
-        let watch = CFArray::from_CFTypes(&[CFString::new(&real.to_string_lossy())]);
+        let watch = CFArray::from_CFTypes(&[
+            CFString::new(&real.to_string_lossy()),
+            CFString::new(&barrier.0.to_string_lossy()),
+        ]);
         let finished = unsafe {
             let stream = FSEventStreamCreate(
                 std::ptr::null(),
@@ -289,10 +321,10 @@ mod macos {
             let queue = dispatch_queue_create(c"spaceman.journal".as_ptr(), std::ptr::null());
             FSEventStreamSetDispatchQueue(stream, queue);
             let started = FSEventStreamStart(stream) != 0;
-            let finished = started && rx.recv_timeout(TIMEOUT).is_ok();
-            if finished {
-                let _ = caught_rx.recv_timeout(CATCH_UP);
-            }
+            let finished = started
+                && rx.recv_timeout(TIMEOUT).is_ok()
+                && barrier.touch()
+                && caught_rx.recv_timeout(CATCH_UP).is_ok();
             if started {
                 FSEventStreamStop(stream);
             }
@@ -313,6 +345,29 @@ mod macos {
     mod tests {
         use super::*;
         use std::os::unix::fs::MetadataExt;
+
+        /// A change made right before asking still shows up, every time.
+        #[test]
+        fn history_includes_changes_made_just_before() {
+            let base = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap();
+            let tmp = tempfile::tempdir_in(&base).unwrap();
+            let root = tmp.path().canonicalize().unwrap();
+            let dev = std::fs::metadata(&root).unwrap().dev();
+            for i in 0..5 {
+                let dir = root.join(format!("d{i}"));
+                std::fs::create_dir(&dir).unwrap();
+                std::fs::write(dir.join("f"), b"x").unwrap();
+                std::thread::sleep(Duration::from_secs(1));
+                let Some(point) = now(dev) else {
+                    eprintln!("no event history on this volume, nothing to test");
+                    return;
+                };
+                std::fs::remove_file(dir.join("f")).unwrap();
+                let changes = changes_since(&root, &point).expect("history");
+                let all: Vec<_> = changes.changed.iter().chain(&changes.rescan).collect();
+                assert!(all.iter().any(|p| p.ends_with(format!("d{i}"))), "round {i}: {changes:?}");
+            }
+        }
 
         /// The history names a folder written to after the point was taken,
         /// and not one that was left alone.
