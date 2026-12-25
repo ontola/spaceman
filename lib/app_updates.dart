@@ -17,11 +17,24 @@ const _bundleId = 'io.ontola.spaceman';
 /// Why this copy cannot replace itself, such as a folder it cannot write to.
 /// The reason holds no paths, so it can go into a crash report as is.
 class UpdateUnsupported implements Exception {
-  const UpdateUnsupported(this.reason);
+  const UpdateUnsupported(this.reason, {this.unsigned = false});
   final String reason;
+
+  /// Not signed by Ontola, such as a local development build.
+  final bool unsigned;
 
   @override
   String toString() => 'UpdateUnsupported: $reason';
+}
+
+/// An update that was ready did not replace the app after SpaceMan quit.
+/// The reason comes from the swap script's log and holds no paths.
+class UpdateNotApplied implements Exception {
+  const UpdateNotApplied(this.reason);
+  final String reason;
+
+  @override
+  String toString() => 'UpdateNotApplied: $reason';
 }
 
 /// Receives update failures for crash reports. Set by the app entry point.
@@ -49,8 +62,10 @@ class AppUpdates extends ChangeNotifier {
     Future<Map<String, dynamic>> Function()? latest,
     Future<PreparedUpdate?> Function(WindowsUpdate)? prepare,
     bool? macOS,
+    String? swapLog,
   }) : _latest = latest ?? _latestRelease,
        _macOS = macOS ?? Platform.isMacOS,
+       _swapLog = swapLog ?? (Platform.isMacOS ? macSwapLog : null),
        _prepare =
            prepare ??
            (Platform.isWindows
@@ -63,6 +78,32 @@ class AppUpdates extends ChangeNotifier {
 
   /// Told about every failed check, download or install.
   UpdateFailure? onFailure;
+
+  /// Where the macOS swap script writes what went wrong after SpaceMan quit.
+  final String? _swapLog;
+
+  /// Reports, once, what the swap script logged since the last start.
+  Future<void> reportFailedSwaps() async {
+    final path = _swapLog;
+    if (path == null) return;
+    final log = File(path);
+    try {
+      if (!await log.exists()) return;
+      final lines = (await log.readAsLines())
+          .where((line) => line.trim().isNotEmpty)
+          .toList();
+      await log.delete();
+      if (lines.isEmpty) return;
+      _report(
+        UpdateNotApplied(lines.reversed.take(3).join(' / ')),
+        StackTrace.current,
+        'swap',
+      );
+    } on FileSystemException {
+      // Nothing to report.
+    }
+  }
+
   void _report(Object error, StackTrace stack, String step) {
     try {
       onFailure?.call(error, stack, step: step);
@@ -150,9 +191,11 @@ class AppUpdates extends ChangeNotifier {
       status = 'Preparing SpaceMan $next…';
       notifyListeners();
       PreparedUpdate? staged;
+      var unsigned = false;
       try {
         staged = await prepare(update);
       } on UpdateUnsupported catch (error, stack) {
+        unsigned = error.unsigned;
         _report(error, stack, 'prepare');
       }
       if (generation != _generation) {
@@ -163,6 +206,9 @@ class AppUpdates extends ChangeNotifier {
       failed = !ready;
       status = ready
           ? 'SpaceMan $next is ready. It installs when you quit or next open SpaceMan.'
+          : unsigned
+          ? 'This build is not signed by Ontola, so it cannot update itself. '
+                'Download the release.'
           : _macOS
           ? 'This copy cannot update itself. Move SpaceMan to Applications, '
                 'or download the release.'
@@ -488,6 +534,10 @@ Future<void> _checkMacApp(String app, String which) async {
     '--strict',
     app,
   ]).timeout(const Duration(seconds: 120));
+  if (verify.exitCode != 0 &&
+      '${verify.stderr}'.contains('code object is not signed')) {
+    throw UpdateUnsupported('$which: not signed', unsigned: true);
+  }
   if (verify.exitCode != 0) {
     throw UpdateUnsupported(
       '$which: codesign --verify failed (${verify.exitCode}): '
@@ -502,7 +552,10 @@ Future<void> _checkMacApp(String app, String which) async {
   final text = '${details.stdout}${details.stderr}';
   if (!text.contains('TeamIdentifier=$appleTeamId')) {
     final team = RegExp(r'TeamIdentifier=(\S+)').firstMatch(text)?.group(1);
-    throw UpdateUnsupported('$which: signed by team ${team ?? 'none'}');
+    throw UpdateUnsupported(
+      '$which: signed by team ${team ?? 'none'}',
+      unsigned: team == null || team == 'not',
+    );
   }
   if (!text.contains('Identifier=$_bundleId')) {
     throw UpdateUnsupported('$which: unexpected bundle identifier');
@@ -611,6 +664,7 @@ Future<PreparedUpdate?> _prepareMac(WindowsUpdate update) async {
           relaunch ? '1' : '0',
           '$pid',
           folder.path,
+          macSwapLog,
         ], mode: ProcessStartMode.detached);
       },
     );
@@ -620,13 +674,27 @@ Future<PreparedUpdate?> _prepareMac(WindowsUpdate update) async {
   }
 }
 
+/// Where [_swapMac] notes failures; read and cleared at the next start.
+String get macSwapLog =>
+    '${Platform.environment['HOME']}/Library/Logs/SpaceMan/update.log';
+
 // Waits for SpaceMan to quit, swaps the apps, and puts the old one back if
 // that fails halfway. Paths are passed as arguments, never in the script.
+// Failures go to the log in $6 without paths: mv's reason is the text after
+// its last ": ".
 const _swapMac = r'''
+log="$6"
+fail() { mkdir -p "${log%/*}" && echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $1: ${2##*: }" >> "$log"; }
 while kill -0 "$4" 2>/dev/null; do sleep 0.2; done
 old="$2.old.$$"
-if mv "$2" "$old"; then
-  if mv "$1" "$2"; then rm -rf "$old"; touch "$2"; else mv "$old" "$2"; fi
+if err=$(mv "$2" "$old" 2>&1); then
+  if err=$(mv "$1" "$2" 2>&1); then rm -rf "$old"; touch "$2"
+  else
+    fail "could not move the new app into place" "$err"
+    err=$(mv "$old" "$2" 2>&1) || fail "could not restore the old app" "$err"
+  fi
+else
+  fail "could not move the old app aside" "$err"
 fi
 rm -rf "$5"
 [ "$3" = 1 ] && open "$2"

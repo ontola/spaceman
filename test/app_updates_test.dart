@@ -144,6 +144,44 @@ void main() {
     expect(reports.last.$2, isA<HttpException>());
   });
 
+  test('an unsigned build says so instead of asking to move it', () async {
+    final updates = AppUpdates(
+      macOS: true,
+      latest: () async => release(name: 'SpaceMan-macOS.dmg'),
+      prepare: (_) async => throw const UpdateUnsupported(
+        'installed app: signed by team not',
+        unsigned: true,
+      ),
+    );
+    addTearDown(updates.dispose);
+    await updates.check(download: true);
+    expect(updates.failed, isTrue);
+    expect(updates.status, contains('not signed by Ontola'));
+    expect(updates.status, isNot(contains('Applications')));
+  });
+
+  test('a failed swap is reported once at the next start', () async {
+    final folder = Directory.systemTemp.createTempSync('swap-log-');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final log = File('${folder.path}/update.log')
+      ..writeAsStringSync(
+        '2026-12-25T09:00:00Z could not move the old app aside: '
+        'Operation not permitted\n',
+      );
+    final reports = <(String, Object)>[];
+    final updates = AppUpdates(macOS: true, swapLog: log.path)
+      ..onFailure = (error, stack, {required step}) =>
+          reports.add((step, error));
+    addTearDown(updates.dispose);
+    await updates.reportFailedSwaps();
+    await updates.reportFailedSwaps();
+    expect(reports, hasLength(1));
+    expect(reports.single.$1, 'swap');
+    expect(reports.single.$2, isA<UpdateNotApplied>());
+    expect('${reports.single.$2}', contains('Operation not permitted'));
+    expect(log.existsSync(), isFalse);
+  });
+
   test('a prepared update is applied only once, on real exit', () async {
     var installs = 0;
     var requests = 0;
