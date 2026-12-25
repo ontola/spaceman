@@ -250,7 +250,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Performance'), findsOneWidget);
         expect(find.text('73%'), findsOneWidget);
-        expect(find.text('Charging · 2h48'), findsOneWidget);
+        expect(find.textContaining('2h48', findRichText: true), findsOneWidget);
+        expect(find.byIcon(Icons.bolt), findsOneWidget);
         await tester.tap(find.text('This device'));
         await tester.pumpAndSettle();
         expect(find.text('Battery level · Last 15 min'), findsOneWidget);

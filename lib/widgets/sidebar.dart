@@ -579,11 +579,17 @@ class _ReadingRow extends StatelessWidget {
     required this.color,
     required this.chart,
     this.status,
+    this.statusIcon,
+    this.statusSemantics,
   });
 
   final IconData icon;
   final String label;
   final String? status;
+
+  /// Drawn before [status], with [statusSemantics] read in its place.
+  final IconData? statusIcon;
+  final String? statusSemantics;
   final int? percent;
   final Color color;
   final Widget chart;
@@ -609,8 +615,26 @@ class _ReadingRow extends StatelessWidget {
                   style: theme.textTheme.labelLarge,
                 ),
                 if (status case final detail?)
-                  Text(
-                    detail,
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        if (statusIcon case final icon?)
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.middle,
+                            child: Semantics(
+                              label: statusSemantics,
+                              child: Icon(
+                                icon,
+                                size: 12,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        TextSpan(text: detail),
+                      ],
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -688,8 +712,9 @@ class BatterySection extends StatelessWidget {
 
   final List<Battery> levels;
 
-  /// "Charging · 2h48", or "2h48 left" on battery, with the same estimate
-  /// as the battery history chart.
+  /// A bolt and "2h48" while charging, or "2h48 left" on battery, with the
+  /// same estimate as the battery history chart. The bolt keeps it on one
+  /// line in the narrow sidebar.
   String? _batteryStatus(Battery battery) {
     final forecast = history == null
         ? null
@@ -700,7 +725,7 @@ class BatterySection extends StatelessWidget {
       null => null,
     };
     if (battery.state == ChargeState.charging) {
-      return time == null ? 'Charging' : 'Charging · $time';
+      return time ?? 'Charging';
     }
     return time == null ? battery.status : '$time left';
   }
@@ -733,6 +758,12 @@ class BatterySection extends StatelessWidget {
                 },
                 label: battery.name,
                 status: _batteryStatus(battery),
+                statusIcon: battery.state == ChargeState.charging
+                    ? Icons.bolt
+                    : null,
+                statusSemantics: battery.state == ChargeState.charging
+                    ? 'Charging'
+                    : null,
                 percent: battery.percent,
                 color: battery.percent <= 20 ? scheme.error : scheme.primary,
                 chart: history == null
