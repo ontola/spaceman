@@ -37,5 +37,8 @@ String formatAgo(int unixSeconds, {DateTime? now}) {
   if (diff.inMinutes < 1) return 'just now';
   if (diff.inHours < 1) return '${diff.inMinutes} min ago';
   if (diff.inDays < 1) return '${diff.inHours} h ago';
-  return '${diff.inDays} days ago';
+  if (diff.inDays == 1) return 'yesterday';
+  if (diff.inDays < 60) return '${diff.inDays} days ago';
+  if (diff.inDays < 730) return '${diff.inDays ~/ 30} months ago';
+  return '${diff.inDays ~/ 365} years ago';
 }

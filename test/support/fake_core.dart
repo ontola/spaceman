@@ -319,13 +319,29 @@ SuggestionView suggestion(
   SuggestionCategory category = SuggestionCategory.cache,
   RemovalMode removal = RemovalMode.whole,
   bool safe = true,
+  DateTime? modified,
 }) => SuggestionView(
-  node: core.node(path),
+  node: modified == null
+      ? core.node(path)
+      : _modified(core.node(path), modified),
   removal: removal,
   title: title,
   reason: 'Because.',
   category: category,
   safe: safe,
+);
+
+NodeView _modified(NodeView n, DateTime modified) => NodeView(
+  id: n.id,
+  name: n.name,
+  path: n.path,
+  size: n.size,
+  fileCount: n.fileCount,
+  kind: n.kind,
+  modified: modified.millisecondsSinceEpoch ~/ 1000,
+  protection: n.protection,
+  hasChildren: n.hasChildren,
+  scanning: n.scanning,
 );
 
 /// path_provider pointing into [dir], so AppModel can keep its files there.

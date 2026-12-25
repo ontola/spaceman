@@ -78,6 +78,7 @@ class _CleanupScreenState extends State<CleanupScreen> {
         child: ListView(
           padding: const EdgeInsets.only(bottom: 16),
           children: [
+            _Summary(model: model, suggestions: suggestions),
             _Section(
               title: 'Caches',
               subtitle: 'Apps and tools download these again when needed.',
@@ -98,6 +99,7 @@ class _CleanupScreenState extends State<CleanupScreen> {
               home: home,
               hover: _hover,
               grouped: true,
+              showAge: true,
             ),
             _Section(
               title: 'Large files',
@@ -123,6 +125,68 @@ class _CleanupScreenState extends State<CleanupScreen> {
   }
 }
 
+/// Build output not built for this long is probably from a project that is
+/// not being worked on.
+const _staleDays = 30;
+
+bool _isStale(SuggestionView s) {
+  final modified = s.node.modified;
+  if (modified <= 0) return false;
+  final then = DateTime.fromMillisecondsSinceEpoch(modified * 1000);
+  return DateTime.now().difference(then).inDays >= _staleDays;
+}
+
+/// Suggestions that can be ticked: not marked do not touch.
+bool _tickable(SuggestionView s) => s.node.protection == ProtectionState.none;
+
+/// What there is to gain, and one button to tick everything that is safe.
+class _Summary extends StatelessWidget {
+  const _Summary({required this.model, required this.suggestions});
+
+  final AppModel model;
+  final List<SuggestionView> suggestions;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final safe = suggestions.where((s) => s.safe && _tickable(s)).toList();
+    final review = suggestions.where((s) => !s.safe).toList();
+    final allTicked =
+        safe.isNotEmpty && safe.every((s) => model.isSelected(s.node.path));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${formatBytes(_sum(safe))} can go safely',
+                  style: theme.textTheme.headlineSmall,
+                ),
+                if (review.isNotEmpty)
+                  Text(
+                    '${formatBytes(_sum(review))} more to check first',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (safe.isNotEmpty)
+            FilledButton.tonal(
+              onPressed: () =>
+                  model.setSelectedAll(safe.map((s) => s.node), !allTicked),
+              child: Text(allTicked ? 'Untick safe items' : 'Tick all safe'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Which item the pointer is on. Rows update it without a rebuild.
 class _Hover {
   NodeView? node;
@@ -139,6 +203,7 @@ class _Section extends StatefulWidget {
     required this.home,
     required this.hover,
     this.grouped = false,
+    this.showAge = false,
   });
 
   final String title;
@@ -148,6 +213,10 @@ class _Section extends StatefulWidget {
   final String? home;
   final _Hover hover;
   final bool grouped;
+
+  /// Say when each item last changed, with a button to tick the ones
+  /// untouched for a month.
+  final bool showAge;
 
   @override
   State<_Section> createState() => _SectionState();
@@ -164,6 +233,12 @@ class _SectionState extends State<_Section> {
     if (items.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final total = items.fold<int>(0, (sum, s) => sum + s.node.size);
+    final stale = widget.showAge
+        ? items.where((s) => _isStale(s) && _tickable(s)).toList()
+        : const <SuggestionView>[];
+    final staleTicked = stale.every(
+      (s) => widget.model.isSelected(s.node.path),
+    );
 
     final rows = <Widget>[];
     if (widget.grouped) {
@@ -183,6 +258,7 @@ class _SectionState extends State<_Section> {
                   home: widget.home,
                   hover: widget.hover,
                   fraction: g.single.node.size / largest,
+                  showAge: widget.showAge,
                 )
               : _GroupRow(
                   model: widget.model,
@@ -190,6 +266,7 @@ class _SectionState extends State<_Section> {
                   home: widget.home,
                   hover: widget.hover,
                   fraction: _sum(g) / largest,
+                  showAge: widget.showAge,
                 ),
         );
       }
@@ -220,7 +297,32 @@ class _SectionState extends State<_Section> {
                 message: widget.subtitle,
                 child: Text(widget.title, style: theme.textTheme.titleMedium),
               ),
-              const Spacer(),
+              Expanded(
+                child: stale.isEmpty
+                    ? const SizedBox.shrink()
+                    : Align(
+                        alignment: Alignment.centerRight,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: TextButton(
+                            onPressed: () => widget.model.setSelectedAll(
+                              stale.map((s) => s.node),
+                              !staleTicked,
+                            ),
+                            // Shortened rather than pushing the total out
+                            // on narrow screens.
+                            child: Text(
+                              staleTicked
+                                  ? 'Untick not built in $_staleDays days'
+                                  : 'Tick not built in $_staleDays days '
+                                        '(${formatBytes(_sum(stale))})',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ),
+              ),
               Text(formatBytes(total), style: theme.textTheme.titleMedium),
             ],
           ),
@@ -250,6 +352,7 @@ class _ItemRow extends StatelessWidget {
     required this.hover,
     required this.fraction,
     this.inGroup = false,
+    this.showAge = false,
   });
 
   final AppModel model;
@@ -261,6 +364,9 @@ class _ItemRow extends StatelessWidget {
   /// Inside a group the kind is already said; show just the location.
   final bool inGroup;
 
+  /// Say when anything inside last changed (for build output: last built).
+  final bool showAge;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -271,6 +377,12 @@ class _ItemRow extends StatelessWidget {
     };
     final path = homeRelative(s.node.path, home);
     final isFile = s.node.kind == EntryKind.file;
+    final age = showAge && s.node.modified > 0
+        ? 'Last built ${formatAgo(s.node.modified)}'
+        : null;
+    final detailStyle = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     final row = ListTile(
       contentPadding: EdgeInsets.only(left: inGroup ? 40 : 16, right: 16),
       onTap: () => model.setSelected(s.node, !model.isSelected(s.node.path)),
@@ -286,22 +398,19 @@ class _ItemRow extends StatelessWidget {
         waitDuration: const Duration(milliseconds: 400),
         child: Text(inGroup ? path : s.title, overflow: TextOverflow.ellipsis),
       ),
-      subtitle: inGroup
-          ? SizeBar(fraction)
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizeBar(fraction),
-                Text(
-                  middleEllipsis(path),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizeBar(fraction),
+          if (!inGroup || age != null)
+            Text(
+              inGroup ? age! : [middleEllipsis(path), ?age].join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: detailStyle,
             ),
+        ],
+      ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -344,6 +453,7 @@ class _GroupRow extends StatefulWidget {
     required this.home,
     required this.hover,
     required this.fraction,
+    this.showAge = false,
   });
 
   final AppModel model;
@@ -351,6 +461,7 @@ class _GroupRow extends StatefulWidget {
   final String? home;
   final _Hover hover;
   final double fraction;
+  final bool showAge;
 
   @override
   State<_GroupRow> createState() => _GroupRowState();
@@ -364,10 +475,12 @@ class _GroupRowState extends State<_GroupRow> {
     final theme = Theme.of(context);
     final model = widget.model;
     final items = widget.items;
-    final ticked = items.where((s) => model.isSelected(s.node.path)).length;
+    final tickable = items.where(_tickable).toList();
+    final ticked = tickable.where((s) => model.isSelected(s.node.path)).length;
+    final staleCount = widget.showAge ? items.where(_isStale).length : 0;
     final value = ticked == 0
         ? false
-        : ticked == items.length
+        : ticked == tickable.length
         ? true
         : null;
 
@@ -402,7 +515,21 @@ class _GroupRowState extends State<_GroupRow> {
               ),
             ],
           ),
-          subtitle: SizeBar(widget.fraction),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizeBar(widget.fraction),
+              if (staleCount > 0)
+                Text(
+                  '$staleCount not built in $_staleDays days',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+            ],
+          ),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -427,12 +554,10 @@ class _GroupRowState extends State<_GroupRow> {
                     vertical: -4,
                   ),
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  onChanged: (_) {
-                    final on = value != true;
-                    for (final s in items) {
-                      model.setSelected(s.node, on);
-                    }
-                  },
+                  onChanged: (_) => model.setSelectedAll(
+                    tickable.map((s) => s.node),
+                    value != true,
+                  ),
                 ),
               ),
             ],
@@ -454,6 +579,7 @@ class _GroupRowState extends State<_GroupRow> {
                         // Within the group, relative to its biggest folder.
                         fraction: s.node.size / items.first.node.size,
                         inGroup: true,
+                        showAge: widget.showAge,
                       ),
                   ],
                 )
