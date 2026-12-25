@@ -48,9 +48,20 @@ void main() {
     model = AppModel();
   });
 
-  tearDown(() {
+  tearDown(() async {
     model.dispose();
-    tmp.deleteSync(recursive: true);
+    // The model saves files without awaiting (view, last root, prefs), and
+    // such a write can land while the folder is being deleted. Give those
+    // writes time to finish instead of failing on "Directory not empty".
+    for (var attempt = 0; ; attempt++) {
+      try {
+        tmp.deleteSync(recursive: true);
+        return;
+      } on FileSystemException {
+        if (attempt >= 20) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
   });
 
   /// Starts the app on a [width] wide window with a finished scan, showing
