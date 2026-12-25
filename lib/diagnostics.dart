@@ -62,6 +62,28 @@ class Diagnostics {
     };
   }
 
+  /// Reports a failed update check, download or install, so failures that
+  /// only show as a banner reach Sentry too. Like crashes, only with crash
+  /// reports on; [scrub] removes paths.
+  void reportUpdateFailure(
+    Object error,
+    StackTrace stack, {
+    required String step,
+  }) {
+    if (!_started || !crashReports()) return;
+    unawaited(
+      Sentry.captureException(
+        error,
+        stackTrace: stack,
+        withScope: (scope) async {
+          scope.level = SentryLevel.warning;
+          await scope.setTag('area', 'update');
+          await scope.setTag('update.step', step);
+        },
+      ),
+    );
+  }
+
   /// Sends what the user wrote, plus the context shown in the dialog.
   Future<void> sendFeedback({
     required String message,
