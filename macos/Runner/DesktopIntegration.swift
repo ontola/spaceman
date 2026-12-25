@@ -13,7 +13,7 @@ final class DesktopIntegration: NSObject {
   private var statusItem: NSStatusItem?
   /// The graphs the menu bar shows, as named in Dart's MenuBarMetric.
   /// Empty shows only the icon.
-  private var shown: Set<String> = ["cpu"]
+  private var shown: Set<String> = ["cpu", "memory"]
   private static let metrics = [
     ("cpu", "CPU"), ("gpu", "GPU"), ("memory", "Memory"), ("disk", "Disk"),
     ("network", "Network"), ("icon", "Icon only"),

@@ -348,6 +348,11 @@ void main() {
       final old = AppPreferences();
       await old.load(support);
       expect(old.menuBarMetrics, [MenuBarMetric.memory]);
+      // Saved before there was a menu bar: the default.
+      await file.writeAsString('{"tray": true}');
+      final fresh = AppPreferences();
+      await fresh.load(support);
+      expect(fresh.menuBarMetrics, [MenuBarMetric.cpu, MenuBarMetric.memory]);
       await file.writeAsString('{"menuBarMetric": "icon"}');
       final none = AppPreferences();
       await none.load(support);

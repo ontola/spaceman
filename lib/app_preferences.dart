@@ -94,7 +94,7 @@ class AppPreferences {
           for (final m in MenuBarMetric.graphs)
             if (graphs.contains(m.name)) m,
         ];
-      } else {
+      } else if (json.containsKey('menuBarMetric')) {
         // Saved before the menu bar could show several graphs.
         menuBarMetric =
             MenuBarMetric.values
