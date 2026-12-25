@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:material_ui/material_ui.dart' show IconData, Icons;
+
 import 'history_chart_data.dart';
 
 const historyRanges = [1, 5, 15, 60, 360, 1440];
@@ -9,17 +11,24 @@ const retentionOptions = [15, 60, 360, 1440];
 String historyDuration(int minutes) =>
     minutes < 60 ? '$minutes min' : '${minutes ~/ 60} h';
 
-/// What the macOS menu bar icon shows: the logo, or a live graph.
+/// What the menu bar or tray icon shows: the logo, or live graphs.
 enum MenuBarMetric {
-  cpu('CPU'),
-  gpu('GPU'),
-  memory('Memory'),
-  disk('Disk'),
-  network('Network'),
-  icon('Icon');
+  cpu('CPU', Icons.memory),
+  gpu('GPU', Icons.monitor_outlined),
+  memory('Memory', Icons.storage_outlined),
+  disk('Disk', Icons.save_outlined),
+  network('Network', Icons.swap_vert),
+  icon('Icon', Icons.speed);
 
-  const MenuBarMetric(this.label);
+  const MenuBarMetric(this.label, this.symbol);
   final String label;
+
+  /// The icon SpaceMan uses for this reading, also beside its graph in the
+  /// macOS menu bar.
+  final IconData symbol;
+
+  /// The readings that draw a graph, in menu bar order.
+  static final graphs = values.where((m) => m != icon).toList();
 }
 
 /// Small, per-user preferences. Never persist selected PIDs, file paths or
@@ -35,7 +44,16 @@ class AppPreferences {
   bool globalMonitorShortcut = false;
   bool autoUpdates = true;
   bool crashReports = false;
-  MenuBarMetric menuBarMetric = MenuBarMetric.cpu;
+
+  /// The graphs in the menu bar, in [MenuBarMetric.graphs] order. Empty
+  /// shows only the icon. The Windows tray has room for the first only.
+  List<MenuBarMetric> menuBarMetrics = [MenuBarMetric.cpu];
+
+  /// What the Windows tray shows, and what one choice replaces the list with.
+  MenuBarMetric get menuBarMetric =>
+      menuBarMetrics.firstOrNull ?? MenuBarMetric.icon;
+  set menuBarMetric(MenuBarMetric metric) =>
+      menuBarMetrics = [if (metric != MenuBarMetric.icon) metric];
   bool rememberView = true;
   int retentionMinutes = 1440;
   int tab = 0;
@@ -67,11 +85,20 @@ class AppPreferences {
       globalMonitorShortcut = json['globalMonitorShortcut'] == true;
       autoUpdates = json['autoUpdates'] != false;
       crashReports = json['crashReports'] == true;
-      menuBarMetric =
-          MenuBarMetric.values
-              .where((m) => m.name == json['menuBarMetric'])
-              .firstOrNull ??
-          menuBarMetric;
+      final graphs = json['menuBarMetrics'];
+      if (graphs is List) {
+        menuBarMetrics = [
+          for (final m in MenuBarMetric.graphs)
+            if (graphs.contains(m.name)) m,
+        ];
+      } else {
+        // Saved before the menu bar could show several graphs.
+        menuBarMetric =
+            MenuBarMetric.values
+                .where((m) => m.name == json['menuBarMetric'])
+                .firstOrNull ??
+            menuBarMetric;
+      }
       lastCheck = DateTime.tryParse(json['lastCheck'].toString());
       final ready = json['readyUpdate'];
       readyUpdate = ready is String ? ready : null;
@@ -121,6 +148,8 @@ class AppPreferences {
       'globalMonitorShortcut': globalMonitorShortcut,
       'autoUpdates': autoUpdates,
       'crashReports': crashReports,
+      'menuBarMetrics': [for (final m in menuBarMetrics) m.name],
+      // Read by versions that show one graph.
       'menuBarMetric': menuBarMetric.name,
       'lastCheck': lastCheck?.toUtc().toIso8601String(),
       'readyUpdate': readyUpdate,

@@ -518,10 +518,10 @@ class _PerformanceSection extends StatelessWidget {
         final recent = frames.reversed.toList();
         final hasGpu = recent.any((f) => f.gpus.isNotEmpty);
         final metrics = [
-          (MenuBarMetric.cpu, Icons.memory, scheme.primary),
-          (MenuBarMetric.memory, Icons.storage_outlined, scheme.tertiary),
+          (MenuBarMetric.cpu, MenuBarMetric.cpu.symbol, scheme.primary),
+          (MenuBarMetric.memory, MenuBarMetric.memory.symbol, scheme.tertiary),
           if (hasGpu)
-            (MenuBarMetric.gpu, Icons.monitor_outlined, scheme.secondary),
+            (MenuBarMetric.gpu, MenuBarMetric.gpu.symbol, scheme.secondary),
         ];
         return Semantics(
           selected: selected,
