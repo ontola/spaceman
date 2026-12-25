@@ -337,20 +337,23 @@ final class DesktopIntegration: NSObject {
     return image
   }
 
-  /// Use a translucent template with the digits
-  /// cut out so the menu bar shows through in either appearance.
+  /// A translucent template, so it suits either appearance, with the
+  /// digits solid on top. A cut-out halo keeps them clear of the graph.
   private static func graph(_ history: [Double], label: String) -> NSImage {
     let percent = label.hasSuffix("%")
     let value = percent ? String(label.dropLast()) : label
-    let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+    let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold)
     let text = NSAttributedString(string: value, attributes: [.font: font])
+    let halo = NSAttributedString(string: value, attributes: [
+      .font: font, .strokeColor: NSColor.black, .strokeWidth: 30,
+    ])
     let bounds = text.size()
     let size = NSSize(width: percent ? 23 : max(60, ceil(bounds.width) + 6), height: 18)
     let image = NSImage(size: size, flipped: false) { rect in
       guard let context = NSGraphicsContext.current else { return false }
       let frame = rect.insetBy(dx: 0, dy: 1)
       NSBezierPath(roundedRect: frame, xRadius: 3.5, yRadius: 3.5).addClip()
-      NSColor.black.withAlphaComponent(0.52).setFill()
+      NSColor.black.withAlphaComponent(0.22).setFill()
       frame.fill()
 
       if history.count > 1 {
@@ -365,12 +368,15 @@ final class DesktopIntegration: NSObject {
           let point = NSPoint(x: plot.minX + step * CGFloat(i), y: y)
           if i == 0 { line.move(to: point) } else { line.line(to: point) }
         }
-        NSColor.black.setStroke()
+        NSColor.black.withAlphaComponent(0.6).setStroke()
         line.stroke()
       }
 
+      let origin = NSPoint(x: rect.midX - bounds.width / 2, y: rect.midY - bounds.height / 2)
       context.cgContext.setBlendMode(.destinationOut)
-      text.draw(at: NSPoint(x: rect.midX - bounds.width / 2, y: rect.midY - bounds.height / 2))
+      halo.draw(at: origin)
+      context.cgContext.setBlendMode(.normal)
+      text.draw(at: origin)
       return true
     }
     image.isTemplate = true
