@@ -1198,6 +1198,57 @@ void main() {
       expect(model.selectionRoots, hasLength(1));
     });
 
+    testWidgets('ticks what is safe or not built for a month', (tester) async {
+      final now = DateTime.now();
+      core.suggestionList = [
+        suggestion(
+          core,
+          at('code/app/target'),
+          title: 'Rust build output',
+          category: SuggestionCategory.buildOutput,
+          modified: now.subtract(const Duration(days: 90)),
+        ),
+        suggestion(
+          core,
+          at('code/lib/target'),
+          title: 'Rust build output',
+          category: SuggestionCategory.buildOutput,
+          modified: now.subtract(const Duration(hours: 2)),
+        ),
+        suggestion(
+          core,
+          at('Movies/film.mkv'),
+          title: 'film.mkv',
+          category: SuggestionCategory.largeOldFile,
+          safe: false,
+        ),
+      ];
+      await start(tester);
+      await openCleanup(tester);
+      expect(find.textContaining('can go safely'), findsOneWidget);
+      expect(find.textContaining('more to check first'), findsOneWidget);
+      expect(find.text('1 not built in 30 days'), findsOneWidget);
+
+      await tester.tap(find.textContaining('Tick not built in 30 days'));
+      await tester.pumpAndSettle();
+      expect(model.isSelected(at('code/app/target')), isTrue);
+      expect(model.isSelected(at('code/lib/target')), isFalse);
+
+      // Opened, each folder says when it was last built.
+      await tester.tap(find.text('Rust build output (2)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Last built 3 months ago'), findsOneWidget);
+
+      // Everything safe, but never the large file.
+      await tester.tap(find.text('Tick all safe'));
+      await tester.pumpAndSettle();
+      expect(model.isSelected(at('code/lib/target')), isTrue);
+      expect(model.isSelected(at('Movies/film.mkv')), isFalse);
+      await tester.tap(find.text('Untick safe items'));
+      await tester.pumpAndSettle();
+      expect(model.selection, isEmpty);
+    });
+
     testWidgets('long sections show more on request', (tester) async {
       core.reset(
         root: core.root,

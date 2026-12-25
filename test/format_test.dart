@@ -21,6 +21,9 @@ void main() {
     expect(formatAgo(ago(const Duration(seconds: 5)), now: now), 'just now');
     expect(formatAgo(ago(const Duration(minutes: 5)), now: now), '5 min ago');
     expect(formatAgo(ago(const Duration(days: 3)), now: now), '3 days ago');
+    expect(formatAgo(ago(const Duration(days: 1)), now: now), 'yesterday');
+    expect(formatAgo(ago(const Duration(days: 150)), now: now), '5 months ago');
+    expect(formatAgo(ago(const Duration(days: 800)), now: now), '2 years ago');
   });
 
   test('formatBytes stops at terabytes', () {
