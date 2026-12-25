@@ -107,8 +107,9 @@ void main() {
       );
       expect(tester.getCenter(logo).dx, tester.getCenter(sidebar).dx);
       expect(tester.getSize(logo).width, 80);
-      // The number of suggestions sits on the Clean up tab.
-      expect(find.widgetWithText(Badge, '1'), findsOneWidget);
+      // How much there is to gain sits on the Clean up tab.
+      final gain = formatBytes(core.suggestionList.single.node.size);
+      expect(find.widgetWithText(Badge, gain), findsOneWidget);
     });
 
     testWidgets('Batteries stays above Performance as drives scroll', (
