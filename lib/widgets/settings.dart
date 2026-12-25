@@ -215,41 +215,41 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                             : (value) => _desktop(tray: value),
                         'Click the menu bar icon to show or hide the window. Recording continues while hidden. Right-click for Performance or Quit.',
                       ),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Menu bar shows',
-                              style: prefs.tray
-                                  ? null
-                                  : TextStyle(color: theme.disabledColor),
-                            ),
-                          ),
-                          DropdownButton<MenuBarMetric>(
-                            key: const ValueKey('menu-bar-metric'),
-                            value: prefs.menuBarMetric,
-                            onChanged: prefs.tray
-                                ? (value) {
-                                    if (value == null) return;
-                                    setState(
-                                      () => model.setMenuBarMetric(value),
-                                    );
-                                  }
-                                : null,
-                            items: [
-                              for (final m in MenuBarMetric.values)
-                                DropdownMenuItem(
-                                  value: m,
-                                  child: Text(
-                                    m == MenuBarMetric.icon
-                                        ? 'Icon only'
-                                        : '${m.label} graph',
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ],
+                      Text(
+                        'Menu bar shows',
+                        style: prefs.tray
+                            ? null
+                            : TextStyle(color: theme.disabledColor),
                       ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Wrap(
+                          key: const ValueKey('menu-bar-metrics'),
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final m in MenuBarMetric.graphs)
+                              FilterChip(
+                                avatar: Icon(m.symbol, size: 16),
+                                label: Text(m.label),
+                                showCheckmark: false,
+                                selected: prefs.menuBarMetrics.contains(m),
+                                onSelected: prefs.tray
+                                    ? (_) => setState(
+                                        () => model.toggleMenuBarMetric(m),
+                                      )
+                                    : null,
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (prefs.menuBarMetrics.isEmpty)
+                        Text(
+                          'With none selected, the menu bar shows only the SpaceMan icon.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
                       if (_error case final message?)
                         Text(message, style: TextStyle(color: colors.error)),
                     ],

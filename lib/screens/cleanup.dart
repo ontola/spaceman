@@ -37,8 +37,14 @@ class _CleanupScreenState extends State<CleanupScreen> {
       );
     }
 
-    List<SuggestionView> of(Set<SuggestionCategory> categories) =>
-        suggestions.where((s) => categories.contains(s.category)).toList();
+    // Only what really comes back by itself is listed as a cache or as
+    // build output; anything to check first goes under Worth a look.
+    bool isLarge(SuggestionView s) =>
+        s.category == SuggestionCategory.largeOldFile;
+    List<SuggestionView> safeOf(Set<SuggestionCategory> categories) =>
+        suggestions
+            .where((s) => s.safe && categories.contains(s.category))
+            .toList();
     final home = homeDir();
 
     // Space, Backspace or Delete ticks the item under the pointer.
@@ -75,19 +81,19 @@ class _CleanupScreenState extends State<CleanupScreen> {
             _Section(
               title: 'Caches',
               subtitle: 'Apps and tools download these again when needed.',
-              items: of({
+              items: safeOf({
                 SuggestionCategory.cache,
                 SuggestionCategory.logs,
-                SuggestionCategory.trash,
               }),
               model: model,
               home: home,
               hover: _hover,
+              grouped: true,
             ),
             _Section(
               title: 'Developer build output',
               subtitle: 'Rebuilt by your tools the next time you build.',
-              items: of({SuggestionCategory.buildOutput}),
+              items: safeOf({SuggestionCategory.buildOutput}),
               model: model,
               home: home,
               hover: _hover,
@@ -97,7 +103,7 @@ class _CleanupScreenState extends State<CleanupScreen> {
               title: 'Large files',
               subtitle:
                   'Single files of a gigabyte or more. Check before removing.',
-              items: of({SuggestionCategory.largeOldFile}),
+              items: suggestions.where(isLarge).toList(),
               model: model,
               home: home,
               hover: _hover,
@@ -105,10 +111,7 @@ class _CleanupScreenState extends State<CleanupScreen> {
             _Section(
               title: 'Worth a look',
               subtitle: 'Probably not needed, but check before removing.',
-              items: of({
-                SuggestionCategory.downloads,
-                SuggestionCategory.backups,
-              }),
+              items: suggestions.where((s) => !s.safe && !isLarge(s)).toList(),
               model: model,
               home: home,
               hover: _hover,
@@ -371,6 +374,8 @@ class _GroupRowState extends State<_GroupRow> {
     return Column(
       children: [
         ListTile(
+          // Same padding as the item rows, so sizes and checkboxes line up.
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
           onTap: () => setState(() => _open = !_open),
           leading: Icon(Icons.folder_copy, color: theme.colorScheme.primary),
           title: Row(

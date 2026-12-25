@@ -10,12 +10,15 @@ import 'src/rust/core/startup.dart';
 /// How much a startup item slows down logging in, from what it used in
 /// the first minutes of recent logins. The thresholds are Task Manager's.
 enum StartupImpact {
-  high('High impact'),
-  medium('Medium impact'),
-  low('Low impact');
+  high('High'),
+  medium('Medium'),
+  low('Low');
 
-  const StartupImpact(this.label);
-  final String label;
+  const StartupImpact(this.short);
+
+  /// High, Medium or Low, for a column titled Impact.
+  final String short;
+  String get label => '$short impact';
 
   static StartupImpact of({required int cpuMs, required int ioBytes}) {
     if (cpuMs > 1000 || ioBytes > 3 * 1000 * 1000) return high;

@@ -11,8 +11,9 @@ final class DesktopIntegration: NSObject {
   private let window: NSWindow
   private let channel: FlutterMethodChannel
   private var statusItem: NSStatusItem?
-  /// What the menu bar shows, as named in Dart's MenuBarMetric.
-  private var metric = "cpu"
+  /// The graphs the menu bar shows, as named in Dart's MenuBarMetric.
+  /// Empty shows only the icon.
+  private var shown: Set<String> = ["cpu", "memory"]
   private static let metrics = [
     ("cpu", "CPU"), ("gpu", "GPU"), ("memory", "Memory"), ("disk", "Disk"),
     ("network", "Network"), ("icon", "Icon only"),
@@ -98,11 +99,17 @@ final class DesktopIntegration: NSObject {
       result(nil)
     case "setStatus":
       let status = call.arguments as? [String: Any]
-      metric = status?["metric"] as? String ?? metric
-      showStatus(
-        title: status?["title"] as? String,
-        label: status?["label"] as? String,
-        history: (status?["history"] as? [NSNumber])?.map(\.doubleValue) ?? [])
+      let readings = (status?["readings"] as? [[String: Any]] ?? []).map { r in
+        Reading(
+          title: r["title"] as? String ?? "",
+          label: r["label"] as? String ?? "",
+          history: (r["history"] as? [NSNumber])?.map(\.doubleValue) ?? [],
+          icon: (r["icon"] as? NSNumber)?.uint32Value)
+      }
+      shown = Set((status?["readings"] as? [[String: Any]] ?? []).compactMap {
+        $0["metric"] as? String
+      })
+      showStatus(readings)
       result(nil)
     // SpaceMan's own title bar.
     case "startDrag":
@@ -148,14 +155,25 @@ final class DesktopIntegration: NSObject {
     item.button?.action = #selector(statusItemClicked)
     item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
     statusItem = item
-    showStatus(title: nil, label: nil, history: [])
+    showStatus([])
   }
 
-  /// Draw the reading and its history together so the menu bar stays compact.
-  private func showStatus(title: String?, label: String?, history: [Double]) {
+  /// One graph in the menu bar, with the icon SpaceMan uses for it.
+  private struct Reading {
+    let title: String
+    let label: String
+    let history: [Double]
+    /// A Material Icons code point.
+    let icon: UInt32?
+  }
+
+  /// Draw each reading and its history together so the menu bar stays compact.
+  private func showStatus(_ readings: [Reading]) {
     guard let button = statusItem?.button else { return }
-    let description = label.map { "SpaceMan · \(title ?? "") \($0)" } ?? "SpaceMan"
-    button.image = label.map { Self.graph(history, label: $0) } ?? Self.icon()
+    let description = readings.isEmpty
+      ? "SpaceMan"
+      : "SpaceMan · " + readings.map { "\($0.title) \($0.label)" }.joined(separator: ", ")
+    button.image = readings.isEmpty ? Self.icon() : Self.graphs(readings)
     button.toolTip = description
     button.setAccessibilityLabel(description)
   }
@@ -177,7 +195,7 @@ final class DesktopIntegration: NSObject {
       let item = NSMenuItem(title: title, action: #selector(chooseMetric), keyEquivalent: "")
       item.target = self
       item.representedObject = id
-      item.state = id == metric ? .on : .off
+      item.state = (id == "icon" ? shown.isEmpty : shown.contains(id)) ? .on : .off
       item.indentationLevel = 1
       menu.addItem(item)
     }
@@ -188,8 +206,14 @@ final class DesktopIntegration: NSObject {
 
   @objc private func chooseMetric(_ sender: NSMenuItem) {
     guard let id = sender.representedObject as? String else { return }
-    metric = id
-    channel.invokeMethod("setMenuBarMetric", arguments: id)
+    // Graphs add up; Icon only takes them all away.
+    if id == "icon" {
+      shown = []
+      channel.invokeMethod("setMenuBarMetric", arguments: id)
+    } else {
+      if shown.contains(id) { shown.remove(id) } else { shown.insert(id) }
+      channel.invokeMethod("toggleMenuBarMetric", arguments: id)
+    }
   }
 
   @objc private func statusItemClicked() {
@@ -261,12 +285,65 @@ final class DesktopIntegration: NSObject {
     return image
   }
 
-  /// Use a translucent template with the digits
-  /// cut out so the menu bar shows through in either appearance.
+  /// The Material Icons font from the Flutter assets, so the menu bar uses
+  /// the same icons as the app. Nil if it can't be found.
+  private static let iconFont: NSFont? = {
+    guard
+      let app = Bundle.main.privateFrameworksURL?.appendingPathComponent("App.framework"),
+      let resources = Bundle(url: app)?.resourceURL,
+      let descriptors = CTFontManagerCreateFontDescriptorsFromURL(
+        resources.appendingPathComponent("flutter_assets/fonts/MaterialIcons-Regular.otf")
+          as CFURL) as? [CTFontDescriptor],
+      let descriptor = descriptors.first
+    else { return nil }
+    return CTFontCreateWithFontDescriptor(descriptor, 14, nil) as NSFont
+  }()
+
+  /// The graphs side by side, each after its icon, in one template image.
+  private static func graphs(_ readings: [Reading]) -> NSImage {
+    let gap: CGFloat = 6
+    let parts: [(icon: NSAttributedString?, graph: NSImage)] = readings.map { r in
+      let icon = r.icon.flatMap { Unicode.Scalar($0) }.flatMap { scalar in
+        iconFont.map {
+          NSAttributedString(string: String(Character(scalar)), attributes: [.font: $0])
+        }
+      }
+      return (icon, graph(r.history, label: r.label))
+    }
+    let iconWidth: CGFloat = 15
+    let width = parts.reduce(-gap) {
+      $0 + gap + ($1.icon == nil ? 0 : iconWidth) + $1.graph.size.width
+    }
+    let image = NSImage(size: NSSize(width: width, height: 18), flipped: false) { rect in
+      var x: CGFloat = 0
+      for part in parts {
+        if let icon = part.icon {
+          let size = icon.size()
+          icon.draw(at: NSPoint(
+            x: x + (iconWidth - 1 - size.width) / 2, y: rect.midY - size.height / 2))
+          x += iconWidth
+        }
+        // Each graph clips and cuts out its digits: keep that to its own box.
+        NSGraphicsContext.saveGraphicsState()
+        part.graph.draw(in: NSRect(origin: NSPoint(x: x, y: 0), size: part.graph.size))
+        NSGraphicsContext.restoreGraphicsState()
+        x += part.graph.size.width + gap
+      }
+      return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = readings.map { "\($0.title) \($0.label)" }
+      .joined(separator: ", ")
+    return image
+  }
+
+  /// A translucent template, so it suits either appearance: the history
+  /// as a solid area over a fainter box, with the digits cut out of both
+  /// so the menu bar shows through them.
   private static func graph(_ history: [Double], label: String) -> NSImage {
     let percent = label.hasSuffix("%")
     let value = percent ? String(label.dropLast()) : label
-    let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+    let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold)
     let text = NSAttributedString(string: value, attributes: [.font: font])
     let bounds = text.size()
     let size = NSSize(width: percent ? 23 : max(60, ceil(bounds.width) + 6), height: 18)
@@ -274,23 +351,21 @@ final class DesktopIntegration: NSObject {
       guard let context = NSGraphicsContext.current else { return false }
       let frame = rect.insetBy(dx: 0, dy: 1)
       NSBezierPath(roundedRect: frame, xRadius: 3.5, yRadius: 3.5).addClip()
-      NSColor.black.withAlphaComponent(0.52).setFill()
+      NSColor.black.withAlphaComponent(0.45).setFill()
       frame.fill()
 
       if history.count > 1 {
         let step = frame.width / CGFloat(history.count - 1)
-        let line = NSBezierPath()
-        line.lineWidth = 1
-        line.lineJoinStyle = .round
-        // Keep the entire stroke visible at both 0% and 100%.
-        let plot = frame.insetBy(dx: 0, dy: line.lineWidth / 2)
+        let area = NSBezierPath()
+        area.move(to: NSPoint(x: frame.minX, y: frame.minY))
         for (i, value) in history.enumerated() {
-          let y = plot.minY + plot.height * CGFloat(min(max(value, 0), 100) / 100)
-          let point = NSPoint(x: plot.minX + step * CGFloat(i), y: y)
-          if i == 0 { line.move(to: point) } else { line.line(to: point) }
+          let y = frame.minY + frame.height * CGFloat(min(max(value, 0), 100) / 100)
+          area.line(to: NSPoint(x: frame.minX + step * CGFloat(i), y: y))
         }
-        NSColor.black.setStroke()
-        line.stroke()
+        area.line(to: NSPoint(x: frame.maxX, y: frame.minY))
+        area.close()
+        NSColor.black.withAlphaComponent(0.9).setFill()
+        area.fill()
       }
 
       context.cgContext.setBlendMode(.destinationOut)

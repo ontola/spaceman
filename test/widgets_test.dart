@@ -107,8 +107,9 @@ void main() {
       );
       expect(tester.getCenter(logo).dx, tester.getCenter(sidebar).dx);
       expect(tester.getSize(logo).width, 80);
-      // The number of suggestions sits on the Clean up tab.
-      expect(find.widgetWithText(Badge, '1'), findsOneWidget);
+      // How much there is to gain sits on the Clean up tab.
+      final gain = formatBytes(core.suggestionList.single.node.size);
+      expect(find.widgetWithText(Badge, gain), findsOneWidget);
     });
 
     testWidgets('Batteries stays above Performance as drives scroll', (
@@ -251,6 +252,7 @@ void main() {
               BatteryKind.device,
               73,
               state: ChargeState.charging,
+              remainingMinutes: 168,
             ),
           ], DateTime.now()),
         );
@@ -260,7 +262,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Performance'), findsOneWidget);
         expect(find.text('73%'), findsOneWidget);
-        expect(find.text('Charging'), findsOneWidget);
+        expect(find.textContaining('2h48', findRichText: true), findsOneWidget);
+        expect(find.byIcon(Icons.bolt), findsOneWidget);
         await tester.tap(find.text('This device'));
         await tester.pumpAndSettle();
         expect(find.text('Battery level · Last 15 min'), findsOneWidget);
