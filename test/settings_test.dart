@@ -20,6 +20,7 @@ import 'support/fake_core.dart';
 class _Desktop implements DesktopIntegration {
   VoidCallback? openPerformance;
   ValueChanged<String>? menuBarMetric;
+  ValueChanged<String>? toggleMenuBarMetric;
   bool tray = false;
   bool startup = false;
   bool shortcutAvailable = true;
@@ -61,9 +62,11 @@ class _Desktop implements DesktopIntegration {
     required bool tray,
     required VoidCallback onOpenPerformance,
     ValueChanged<String>? onMenuBarMetric,
+    ValueChanged<String>? onToggleMenuBarMetric,
   }) async {
     openPerformance = onOpenPerformance;
     menuBarMetric = onMenuBarMetric;
+    toggleMenuBarMetric = onToggleMenuBarMetric;
     return tray;
   }
 
@@ -76,15 +79,21 @@ class _Desktop implements DesktopIntegration {
     startup = startWithWindows;
   }
 
-  final statuses = <(String, String?, List<double>)>[];
+  final readings = <List<MenuBarReading>>[];
+
+  /// The first reading of each status, as the Windows tray shows it.
+  List<(String, String?, List<double>)> get statuses => [
+    for (final r in readings)
+      (
+        r.firstOrNull?.metric ?? 'icon',
+        r.firstOrNull?.label,
+        r.firstOrNull?.history ?? const <double>[],
+      ),
+  ];
 
   @override
-  Future<void> setMenuBarStatus({
-    required String metric,
-    String? title,
-    String? label,
-    List<double> history = const [],
-  }) async => statuses.add((metric, label, history));
+  Future<void> setMenuBarStatus(List<MenuBarReading> readings) async =>
+      this.readings.add(readings);
 }
 
 void main() {
@@ -277,11 +286,14 @@ void main() {
   });
 
   test(
-    'CPU is the default graph and the menu bar menu picks another',
+    'CPU and memory are the default graphs and the menu bar menu picks another',
     () async {
       final desktop = _Desktop();
       final model = AppModel(desktop: desktop);
-      expect(model.preferences.menuBarMetric, MenuBarMetric.cpu);
+      expect(model.preferences.menuBarMetrics, [
+        MenuBarMetric.cpu,
+        MenuBarMetric.memory,
+      ]);
       model.preferences.tray = true;
       await model.startDesktop();
       desktop.menuBarMetric!('disk');
@@ -289,6 +301,62 @@ void main() {
       expect(desktop.statuses.last.$1, 'disk');
       desktop.menuBarMetric!('unknown');
       expect(model.preferences.menuBarMetric, MenuBarMetric.disk);
+    },
+  );
+
+  test('the macOS menu bar shows several graphs, each with its icon', () async {
+    final desktop = _Desktop();
+    final model = AppModel(desktop: desktop);
+    model.preferences.tray = true;
+    await model.startDesktop();
+    desktop.toggleMenuBarMetric!('network');
+    expect(model.preferences.menuBarMetrics, [
+      MenuBarMetric.cpu,
+      MenuBarMetric.memory,
+      MenuBarMetric.network,
+    ]);
+    final shown = desktop.readings.last;
+    expect([for (final r in shown) r.metric], ['cpu', 'memory', 'network']);
+    expect(shown[1].icon, MenuBarMetric.memory.symbol.codePoint);
+    expect(shown[2].title, 'Network');
+
+    desktop.toggleMenuBarMetric!('cpu');
+    expect(model.preferences.menuBarMetrics, [
+      MenuBarMetric.memory,
+      MenuBarMetric.network,
+    ]);
+    // A single choice, like the Windows tray menu, replaces them all.
+    desktop.menuBarMetric!('icon');
+    expect(model.preferences.menuBarMetrics, isEmpty);
+    expect(desktop.readings.last, isEmpty);
+  });
+
+  test(
+    'menu bar graphs survive a restart, also from one saved graph',
+    () async {
+      final file = File('${support.path}/preferences.json');
+      final prefs = AppPreferences();
+      await prefs.load(support);
+      prefs.menuBarMetrics = [MenuBarMetric.gpu, MenuBarMetric.disk];
+      await prefs.save();
+      final saved = AppPreferences();
+      await saved.load(support);
+      expect(saved.menuBarMetrics, [MenuBarMetric.gpu, MenuBarMetric.disk]);
+
+      // Saved before the menu bar could show several graphs.
+      await file.writeAsString('{"menuBarMetric": "memory"}');
+      final old = AppPreferences();
+      await old.load(support);
+      expect(old.menuBarMetrics, [MenuBarMetric.memory]);
+      // Saved before there was a menu bar: the default.
+      await file.writeAsString('{"tray": true}');
+      final fresh = AppPreferences();
+      await fresh.load(support);
+      expect(fresh.menuBarMetrics, [MenuBarMetric.cpu, MenuBarMetric.memory]);
+      await file.writeAsString('{"menuBarMetric": "icon"}');
+      final none = AppPreferences();
+      await none.load(support);
+      expect(none.menuBarMetrics, isEmpty);
     },
   );
 
