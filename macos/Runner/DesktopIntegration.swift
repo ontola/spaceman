@@ -337,46 +337,39 @@ final class DesktopIntegration: NSObject {
     return image
   }
 
-  /// A translucent template, so it suits either appearance, with the
-  /// digits solid on top. A cut-out halo keeps them clear of the graph.
+  /// A translucent template, so it suits either appearance: the history
+  /// as a solid area over a fainter box, with the digits cut out of both
+  /// so the menu bar shows through them.
   private static func graph(_ history: [Double], label: String) -> NSImage {
     let percent = label.hasSuffix("%")
     let value = percent ? String(label.dropLast()) : label
     let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold)
     let text = NSAttributedString(string: value, attributes: [.font: font])
-    let halo = NSAttributedString(string: value, attributes: [
-      .font: font, .strokeColor: NSColor.black, .strokeWidth: 30,
-    ])
     let bounds = text.size()
     let size = NSSize(width: percent ? 23 : max(60, ceil(bounds.width) + 6), height: 18)
     let image = NSImage(size: size, flipped: false) { rect in
       guard let context = NSGraphicsContext.current else { return false }
       let frame = rect.insetBy(dx: 0, dy: 1)
       NSBezierPath(roundedRect: frame, xRadius: 3.5, yRadius: 3.5).addClip()
-      NSColor.black.withAlphaComponent(0.22).setFill()
+      NSColor.black.withAlphaComponent(0.45).setFill()
       frame.fill()
 
       if history.count > 1 {
         let step = frame.width / CGFloat(history.count - 1)
-        let line = NSBezierPath()
-        line.lineWidth = 1
-        line.lineJoinStyle = .round
-        // Keep the entire stroke visible at both 0% and 100%.
-        let plot = frame.insetBy(dx: 0, dy: line.lineWidth / 2)
+        let area = NSBezierPath()
+        area.move(to: NSPoint(x: frame.minX, y: frame.minY))
         for (i, value) in history.enumerated() {
-          let y = plot.minY + plot.height * CGFloat(min(max(value, 0), 100) / 100)
-          let point = NSPoint(x: plot.minX + step * CGFloat(i), y: y)
-          if i == 0 { line.move(to: point) } else { line.line(to: point) }
+          let y = frame.minY + frame.height * CGFloat(min(max(value, 0), 100) / 100)
+          area.line(to: NSPoint(x: frame.minX + step * CGFloat(i), y: y))
         }
-        NSColor.black.withAlphaComponent(0.6).setStroke()
-        line.stroke()
+        area.line(to: NSPoint(x: frame.maxX, y: frame.minY))
+        area.close()
+        NSColor.black.withAlphaComponent(0.9).setFill()
+        area.fill()
       }
 
-      let origin = NSPoint(x: rect.midX - bounds.width / 2, y: rect.midY - bounds.height / 2)
       context.cgContext.setBlendMode(.destinationOut)
-      halo.draw(at: origin)
-      context.cgContext.setBlendMode(.normal)
-      text.draw(at: origin)
+      text.draw(at: NSPoint(x: rect.midX - bounds.width / 2, y: rect.midY - bounds.height / 2))
       return true
     }
     image.isTemplate = true
