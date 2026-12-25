@@ -2,7 +2,7 @@
 
 <img src="assets/logo.png" width="128" alt="SpaceMan logo">
 
-Your whole system, in one app. SpaceMan is a free all-in-one system monitor
+Free up space. Speed it up. SpaceMan is a free all-in-one system monitor
 and cleaner:
 
 - **Disk space**: see where your space goes, clear caches, build output and
