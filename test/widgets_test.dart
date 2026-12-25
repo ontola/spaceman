@@ -48,9 +48,20 @@ void main() {
     model = AppModel();
   });
 
-  tearDown(() {
+  tearDown(() async {
     model.dispose();
-    tmp.deleteSync(recursive: true);
+    // The model saves files without awaiting (view, last root, prefs), and
+    // such a write can land while the folder is being deleted. Give those
+    // writes time to finish instead of failing on "Directory not empty".
+    for (var attempt = 0; ; attempt++) {
+      try {
+        tmp.deleteSync(recursive: true);
+        return;
+      } on FileSystemException {
+        if (attempt >= 20) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
   });
 
   /// Starts the app on a [width] wide window with a finished scan, showing
@@ -96,8 +107,9 @@ void main() {
       );
       expect(tester.getCenter(logo).dx, tester.getCenter(sidebar).dx);
       expect(tester.getSize(logo).width, 80);
-      // The number of suggestions sits on the Clean up tab.
-      expect(find.widgetWithText(Badge, '1'), findsOneWidget);
+      // How much there is to gain sits on the Clean up tab.
+      final gain = formatBytes(core.suggestionList.single.node.size);
+      expect(find.widgetWithText(Badge, gain), findsOneWidget);
     });
 
     testWidgets('Batteries stays above Performance as drives scroll', (
