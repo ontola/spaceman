@@ -240,6 +240,7 @@ void main() {
               BatteryKind.device,
               73,
               state: ChargeState.charging,
+              remainingMinutes: 168,
             ),
           ], DateTime.now()),
         );
@@ -249,7 +250,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Performance'), findsOneWidget);
         expect(find.text('73%'), findsOneWidget);
-        expect(find.text('Charging'), findsOneWidget);
+        expect(find.text('Charging · 2h48'), findsOneWidget);
         await tester.tap(find.text('This device'));
         await tester.pumpAndSettle();
         expect(find.text('Battery level · Last 15 min'), findsOneWidget);

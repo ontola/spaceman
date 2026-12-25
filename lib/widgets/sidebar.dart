@@ -688,6 +688,23 @@ class BatterySection extends StatelessWidget {
 
   final List<Battery> levels;
 
+  /// "Charging · 2h48", or "2h48 left" on battery, with the same estimate
+  /// as the battery history chart.
+  String? _batteryStatus(Battery battery) {
+    final forecast = history == null
+        ? null
+        : batteryForecast(battery, history!.points(battery.name));
+    final time = switch (forecast) {
+      (:final minutes, target: _) =>
+        '${minutes ~/ 60}h${(minutes % 60).toString().padLeft(2, '0')}',
+      null => null,
+    };
+    if (battery.state == ChargeState.charging) {
+      return time == null ? 'Charging' : 'Charging · $time';
+    }
+    return time == null ? battery.status : '$time left';
+  }
+
   @override
   Widget build(BuildContext context) {
     if (levels.isEmpty) return const SizedBox.shrink();
@@ -715,7 +732,7 @@ class BatterySection extends StatelessWidget {
                   BatteryKind.accessory => Icons.bluetooth,
                 },
                 label: battery.name,
-                status: battery.status,
+                status: _batteryStatus(battery),
                 percent: battery.percent,
                 color: battery.percent <= 20 ? scheme.error : scheme.primary,
                 chart: history == null
