@@ -4,6 +4,17 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+/// One graph in the menu bar: [label] is the current reading, [history]
+/// runs oldest first from 0 to 100, and [icon] is a Material Icons code
+/// point drawn beside it.
+typedef MenuBarReading = ({
+  String metric,
+  String title,
+  String label,
+  List<double> history,
+  int icon,
+});
+
 /// Shell integration (the Windows tray, the macOS menu bar) is optional.
 /// Other platforms and test runners without the host channel always launch
 /// with a visible window.
@@ -18,6 +29,7 @@ class DesktopIntegration {
     required bool tray,
     required VoidCallback onOpenPerformance,
     ValueChanged<String>? onMenuBarMetric,
+    ValueChanged<String>? onToggleMenuBarMetric,
   }) async {
     if (!_hasTray) return false;
     _channel.setMethodCallHandler((call) async {
@@ -26,6 +38,8 @@ class DesktopIntegration {
           onOpenPerformance();
         case 'setMenuBarMetric' when onMenuBarMetric != null:
           onMenuBarMetric(call.arguments as String);
+        case 'toggleMenuBarMetric' when onToggleMenuBarMetric != null:
+          onToggleMenuBarMetric(call.arguments as String);
         case 'windowFullScreen':
           fullScreen.value = call.arguments as bool;
         case 'windowMaximized':
@@ -86,22 +100,28 @@ class DesktopIntegration {
     });
   }
 
-  /// Shows [label] and a graph of [history] (oldest first, 0 to 100) in
-  /// the macOS menu bar or the Windows tray icon, or only the icon when
-  /// [label] is null. [metric] is checked in the icon's menu.
-  Future<void> setMenuBarStatus({
-    required String metric,
-    String? title,
-    String? label,
-    List<double> history = const [],
-  }) async {
+  /// Shows [readings] side by side in the macOS menu bar, or only the icon
+  /// when there are none. The Windows tray icon shows the first. They are
+  /// checked in the icon's menu.
+  Future<void> setMenuBarStatus(List<MenuBarReading> readings) async {
     if (!_hasTray) return;
+    final first = readings.firstOrNull;
     try {
       await _channel.invokeMethod<void>('setStatus', {
-        'metric': metric,
-        'title': title,
-        'label': label,
-        'history': history,
+        'metric': first?.metric ?? 'icon',
+        'title': first?.title,
+        'label': first?.label,
+        'history': first?.history ?? const <double>[],
+        'readings': [
+          for (final r in readings)
+            {
+              'metric': r.metric,
+              'title': r.title,
+              'label': r.label,
+              'history': r.history,
+              'icon': r.icon,
+            },
+        ],
       });
     } on MissingPluginException {
       // Older hosts and tests have no menu bar.

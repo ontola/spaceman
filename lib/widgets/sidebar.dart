@@ -161,15 +161,8 @@ class _SidebarState extends State<Sidebar> {
             ),
             if (AppModel.hasStartup)
               Padding(
-                padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
-                child: _Row(
-                  icon: model.tab == AppModel.startupTab
-                      ? Icons.rocket_launch
-                      : Icons.rocket_launch_outlined,
-                  label: 'Startup apps',
-                  selected: model.tab == AppModel.startupTab,
-                  onTap: () => model.showTab(AppModel.startupTab),
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: _StartupSection(model: model),
               ),
             // Keep both monitors in view while drives and folders scroll.
             // A long device list can scroll without crowding out navigation.
@@ -495,6 +488,43 @@ class _Row extends StatelessWidget {
   }
 }
 
+/// A header like Performance's that opens Startup apps.
+class _StartupSection extends StatelessWidget {
+  const _StartupSection({required this.model});
+
+  final AppModel model;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final selected = model.tab == AppModel.startupTab;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => model.showTab(AppModel.startupTab),
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Row(
+            children: [
+              const Expanded(child: _SectionLabel('Startup apps')),
+              Padding(
+                padding: const EdgeInsets.only(right: 12, top: 8),
+                child: Icon(
+                  Icons.chevron_right,
+                  size: 16,
+                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// CPU, memory and GPU right now, each with its last minute as a line.
 /// Opens Performance.
 class _PerformanceSection extends StatelessWidget {
@@ -521,10 +551,10 @@ class _PerformanceSection extends StatelessWidget {
         final recent = frames.reversed.toList();
         final hasGpu = recent.any((f) => f.gpus.isNotEmpty);
         final metrics = [
-          (MenuBarMetric.cpu, Icons.memory, scheme.primary),
-          (MenuBarMetric.memory, Icons.storage_outlined, scheme.tertiary),
+          (MenuBarMetric.cpu, MenuBarMetric.cpu.symbol, scheme.primary),
+          (MenuBarMetric.memory, MenuBarMetric.memory.symbol, scheme.tertiary),
           if (hasGpu)
-            (MenuBarMetric.gpu, Icons.monitor_outlined, scheme.secondary),
+            (MenuBarMetric.gpu, MenuBarMetric.gpu.symbol, scheme.secondary),
         ];
         return Semantics(
           selected: selected,
@@ -582,11 +612,17 @@ class _ReadingRow extends StatelessWidget {
     required this.color,
     required this.chart,
     this.status,
+    this.statusIcon,
+    this.statusSemantics,
   });
 
   final IconData icon;
   final String label;
   final String? status;
+
+  /// Drawn before [status], with [statusSemantics] read in its place.
+  final IconData? statusIcon;
+  final String? statusSemantics;
   final int? percent;
   final Color color;
   final Widget chart;
@@ -612,8 +648,26 @@ class _ReadingRow extends StatelessWidget {
                   style: theme.textTheme.labelLarge,
                 ),
                 if (status case final detail?)
-                  Text(
-                    detail,
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        if (statusIcon case final icon?)
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.middle,
+                            child: Semantics(
+                              label: statusSemantics,
+                              child: Icon(
+                                icon,
+                                size: 12,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        TextSpan(text: detail),
+                      ],
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -691,6 +745,24 @@ class BatterySection extends StatelessWidget {
 
   final List<Battery> levels;
 
+  /// A bolt and "2h48" while charging, or "2h48 left" on battery, with the
+  /// same estimate as the battery history chart. The bolt keeps it on one
+  /// line in the narrow sidebar.
+  String? _batteryStatus(Battery battery) {
+    final forecast = history == null
+        ? null
+        : batteryForecast(battery, history!.points(battery.name));
+    final time = switch (forecast) {
+      (:final minutes, target: _) =>
+        '${minutes ~/ 60}h${(minutes % 60).toString().padLeft(2, '0')}',
+      null => null,
+    };
+    if (battery.state == ChargeState.charging) {
+      return time ?? 'Charging';
+    }
+    return time == null ? battery.status : '$time left';
+  }
+
   @override
   Widget build(BuildContext context) {
     if (levels.isEmpty) return const SizedBox.shrink();
@@ -718,7 +790,13 @@ class BatterySection extends StatelessWidget {
                   BatteryKind.accessory => Icons.bluetooth,
                 },
                 label: battery.name,
-                status: battery.status,
+                status: _batteryStatus(battery),
+                statusIcon: battery.state == ChargeState.charging
+                    ? Icons.bolt
+                    : null,
+                statusSemantics: battery.state == ChargeState.charging
+                    ? 'Charging'
+                    : null,
                 percent: battery.percent,
                 color: battery.percent <= 20 ? scheme.error : scheme.primary,
                 chart: history == null
