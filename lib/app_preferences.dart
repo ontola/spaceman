@@ -47,7 +47,10 @@ class AppPreferences {
 
   /// The graphs in the menu bar, in [MenuBarMetric.graphs] order. Empty
   /// shows only the icon. The Windows tray has room for the first only.
-  List<MenuBarMetric> menuBarMetrics = [MenuBarMetric.cpu];
+  List<MenuBarMetric> menuBarMetrics = [
+    MenuBarMetric.cpu,
+    MenuBarMetric.memory,
+  ];
 
   /// What the Windows tray shows, and what one choice replaces the list with.
   MenuBarMetric get menuBarMetric =>

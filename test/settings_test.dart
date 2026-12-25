@@ -286,11 +286,14 @@ void main() {
   });
 
   test(
-    'CPU is the default graph and the menu bar menu picks another',
+    'CPU and memory are the default graphs and the menu bar menu picks another',
     () async {
       final desktop = _Desktop();
       final model = AppModel(desktop: desktop);
-      expect(model.preferences.menuBarMetric, MenuBarMetric.cpu);
+      expect(model.preferences.menuBarMetrics, [
+        MenuBarMetric.cpu,
+        MenuBarMetric.memory,
+      ]);
       model.preferences.tray = true;
       await model.startDesktop();
       desktop.menuBarMetric!('disk');
@@ -307,7 +310,6 @@ void main() {
     model.preferences.tray = true;
     await model.startDesktop();
     desktop.toggleMenuBarMetric!('network');
-    desktop.toggleMenuBarMetric!('memory');
     expect(model.preferences.menuBarMetrics, [
       MenuBarMetric.cpu,
       MenuBarMetric.memory,
