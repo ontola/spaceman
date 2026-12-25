@@ -5,6 +5,7 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:spaceman/drives.dart';
 import 'package:spaceman/src/rust/api/spaceman.dart';
+import 'package:spaceman/src/rust/core/startup.dart';
 import 'package:spaceman/src/rust/frb_generated.dart';
 
 /// An in-memory stand-in for the Rust core: a scanned folder of [files]
@@ -273,6 +274,13 @@ class FakeCore implements RustLibApi {
 
   @override
   void crateApiSpacemanCancelDelete() => cancelledDeletes++;
+
+  /// What the Startup apps tab lists.
+  List<StartupItem> startupList = [];
+
+  @override
+  Future<List<StartupItem>> crateApiStartupStartupItems() async =>
+      List.of(startupList);
 
   // Long before the test runs: no login to measure.
   @override
