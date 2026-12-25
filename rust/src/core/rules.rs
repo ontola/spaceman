@@ -90,7 +90,6 @@ const HOME_RULES: &[HomeRule] = &[
     HomeRule { rel: "Library/Developer/Xcode/iOS DeviceSupport", removal: Contents, title: "iOS device support files", reason: "Debug symbols for connected devices. Downloaded again when you connect a device.", category: Cache, safety: Safe },
     HomeRule { rel: "Library/Developer/Xcode/Archives", removal: Contents, title: "Xcode archives", reason: "Old app archives. Keep the ones you may need to symbolicate crash reports.", category: BuildOutput, safety: Review },
     HomeRule { rel: "Library/Developer/CoreSimulator/Caches", removal: Contents, title: "Simulator caches", reason: "Caches for the iOS Simulator, recreated automatically.", category: Cache, safety: Safe },
-    HomeRule { rel: "Library/Developer/CoreSimulator/Devices", removal: Whole, title: "iOS Simulator devices", reason: "Simulator devices and their apps. Remove unused ones with `xcrun simctl delete unavailable`.", category: Cache, safety: Review },
     HomeRule { rel: "Library/Caches", removal: Contents, title: "App caches", reason: "Apps store temporary data here and recreate it when needed.", category: Cache, safety: Safe },
     HomeRule { rel: "Library/Logs", removal: Contents, title: "Logs", reason: "Old log files from apps and the system.", category: Logs, safety: Safe },
     HomeRule { rel: "Library/Application Support/MobileSync/Backup", removal: Whole, title: "iPhone and iPad backups", reason: "Local device backups. Remove old ones if you back up to iCloud.", category: Backups, safety: Review },
@@ -137,7 +136,8 @@ const HOME_RULES: &[HomeRule] = &[
 
 /// Cross-platform developer and package manager caches.
 const COMMON_HOME_RULES: &[HomeRule] = &[
-    HomeRule { rel: ".cache", removal: Contents, title: "Tool caches", reason: "Command line tools keep downloads and caches here (pip, uv, Hugging Face, ...). They fetch them again when needed.", category: Cache, safety: Safe },
+    HomeRule { rel: ".ollama/models", removal: Contents, title: "Ollama models", reason: "Local AI models. Download them again with `ollama pull`, which can take a long time.", category: Cache, safety: Review },
+    HomeRule { rel: ".lmstudio/models", removal: Contents, title: "LM Studio models", reason: "Local AI models. Download them again in LM Studio, which can take a long time.", category: Cache, safety: Review },
     HomeRule { rel: ".pnpm-store", removal: Whole, title: "pnpm store", reason: "Downloaded npm packages, fetched again when needed.", category: Cache, safety: Safe },
     HomeRule { rel: "Library/pnpm/store", removal: Whole, title: "pnpm store", reason: "Downloaded npm packages, fetched again when needed.", category: Cache, safety: Safe },
     HomeRule { rel: ".yarn/berry/cache", removal: Whole, title: "Yarn cache", reason: "Downloaded npm packages, fetched again when needed.", category: Cache, safety: Safe },
@@ -179,21 +179,38 @@ pub fn suggest(tree: &Tree, home: Option<&Path>, protect: &ProtectList) -> Vec<S
             continue;
         }
 
+        let large = |reason: String| Suggestion {
+            node: id,
+            size: node.size,
+            title: node.name.to_string(),
+            reason,
+            category: LargeOldFile,
+            safety: Review,
+            removal: Whole,
+            path: path.clone(),
+        };
+        let days = if node.modified > 0 { (now - node.modified) / 86400 } else { -1 };
+
         if node.kind == NodeKind::File {
-            if node.size >= LARGE_FILE {
-                let days = if node.modified > 0 { (now - node.modified) / 86400 } else { -1 };
-                out.push(Suggestion {
-                    node: id,
-                    size: node.size,
-                    title: node.name.to_string(),
-                    reason: large_file_reason(days),
-                    category: LargeOldFile,
-                    safety: Review,
-                    removal: Whole,
-                    path,
-                });
+            if node.size >= LARGE_FILE && removable(&path, Whole) {
+                out.push(large(large_file_reason(days)));
             }
             continue;
+        }
+
+        match bundle_kind(&node.name) {
+            // Apps and libraries are managed as a whole: a big file inside
+            // one is not something to remove by hand.
+            Some(Bundle::Opaque) => continue,
+            // A virtual machine or disk image looks like a folder but is one
+            // thing to keep or remove.
+            Some(Bundle::Document) => {
+                if node.size >= LARGE_FILE && protection == Protection::None && removable(&path, Whole) {
+                    out.push(large(large_file_reason(days)));
+                }
+                continue;
+            }
+            None => {}
         }
 
         // A directory containing something protected can't be suggested as a
@@ -201,7 +218,7 @@ pub fn suggest(tree: &Tree, home: Option<&Path>, protect: &ProtectList) -> Vec<S
         if protection == Protection::None {
             if let Some(s) = match_dir(id, &path, &node.name, node.size, home) {
                 let min = if s.category == BuildOutput { MIN_BUILD_OUTPUT } else { MIN_SIZE };
-                if s.size >= min {
+                if s.size >= min && removable(&path, s.removal) {
                     out.push(s);
                 }
                 // Never look inside a match: no nested duplicates.
@@ -217,7 +234,114 @@ pub fn suggest(tree: &Tree, home: Option<&Path>, protect: &ProtectList) -> Vec<S
 /// How removing `path` should be done: some well-known folders must be
 /// emptied rather than removed themselves.
 pub fn removal_for(path: &Path, home: Option<&Path>) -> Removal {
+    if let Some(home) = home {
+        if KEEP_DIRS.iter().any(|d| path == home.join(d)) {
+            return Contents;
+        }
+    }
     home_rule(path, home).map_or(Whole, |r| r.removal)
+}
+
+/// Folders in the home directory that tools expect to exist, while their
+/// contents are suggested one by one.
+const KEEP_DIRS: &[&str] = &[".cache"];
+
+/// Folders in `~/.cache` that hold downloaded AI models: tens of gigabytes
+/// that take long to fetch again, so never listed as a plain cache.
+const MODEL_CACHES: &[(&str, &str)] = &[
+    ("huggingface", "Hugging Face models"),
+    ("torch", "PyTorch models"),
+    ("lm-studio", "LM Studio models"),
+    ("whisper", "Whisper models"),
+];
+
+/// Where Xcode keeps one folder per simulator device.
+const SIMULATOR_DEVICES: &str = "Library/Developer/CoreSimulator/Devices";
+
+enum Bundle {
+    /// Never look inside: apps, frameworks, photo and music libraries.
+    Opaque,
+    /// One large thing: a virtual machine or disk image.
+    Document,
+}
+
+fn bundle_kind(name: &str) -> Option<Bundle> {
+    let ext = Path::new(name).extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "app" | "framework" | "bundle" | "plugin" | "kext" | "appex" | "photoslibrary" | "musiclibrary"
+        | "tvlibrary" | "photolibrary" | "aplibrary" => Some(Bundle::Opaque),
+        "utm" | "pvm" | "vmwarevm" | "sparsebundle" => Some(Bundle::Document),
+        _ => None,
+    }
+}
+
+/// False for things the user can't or shouldn't remove: files owned by the
+/// system, or the swap and hibernation files Windows keeps on each drive.
+fn removable(path: &Path, removal: Removal) -> bool {
+    #[cfg(windows)]
+    {
+        use std::path::Component;
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if ["pagefile.sys", "hiberfil.sys", "swapfile.sys"].iter().any(|f| name.eq_ignore_ascii_case(f)) {
+            return false;
+        }
+        let top = path.components().find_map(|c| match c {
+            Component::Normal(n) => n.to_str(),
+            _ => None,
+        });
+        if let Some(top) = top {
+            if ["Windows", "Program Files", "Program Files (x86)", "ProgramData"].iter().any(|d| top.eq_ignore_ascii_case(d)) {
+                return false;
+            }
+        }
+    }
+    // Removing an item changes its folder; emptying a folder changes it.
+    let dir = match removal {
+        Whole => path.parent(),
+        Contents | EmptyTrash => Some(path),
+    };
+    dir.is_none_or(writable)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn writable(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else { return false };
+    // SAFETY: `c` is a valid NUL-terminated string for the call's duration.
+    if unsafe { libc::access(c.as_ptr(), libc::W_OK) } == 0 {
+        return true;
+    }
+    // Only a clear "not allowed" counts: a folder that is gone by now is
+    // handled when deleting.
+    let err = std::io::Error::last_os_error().raw_os_error();
+    !matches!(err, Some(libc::EACCES | libc::EPERM | libc::EROFS))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn writable(_dir: &Path) -> bool {
+    true
+}
+
+/// The name of the simulator device stored at `dir`, like
+/// "iPhone 16 (iOS 18.2)", when Xcode's description of it can be read.
+#[cfg(target_os = "macos")]
+fn simulator_name(dir: &Path) -> Option<String> {
+    let value = plist::Value::from_file(dir.join("device.plist")).ok()?;
+    let dict = value.as_dictionary()?;
+    let name = dict.get("name")?.as_string()?;
+    let runtime = dict.get("runtime").and_then(|r| r.as_string()).and_then(|r| {
+        let (os, version) = r.rsplit('.').next()?.split_once('-')?;
+        Some(format!("{os} {}", version.replace('-', ".")))
+    });
+    Some(match runtime {
+        Some(r) => format!("{name} ({r})"),
+        None => name.to_string(),
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn simulator_name(_dir: &Path) -> Option<String> {
+    None
 }
 
 /// The rule for a well-known folder at exactly `path`, if any.
@@ -250,6 +374,21 @@ fn match_dir(id: NodeId, path: &Path, name: &str, size: u64, home: Option<&Path>
     };
     if let Some(r) = home_rule(path, home) {
         return Some(make(r.title, r.reason, r.category, r.safety, r.removal));
+    }
+    if let (Some(home), Some(parent)) = (home, path.parent()) {
+        if parent == home.join(".cache") {
+            if let Some((_, title)) = MODEL_CACHES.iter().find(|(n, _)| *n == name) {
+                let reason = "Downloaded AI models. Fetched again when needed, which can take a long time.";
+                return Some(make(title, reason, Cache, Review, Whole));
+            }
+            let reason = "Command line tools keep downloads and caches here. They fetch them again when needed.";
+            return Some(make("Tool caches", reason, Cache, Safe, Whole));
+        }
+        if parent == home.join(SIMULATOR_DEVICES) && path.join("device.plist").exists() {
+            let title = simulator_name(path).map_or("Simulator device".to_string(), |n| format!("Simulator: {n}"));
+            let reason = "A simulator device with its apps and their data. Xcode no longer lists it once removed.";
+            return Some(make(&title, reason, Cache, Review, Whole));
+        }
     }
     for r in NAME_RULES {
         if r.name != name {
@@ -328,6 +467,69 @@ mod tests {
         protect.add(home.join(".npm/_cacache/big.bin")).unwrap();
         let found = suggest(&tree, Some(home), &protect);
         assert!(!found.iter().any(|s| s.path == home.join(".npm/_cacache")));
+    }
+
+    #[test]
+    fn tool_caches_are_listed_apart_from_ai_models() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        write(&home.join(".cache/pip/x.bin"), 60 * 1024 * 1024);
+        write(&home.join(".cache/huggingface/hub/model.bin"), 60 * 1024 * 1024);
+        let tree = scan(home, &ScanOptions::default(), &ScanProgress::default()).unwrap();
+        let found = suggest(&tree, Some(home), &ProtectList::default());
+        let pip = found.iter().find(|s| s.path == home.join(".cache/pip")).unwrap();
+        assert_eq!((pip.title.as_str(), pip.safety, pip.removal), ("Tool caches", Safe, Whole));
+        let hf = found.iter().find(|s| s.path == home.join(".cache/huggingface")).unwrap();
+        assert_eq!((hf.title.as_str(), hf.safety), ("Hugging Face models", Review));
+        assert!(!found.iter().any(|s| s.path == home.join(".cache")));
+        assert_eq!(removal_for(&home.join(".cache"), Some(home)), Contents);
+    }
+
+    #[test]
+    fn simulator_devices_are_listed_one_by_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let devices = home.join(SIMULATOR_DEVICES);
+        write(&devices.join("AAAA/device.plist"), 10);
+        write(&devices.join("AAAA/data/big.bin"), 60 * 1024 * 1024);
+        write(&devices.join("device_set.plist"), 10);
+        let tree = scan(home, &ScanOptions::default(), &ScanProgress::default()).unwrap();
+        let found = suggest(&tree, Some(home), &ProtectList::default());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].path, devices.join("AAAA"));
+        assert_eq!((found[0].safety, found[0].removal), (Review, Whole));
+    }
+
+    #[test]
+    fn large_files_in_bundles() {
+        use crate::core::tree::Node;
+        let node = |name: &str, parent, kind, size, children: Vec<NodeId>| Node {
+            name: Box::from(name),
+            parent,
+            kind,
+            size,
+            file_count: 1,
+            modified: 0,
+            stamp: 0,
+            children,
+            removed: false,
+        };
+        let tree = Tree {
+            root_path: "/home/u".into(),
+            nodes: vec![
+                node("", None, NodeKind::Dir, 4 * LARGE_FILE, vec![1, 3]),
+                node("Xcode.app", Some(0), NodeKind::Dir, 2 * LARGE_FILE, vec![2]),
+                node("huge.dat", Some(1), NodeKind::File, 2 * LARGE_FILE, vec![]),
+                node("Linux.utm", Some(0), NodeKind::Dir, 2 * LARGE_FILE, vec![4]),
+                node("disk.img", Some(3), NodeKind::File, 2 * LARGE_FILE, vec![]),
+            ],
+            ..Default::default()
+        };
+        let found = suggest(&tree, None, &ProtectList::default());
+        let paths: Vec<_> = found.iter().map(|s| s.path.clone()).collect();
+        // Nothing from inside the app; the virtual machine as a whole.
+        assert_eq!(paths, vec![PathBuf::from("/home/u/Linux.utm")]);
+        assert_eq!(found[0].category, LargeOldFile);
     }
 
     #[test]

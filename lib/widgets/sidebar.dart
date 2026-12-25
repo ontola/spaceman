@@ -91,9 +91,12 @@ class _SidebarState extends State<Sidebar> {
     // or Startup.
     final expanded = !model.systemTab;
     final open = expanded ? scanned : -1;
+    // How much there is to gain says more than how many items there are.
     final cleanup = model.suggestions.isEmpty
         ? null
-        : '${model.suggestions.length}';
+        : formatBytes(
+            model.suggestions.fold<int>(0, (sum, s) => sum + s.node.size),
+          );
     final tabs = _Tabs(model: model, cleanupBadge: cleanup);
 
     return Material(
