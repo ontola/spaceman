@@ -40,6 +40,7 @@ Future<void> main(List<String> arguments) async {
     crashReports: () => model.preferences.crashReports,
   );
   await diagnostics.start();
+  model.updates.onFailure = diagnostics.reportUpdateFailure;
   final background =
       canOpenUrl &&
       await model.startDesktop(

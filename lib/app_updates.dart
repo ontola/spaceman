@@ -14,6 +14,23 @@ const _releases = 'https://github.com/$_repo/releases';
 const appleTeamId = 'Q9WPWRTU7G';
 const _bundleId = 'io.ontola.spaceman';
 
+/// Why this copy cannot replace itself, such as a folder it cannot write to.
+/// The reason holds no paths, so it can go into a crash report as is.
+class UpdateUnsupported implements Exception {
+  const UpdateUnsupported(this.reason);
+  final String reason;
+
+  @override
+  String toString() => 'UpdateUnsupported: $reason';
+}
+
+/// Receives update failures for crash reports. Set by the app entry point.
+typedef UpdateFailure = void Function(
+  Object error,
+  StackTrace stack, {
+  required String step,
+});
+
 typedef WindowsUpdate = ({Uri url, int size, String sha256, String version});
 typedef PreparedUpdate = ({
   /// Starts the installer once SpaceMan has quit; relaunch opens the new
@@ -43,6 +60,16 @@ class AppUpdates extends ChangeNotifier {
                : null);
 
   final Future<Map<String, dynamic>> Function() _latest;
+
+  /// Told about every failed check, download or install.
+  UpdateFailure? onFailure;
+  void _report(Object error, StackTrace stack, String step) {
+    try {
+      onFailure?.call(error, stack, step: step);
+    } on Object {
+      // Reporting must never break updating.
+    }
+  }
 
   /// Which download to look for: the disk image or the Windows installer.
   final bool _macOS;
@@ -122,7 +149,12 @@ class AppUpdates extends ChangeNotifier {
 
       status = 'Preparing SpaceMan $next…';
       notifyListeners();
-      final staged = await prepare(update);
+      PreparedUpdate? staged;
+      try {
+        staged = await prepare(update);
+      } on UpdateUnsupported catch (error, stack) {
+        _report(error, stack, 'prepare');
+      }
       if (generation != _generation) {
         await staged?.discard();
         return;
@@ -136,7 +168,8 @@ class AppUpdates extends ChangeNotifier {
                 'or download the release.'
           : 'This copy cannot update itself: it is portable or installed '
                 'for all users. Download the installer instead.';
-    } on Exception {
+    } on Exception catch (error, stack) {
+      _report(error, stack, availableVersion == null ? 'check' : 'download');
       if (generation == _generation) {
         failed = availableVersion != null;
         status = availableVersion == null
@@ -174,7 +207,8 @@ class AppUpdates extends ChangeNotifier {
     try {
       await pending.install(relaunch: relaunch);
       return true;
-    } on Exception {
+    } on Exception catch (error, stack) {
+      _report(error, stack, 'install');
       // If the helper cannot start, leave the current installation intact.
       await pending.discard();
       status = 'Could not start the update. Try again later.';
@@ -318,7 +352,9 @@ Future<PreparedUpdate?> _prepareWindows(WindowsUpdate update) async {
   }
 
   // Never fetch an installer for a portable or machine-wide build.
-  if (!await verify(_checkInstall)) return null;
+  if (!await verify(_checkInstall)) {
+    throw const UpdateUnsupported('not a per-user install');
+  }
   final folder = await Directory.systemTemp.createTemp('SpaceMan-');
   final setup = File('${folder.path}/$_setup');
   environment['SPACEMAN_SETUP'] = setup.path;
@@ -443,21 +479,45 @@ Future<String> _run(String exe, List<String> args) async {
   return '${r.stdout}${r.stderr}';
 }
 
-/// Whether [app] is signed by Ontola's Developer ID and intact.
-Future<bool> _ourMacApp(String app) async {
-  try {
-    await _run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
-    final details = await _run('/usr/bin/codesign', [
-      '-dv',
-      '--verbose=2',
-      app,
-    ]);
-    return details.contains('TeamIdentifier=$appleTeamId') &&
-        details.contains('Identifier=$_bundleId');
-  } on Exception {
-    return false;
+/// Throws [UpdateUnsupported] unless [app] is intact and signed by Ontola's
+/// Developer ID. The reason names the check that failed, without paths.
+Future<void> _checkMacApp(String app, String which) async {
+  final verify = await Process.run('/usr/bin/codesign', [
+    '--verify',
+    '--deep',
+    '--strict',
+    app,
+  ]).timeout(const Duration(seconds: 120));
+  if (verify.exitCode != 0) {
+    throw UpdateUnsupported(
+      '$which: codesign --verify failed (${verify.exitCode}): '
+      '${_codesignError('${verify.stderr}', app)}',
+    );
+  }
+  final details = await Process.run('/usr/bin/codesign', [
+    '-dv',
+    '--verbose=2',
+    app,
+  ]).timeout(const Duration(seconds: 120));
+  final text = '${details.stdout}${details.stderr}';
+  if (!text.contains('TeamIdentifier=$appleTeamId')) {
+    final team = RegExp(r'TeamIdentifier=(\S+)').firstMatch(text)?.group(1);
+    throw UpdateUnsupported('$which: signed by team ${team ?? 'none'}');
+  }
+  if (!text.contains('Identifier=$_bundleId')) {
+    throw UpdateUnsupported('$which: unexpected bundle identifier');
   }
 }
+
+/// codesign names the app and files in it. Paths inside the bundle say
+/// what is wrong and are kept; where the app lives is not.
+String _codesignError(String stderr, String app) => stderr
+    .replaceAll(app, 'SpaceMan.app')
+    .split('\n')
+    .map((line) => line.trim())
+    .where((line) => line.isNotEmpty)
+    .take(4)
+    .join(' / ');
 
 /// Downloads the disk image, checks its SHA-256, copies the app next to the
 /// installed one (same volume, so the swap is a rename) and checks that the
@@ -467,19 +527,25 @@ Future<bool> _ourMacApp(String app) async {
 Future<PreparedUpdate?> _prepareMac(WindowsUpdate update) async {
   final bundle = _macBundle;
   final parent = File(bundle).parent.path;
-  if (!bundle.endsWith('.app') ||
-      bundle.startsWith('/Volumes/') ||
-      bundle.contains('/AppTranslocation/')) {
-    return null;
+  if (!bundle.endsWith('.app')) {
+    throw const UpdateUnsupported('not an app bundle');
+  }
+  if (bundle.startsWith('/Volumes/')) {
+    throw const UpdateUnsupported('runs from a disk image');
+  }
+  if (bundle.contains('/AppTranslocation/')) {
+    throw const UpdateUnsupported('translocated by Gatekeeper');
   }
   try {
     final probe = File('$parent/.spaceman-write-test-$pid');
     probe.writeAsStringSync('');
     probe.deleteSync();
-  } on FileSystemException {
-    return null;
+  } on FileSystemException catch (error) {
+    throw UpdateUnsupported(
+      'cannot write next to the app (errno ${error.osError?.errorCode})',
+    );
   }
-  if (!await _ourMacApp(bundle)) return null;
+  await _checkMacApp(bundle, 'installed app');
 
   final folder = await Directory.systemTemp.createTemp('SpaceMan-');
   final dmg = File('${folder.path}/$_dmg');
@@ -529,9 +595,10 @@ Future<PreparedUpdate?> _prepareMac(WindowsUpdate update) async {
       'Print :CFBundleShortVersionString',
       '${staged.path}/Contents/Info.plist',
     ])).trim();
-    if (version != update.version || !await _ourMacApp(staged.path)) {
-      throw const FormatException('Unexpected app.');
+    if (version != update.version) {
+      throw FormatException('Unexpected app version $version.');
     }
+    await _checkMacApp(staged.path, 'downloaded app');
     return (
       discard: discard,
       install: ({bool relaunch = false}) async {
