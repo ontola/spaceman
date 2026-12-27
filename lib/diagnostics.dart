@@ -5,9 +5,10 @@ import 'package:flutter/foundation.dart';
 import 'package:sentry/sentry.dart';
 
 /// Feedback and, only when the user opts in, crash reports, both to the
-/// Sentry project `ontola/spaceman`. Nothing is sent until the user presses
-/// Send or a crash happens with crash reports on. Paths never leave the
-/// device: they are replaced by `<path>` before an error report is sent.
+/// Sentry project `ontola-eu/spaceman` in Sentry's EU region. Nothing is sent
+/// until the user presses Send or a crash happens with crash reports on.
+/// Paths never leave the device: they are replaced by `<path>` before an
+/// error report is sent.
 class Diagnostics {
   Diagnostics({
     required this.version,
@@ -16,7 +17,7 @@ class Diagnostics {
   });
 
   static const _dsn =
-      'https://25a024c307a3383a1e1e34483a87f784@o1378995.ingest.us.sentry.io/4512617547431936';
+      'https://b70098002763e897c24f01e81f93b3d6@o4512674942418944.ingest.de.sentry.io/4512674946482256';
 
   final String version;
 
