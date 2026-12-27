@@ -328,9 +328,9 @@ class _HomePageState extends State<HomePage> {
                         SizedBox(
                           width: Sidebar.width,
                           child: Material(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.surfaceContainerLow,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .surfaceContainerLow,
                             child: Column(
                               children: [
                                 TitleBar(desktop: model.desktop),
