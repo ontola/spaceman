@@ -27,7 +27,7 @@ after a website change that a visit shows up in the Umami dashboard.
 
 Sentry project [`ontola-eu/spaceman`](https://ontola-eu.sentry.io/projects/spaceman/)
 in Sentry's EU region (`de.sentry.io`), set in `lib/diagnostics.dart`.
-Version 0.7.0 and older still report to the old US project
+Versions released before this change still report to the old US project
 [`ontola/spaceman`](https://ontola.sentry.io/projects/spaceman/); leave that
 project in place while those versions are in use.
 
