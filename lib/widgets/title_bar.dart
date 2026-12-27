@@ -85,6 +85,28 @@ class TitleBar extends StatelessWidget {
   }
 }
 
+/// A thin, invisible strip over the top edge of the content on macOS, where
+/// the content runs up to the top of the window: drag it to move the window,
+/// double-click it to zoom. Thin enough to stay clear of the headers' buttons.
+class WindowDragStrip extends StatelessWidget {
+  const WindowDragStrip({super.key, required this.desktop});
+
+  final DesktopIntegration desktop;
+
+  static const height = 8.0;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: desktop.fullScreen,
+    builder: (context, fullScreen, _) => fullScreen
+        ? const SizedBox.shrink()
+        : _Drag(
+            desktop: desktop,
+            child: const SizedBox(height: height),
+          ),
+  );
+}
+
 class _Drag extends StatelessWidget {
   const _Drag({required this.desktop, required this.child});
 
