@@ -316,6 +316,47 @@ class _HomePageState extends State<HomePage> {
                     ),
                   );
                 }
+                if (!AppModel.onAndroid &&
+                    DesktopIntegration.customTitleBar &&
+                    defaultTargetPlatform != TargetPlatform.windows) {
+                  // macOS: only the sidebar steps down for the traffic
+                  // lights; the content runs up to the top of the window,
+                  // with a thin strip there to drag the window by.
+                  return Scaffold(
+                    body: Row(
+                      children: [
+                        SizedBox(
+                          width: Sidebar.width,
+                          child: Material(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .surfaceContainerLow,
+                            child: Column(
+                              children: [
+                                TitleBar(desktop: model.desktop),
+                                Expanded(child: Sidebar(model: model)),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const VerticalDivider(width: 1),
+                        Expanded(
+                          child: Stack(
+                            children: [
+                              Positioned.fill(child: body),
+                              Positioned(
+                                top: 0,
+                                left: 0,
+                                right: 0,
+                                child: WindowDragStrip(desktop: model.desktop),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
                 if (!AppModel.onAndroid) {
                   return Scaffold(
                     body: Column(
