@@ -509,9 +509,7 @@ class _PerformanceScreenState extends State<PerformanceScreen>
               child: _built.contains(metric)
                   ? ProcessHistoryChart.panel(
                       frames: frames,
-                      scope: metric == HistoryMetric.diskActive
-                          ? HistoryScope.system
-                          : _scope,
+                      scope: metric.systemOnly ? HistoryScope.system : _scope,
                       metric: metric,
                       compact: compact,
                       rowHeight: height,

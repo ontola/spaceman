@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, listEquals;
 
 import 'format.dart';
 import 'process_history.dart';
@@ -28,6 +29,11 @@ enum HistoryMetric {
   const HistoryMetric(this.label, this.description);
   final String label;
   final String description;
+
+  /// Measured for the whole machine only, whatever scope is selected.
+  bool get systemOnly =>
+      this == diskActive ||
+      (this == gpuMemory && defaultTargetPlatform == TargetPlatform.macOS);
 
   bool get isNetwork => this == network || this == received || this == sent;
 

@@ -263,13 +263,14 @@ impl Sampler {
                 .zip(send)
                 .map(|(r, s)| r + s)
                 .or_else(|| rate(|c| c.network));
-            #[cfg(any(windows, target_os = "linux"))]
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             let gpu_percent = old.and_then(|_| self.devices.process_gpu.get(&pid).copied());
-            #[cfg(not(any(windows, target_os = "linux")))]
+            #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
             let gpu_percent = None;
             // Memory is a level, not a rate, so it needs no previous sample.
             #[cfg(any(windows, target_os = "linux"))]
             let gpu_memory_bytes = self.devices.process_gpu_memory.get(&pid).map(|&b| b as f64);
+            // macOS has no public counter for it.
             #[cfg(not(any(windows, target_os = "linux")))]
             let gpu_memory_bytes = None;
             let name = process.name().to_string_lossy().into_owned();
