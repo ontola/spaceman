@@ -268,3 +268,22 @@ footer .brand { color: var(--ink); font-size: 20px }
   .downloads { grid-template-columns: 1fr }
   .stats strong { display: block }
 }
+
+/* All-in-one overview and feature points */
+.tools { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px }
+.tools a { display: grid; gap: 8px; align-content: start; height: 100%; padding: 24px; border: 1px solid var(--rule); border-radius: 14px; background: var(--bg); text-decoration: none; color: var(--muted); font-size: 16px }
+.tools a:hover { border-color: var(--blue) }
+.tools svg { width: 30px; height: 30px; color: var(--blue); margin-bottom: 6px }
+.tools strong { color: var(--ink); font-size: 20px; letter-spacing: -.025em }
+.points { list-style: none; margin: 0; padding: 0; display: grid; gap: 22px }
+.points li { display: grid; gap: 4px; border-left: 3px solid var(--rule); padding-left: 20px; color: var(--muted); font-size: 16px }
+.points strong { color: var(--ink); font-size: 20px; letter-spacing: -.025em }
+@media (max-width: 1020px) {
+  .tools { grid-template-columns: repeat(2, 1fr) }
+}
+@media (max-width: 650px) {
+  nav a[href="#startup"], nav a[href="#batteries"] { display: none }
+}
+@media (max-width: 460px) {
+  .tools { grid-template-columns: 1fr }
+}

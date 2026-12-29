@@ -2,8 +2,17 @@
 
 <img src="assets/logo.png" width="128" alt="SpaceMan logo">
 
-Free up disk space, fast. SpaceMan shows where your space goes, suggests what
-can safely be removed and lets you mark things as "do not touch".
+Free up space. Speed it up. SpaceMan is a free all-in-one system monitor
+and cleaner:
+
+- **Disk space**: see where your space goes, clear caches, build output and
+  old downloads safely, and mark things as "do not touch".
+- **Performance**: CPU, memory, GPU, disk and network per app, with up to
+  24 hours of history, so you can find the app behind a slowdown.
+- **Startup apps**: see what starts with your computer, what it costs, and
+  switch it off.
+- **Batteries**: your laptop and connected accessories at a glance, with
+  charge history and a forecast.
 
 A Flutter app on top of a Rust core, connected with
 [flutter_rust_bridge](https://cjycode.com/flutter_rust_bridge/). Runs on macOS,
@@ -11,9 +20,12 @@ Windows, Linux and Android from the same code. Website:
 [ontola.github.io/spaceman](https://ontola.github.io/spaceman/).
 
 <p>
-  <img src="docs/screenshots/desktop-treemap.png" width="640" alt="SpaceMan on macOS: treemap of a folder">
-  &nbsp;
-  <img src="docs/screenshots/mobile-list.png" width="200" alt="SpaceMan in a phone-sized window: folder list">
+  <img src="docs/screenshots/explore.png" width="420" alt="SpaceMan on macOS: treemap of a drive">
+  <img src="docs/screenshots/performance.png" width="420" alt="Performance: compact graphs for CPU, memory, GPU, disk and network with the top processes">
+</p>
+<p>
+  <img src="docs/screenshots/startup.png" width="420" alt="Startup apps: programs that start at login, with their impact and an on/off switch">
+  <img src="docs/screenshots/batteries.png" width="420" alt="Batteries: charge levels in the sidebar and a laptop's charge history">
 </p>
 
 ## Download
@@ -99,6 +111,13 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   Separate receive/send readings use Windows performance tracing when permitted.
   macOS reads directional counters through `nettop`. Linux and Android show
   interface traffic totals.
+- **Startup apps** lists the programs that start by themselves: login items
+  and launch agents and daemons on macOS, Run keys and Startup folders on
+  Windows, XDG autostart entries on Linux. Each shows its publisher and its
+  current memory, CPU and disk use. When SpaceMan starts at login it measures
+  each item's CPU and disk use in the first two minutes and rates its startup
+  impact. Switching an item off keeps it installed; it no longer starts at the
+  next login.
 - **Batteries** on macOS shows the laptop and connected accessories that
   report a charge level. On Windows it shows the PC's own battery, connected
   Bluetooth accessories (the level Settings shows), and a Cooler Master
