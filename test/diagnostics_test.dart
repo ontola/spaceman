@@ -49,6 +49,8 @@ void main() {
     expect((feedback['message'] as Map)['formatted'], 'Feedback: Nice');
     expect(feedback['tags'], {'soort': 'feedback', ...context});
     expect(feedback, isNot(contains('user')));
+    final fingerprint = feedback['fingerprint'] as List;
+    expect(fingerprint.first, 'feedback');
     // Nothing about the device, language or time zone goes along unseen.
     final contexts = (feedback['contexts'] ?? {}) as Map;
     expect(contexts.keys, everyElement('trace'));
@@ -60,6 +62,7 @@ void main() {
       context: context,
     );
     final withContact = outbox.events.single;
+    expect(withContact['fingerprint'], isNot(fingerprint));
     // Feedback is not scrubbed: the user wrote it and saw what goes along.
     expect(
       (withContact['message'] as Map)['formatted'],

@@ -48,7 +48,8 @@ older ones to [`ontola/spaceman`](https://ontola.sentry.io/projects/spaceman/)
   `Feedback: <first line>` with the full text in the message. Tags:
   `soort=feedback`, `version`, `platform`, `screen`. An email goes in
   `user.email`, other contact details in `user.username`, only when filled
-  in. Filter on `soort:feedback` to find it. The app uses no screenshots and
+  in. A random fingerprint gives each message its own issue. Filter on
+  `soort:feedback` to find it. The app uses no screenshots and
   no release health (sessions).
 - Release `spaceman@<version>`, environment `production` for release builds
   and `development` for debug builds. Dart stack traces are readable because

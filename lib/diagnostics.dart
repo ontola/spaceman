@@ -106,6 +106,8 @@ class Diagnostics {
       level: SentryLevel.info,
       withScope: (scope) async {
         await scope.setTag(_kind, _feedback);
+        // Its own issue each, even when two messages start the same.
+        scope.fingerprint = [_feedback, SentryId.newId().toString()];
         for (final MapEntry(:key, :value) in context.entries) {
           await scope.setTag(key, value);
         }
