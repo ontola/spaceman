@@ -119,6 +119,18 @@ class _PerformanceScreenState extends State<PerformanceScreen>
 
   late final _axis = HistoryAxis(this);
 
+  /// Glide only in the window the person is using. An unfocused, covered or
+  /// minimised window still gets each new sample, without drawing every
+  /// display frame in between, as behind a full-screen game.
+  late final AppLifecycleListener _lifecycle;
+  bool _reduceMotion = false;
+
+  void _updateMotion() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    _axis.animate =
+        !_reduceMotion && (state == null || state == AppLifecycleState.resumed);
+  }
+
   /// Usage details share the time range with the charts.
   late final _detailsSource = ProcessDetailsSource(
     frames: () => widget.recorder.frames,
@@ -141,7 +153,15 @@ class _PerformanceScreenState extends State<PerformanceScreen>
   void initState() {
     super.initState();
     widget.recorder.addListener(_moveAxis);
+    _lifecycle = AppLifecycleListener(onStateChange: (_) => _updateMotion());
     _moveAxis(jump: true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _updateMotion();
   }
 
   @override
@@ -156,6 +176,7 @@ class _PerformanceScreenState extends State<PerformanceScreen>
   @override
   void dispose() {
     widget.recorder.removeListener(_moveAxis);
+    _lifecycle.dispose();
     _cursor.dispose();
     _axis.dispose();
     super.dispose();
@@ -182,7 +203,6 @@ class _PerformanceScreenState extends State<PerformanceScreen>
     );
     _axis
       ..durationMs = Duration(minutes: _minutes).inMilliseconds
-      ..animate = !MediaQuery.disableAnimationsOf(context)
       // Repaint after the axis moves about half a physical pixel.
       ..minStepMs =
           Duration(minutes: _minutes).inMilliseconds /

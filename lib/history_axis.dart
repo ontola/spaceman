@@ -27,8 +27,17 @@ class HistoryAxis extends ChangeNotifier {
   /// Repaint only after the axis has moved this far, such as half a pixel.
   double minStepMs = 0;
 
-  /// Off for reduced motion: the axis then jumps to each sample.
-  bool animate = true;
+  /// Off for reduced motion, or while the window is in the background: the
+  /// axis then jumps to each sample, one repaint per sample instead of one
+  /// per display frame.
+  bool get animate => _animate;
+  bool _animate = true;
+  set animate(bool value) {
+    if (_animate == value) return;
+    _animate = value;
+    // Finish a glide in progress at once, so that no ticker keeps running.
+    if (!value && _ticker.isActive) hold(_to.round());
+  }
 
   double? _end;
   double _from = 0, _to = 0;
@@ -42,7 +51,10 @@ class HistoryAxis extends ChangeNotifier {
   void follow(int latestMs) {
     final target = latestMs.toDouble();
     final end = _end;
-    if (end == null || !animate || target < end || target - end > _maxGlideMs) {
+    if (end == null ||
+        !_animate ||
+        target < end ||
+        target - end > _maxGlideMs) {
       hold(latestMs);
       return;
     }

@@ -36,4 +36,22 @@ void main() {
     final frames = [_at(0), _at(2000), _at(20000)];
     expect(axis.spanOf(frames), (startMs: 0.0, spanMs: 20000.0));
   });
+
+  testWidgets('stops gliding at once in the background', (tester) async {
+    final axis = HistoryAxis(const TestVSync())..durationMs = 10000;
+    addTearDown(axis.dispose);
+    final frames = [for (var s = 0; s <= 32; s += 2) _at(s * 1000)];
+    axis.follow(28000);
+    axis.follow(30000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(SchedulerBinding.instance.transientCallbackCount, 1);
+    axis.animate = false;
+    expect(axis.spanOf(frames)!.startMs, 20000);
+    expect(SchedulerBinding.instance.transientCallbackCount, 0);
+    // Later samples jump without asking for frames in between.
+    axis.follow(32000);
+    expect(axis.spanOf(frames)!.startMs, 22000);
+    expect(SchedulerBinding.instance.transientCallbackCount, 0);
+  });
 }
