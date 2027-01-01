@@ -96,8 +96,7 @@ class _FeedbackDialogState extends State<_FeedbackDialog> {
               autofocus: true,
               minLines: 4,
               maxLines: 8,
-              // The Sentry SDK cuts off messages over 4096 characters, and the
-              // context is added to the message.
+              // The Sentry SDK cuts off messages over 4096 characters.
               maxLength: 3800,
               buildCounter: (
                 _, {

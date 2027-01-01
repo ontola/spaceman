@@ -39,10 +39,12 @@ class Diagnostics {
         ..sendDefaultPii = false
         // Breadcrumbs could hold paths or process names.
         ..maxBreadcrumbs = 0
-        ..beforeSend = ((event, hint) => crashReports() ? scrub(event) : null)
-        // Without this, feedback goes through beforeSend and is dropped
-        // while crash reports are off.
-        ..beforeSendFeedback = (event, hint) => stripContexts(event);
+        // Feedback is a normal event too, and goes out whatever the crash
+        // reports setting says, with only what the form shows.
+        ..beforeSend = ((event, hint) {
+          if (isFeedback(event)) return stripContexts(event);
+          return crashReports() ? scrub(event) : null;
+        });
       configure?.call(options);
     });
     _started = true;
@@ -87,6 +89,8 @@ class Diagnostics {
   }
 
   /// Sends what the user wrote, plus the context shown in the dialog.
+  /// GlitchTip stores but never shows Sentry's own feedback items, so this is
+  /// a normal info event titled with the first line, tagged `soort=feedback`.
   Future<void> sendFeedback({
     required String message,
     String? contact,
@@ -94,18 +98,21 @@ class Diagnostics {
   }) async {
     if (!_started) await start();
     final email = contact != null && contact.contains('@') ? contact : null;
-    final id = await Sentry.captureFeedback(
-      SentryFeedback(
-        message: feedbackText(
-          message,
-          contact: email == null ? contact : null,
-          context: context,
-        ),
-        contactEmail: email,
-      ),
+    final name = email == null && contact != null && contact.isNotEmpty
+        ? contact
+        : null;
+    final id = await Sentry.captureMessage(
+      'Feedback: $message',
+      level: SentryLevel.info,
       withScope: (scope) async {
+        await scope.setTag(_kind, _feedback);
         for (final MapEntry(:key, :value) in context.entries) {
           await scope.setTag(key, value);
+        }
+        if (email != null || name != null) {
+          // SentryUser needs an id, username or email; a name alone is
+          // dropped, so other contact details go in as username.
+          await scope.setUser(SentryUser(email: email, username: name));
         }
       },
     );
@@ -113,21 +120,11 @@ class Diagnostics {
   }
 }
 
-/// GlitchTip keeps only the message, name and email of feedback, not its
-/// tags, so the context shown in the form goes in the message as well.
-String feedbackText(
-  String message, {
-  String? contact,
-  required Map<String, String> context,
-}) {
-  final lines = [
-    message,
-    '',
-    if (contact != null && contact.isNotEmpty) 'Contact: $contact',
-    for (final MapEntry(:key, :value) in context.entries) '$key: $value',
-  ];
-  return lines.join('\n');
-}
+const _kind = 'soort';
+const _feedback = 'feedback';
+
+/// Whether [event] is feedback from [Diagnostics.sendFeedback].
+bool isFeedback(SentryEvent event) => event.tags?[_kind] == _feedback;
 
 class FeedbackNotSent implements Exception {
   const FeedbackNotSent();
@@ -138,8 +135,8 @@ Map<String, String> feedbackContext({
   required String version,
   required String screen,
 }) => {
-  'app.version': version,
-  'os': Platform.operatingSystem,
+  'version': version,
+  'platform': Platform.operatingSystem,
   'screen': screen,
 };
 
@@ -163,7 +160,6 @@ SentryEvent stripContexts(SentryEvent event, {bool keepSystem = false}) {
   final contexts = event.contexts;
   event.serverName = null;
   event.contexts = Contexts(
-    feedback: contexts.feedback,
     trace: contexts.trace,
     operatingSystem: keepSystem ? contexts.operatingSystem : null,
     runtimes: keepSystem ? contexts.runtimes : null,
