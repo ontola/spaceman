@@ -30,8 +30,7 @@ class PerformanceScreen extends StatefulWidget {
   State<PerformanceScreen> createState() => _PerformanceScreenState();
 }
 
-class _PerformanceScreenState extends State<PerformanceScreen>
-    with SingleTickerProviderStateMixin {
+class _PerformanceScreenState extends State<PerformanceScreen> {
   late final _local = AppPreferences();
   AppPreferences get _view => widget.preferences ?? _local;
   int get _minutes => _view.minutes;
@@ -117,7 +116,7 @@ class _PerformanceScreenState extends State<PerformanceScreen>
     );
   }
 
-  late final _axis = HistoryAxis(this);
+  final _axis = HistoryAxis();
 
   /// Glide only in the window the person is using. An unfocused, covered or
   /// minimised window still gets each new sample, without drawing every
@@ -203,12 +202,12 @@ class _PerformanceScreenState extends State<PerformanceScreen>
     );
     _axis
       ..durationMs = Duration(minutes: _minutes).inMilliseconds
-      // Repaint after the axis moves about half a physical pixel.
+      // Repaint after the axis moves about a physical pixel: the plots move
+      // by whole pixels.
       ..minStepMs =
           Duration(minutes: _minutes).inMilliseconds /
           (MediaQuery.sizeOf(context).width *
-              MediaQuery.devicePixelRatioOf(context) *
-              2);
+              MediaQuery.devicePixelRatioOf(context));
     final window = cutoff == null || until == null
         ? const <ProcessHistoryFrame>[]
         : [

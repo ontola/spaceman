@@ -667,7 +667,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     // The focused window glides towards each sample, moving an image of the
     // bands instead of filling them again each frame.
-    expect(tester.binding.transientCallbackCount, greaterThan(0));
     final plot = find
         .byKey(const ValueKey('process-history-plot'), skipOffstage: false)
         .first;
@@ -685,7 +684,7 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await _tick(tester);
     await tester.pump(const Duration(milliseconds: 500));
-    expect(tester.binding.transientCallbackCount, greaterThan(0));
+    expect(plot, paints..something((method, _) => method == #drawImage));
   });
 
   testWidgets('records a hidden desktop and breaks the timeline after sleep', (

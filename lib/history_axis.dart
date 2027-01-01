@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/scheduler.dart';
@@ -15,36 +16,41 @@ typedef HistorySpan = ({double startMs, double spanMs});
 /// therefore enters from the right edge over the following interval. Only the
 /// painters listen, so a moving axis repaints the plots without rebuilding.
 class HistoryAxis extends ChangeNotifier {
-  HistoryAxis(TickerProvider vsync) {
-    _ticker = vsync.createTicker(_tick);
-  }
-
-  late final Ticker _ticker;
+  // A ticker would ask for a frame at every vsync, and Flutter composites and
+  // rasterises the whole window for each, whether or not anything moved. At
+  // 144 Hz that cost most of a core for a chart that moves a pixel every few
+  // frames. The axis therefore asks for a frame only when it has moved
+  // [minStepMs].
+  Timer? _timer;
+  int? _frameCallback;
+  bool _gliding = false;
 
   /// The longest interval to show.
   int durationMs = const Duration(minutes: 5).inMilliseconds;
 
-  /// Repaint only after the axis has moved this far, such as half a pixel.
+  /// Repaint only after the axis has moved this far, such as one physical
+  /// pixel. Zero repaints at every frame.
   double minStepMs = 0;
 
   /// Off for reduced motion, or while the window is in the background: the
   /// axis then jumps to each sample, one repaint per sample instead of one
-  /// per display frame.
+  /// per step.
   bool get animate => _animate;
   bool _animate = true;
   set animate(bool value) {
     if (_animate == value) return;
     _animate = value;
-    // Finish a glide in progress at once, so that no ticker keeps running.
-    if (!value && _ticker.isActive) hold(_to.round());
+    // Finish a glide in progress at once, so that nothing stays scheduled.
+    if (!value && _gliding) hold(_to.round());
   }
 
   /// Whether the axis is moving towards a sample right now.
-  bool get gliding => _ticker.isActive;
+  bool get gliding => _gliding;
 
   double? _end;
   double _from = 0, _to = 0;
-  Duration _startedAt = Duration.zero, _elapsed = Duration.zero;
+  Duration? _startedAt;
+  Duration _last = Duration.zero;
   double? _painted;
 
   /// A gap this long, such as after sleep, is not animated.
@@ -61,21 +67,21 @@ class HistoryAxis extends ChangeNotifier {
       hold(latestMs);
       return;
     }
-    if (target == _to && _ticker.isActive) return;
+    if (target == _to && _gliding) return;
     if (target == end) return;
     _from = end;
     _to = target;
-    if (_ticker.isActive) {
-      _startedAt = _elapsed;
-    } else {
-      _startedAt = _elapsed = Duration.zero;
-      _ticker.start();
+    // A glide under way continues from its latest frame.
+    _startedAt = _gliding ? _last : null;
+    if (!_gliding) {
+      _gliding = true;
+      _requestFrame();
     }
   }
 
   /// Fixes the right edge, as for an earlier period.
   void hold(int endMs) {
-    if (_ticker.isActive) _ticker.stop();
+    _cancel();
     _from = _to = endMs.toDouble();
     if (_end == _to) return;
     _end = _to;
@@ -83,19 +89,50 @@ class HistoryAxis extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _tick(Duration elapsed) {
-    _elapsed = elapsed;
+  void _cancel() {
+    _gliding = false;
+    _timer?.cancel();
+    _timer = null;
+    final id = _frameCallback;
+    if (id != null) SchedulerBinding.instance.cancelFrameCallbackWithId(id);
+    _frameCallback = null;
+  }
+
+  void _requestFrame() {
+    _timer = null;
+    _frameCallback = SchedulerBinding.instance.scheduleFrameCallback(_tick);
+  }
+
+  void _tick(Duration timeStamp) {
+    _frameCallback = null;
+    if (!_gliding) return;
+    _last = timeStamp;
+    final startedAt = _startedAt ??= timeStamp;
     final duration = _to - _from;
     final t = duration <= 0
         ? 1.0
-        : (elapsed - _startedAt).inMicroseconds / 1000 / duration;
+        : (timeStamp - startedAt).inMicroseconds / 1000 / duration;
     final done = t >= 1;
     _end = done ? _to : _from + duration * t;
-    if (done) _ticker.stop();
     final painted = _painted;
     if (done || painted == null || (_end! - painted).abs() >= minStepMs) {
       _painted = _end;
       notifyListeners();
+    }
+    if (done) {
+      _gliding = false;
+      return;
+    }
+    // The axis moves at the speed of the clock: the next step is due after
+    // the time it shows to have advanced by one step.
+    final due = (_painted! + minStepMs - _end!).clamp(0.0, _to - _end!);
+    if (due < 1000 / 120) {
+      _requestFrame();
+    } else {
+      _timer = Timer(
+        Duration(microseconds: (due * 1000).round()),
+        _requestFrame,
+      );
     }
   }
 
@@ -113,7 +150,7 @@ class HistoryAxis extends ChangeNotifier {
 
   @override
   void dispose() {
-    _ticker.dispose();
+    _cancel();
     super.dispose();
   }
 }
