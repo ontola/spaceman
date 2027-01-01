@@ -251,6 +251,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
   }
 
   final _focus = FocusNode();
+  final _plotImage = HistoryPlotImage();
   HistorySeriesKey? _pin;
   late HistoryCursorController _inspection;
   final _cursorOwner = Object();
@@ -583,6 +584,7 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
     _HistoryRebuilds.cancel(_buildOther);
     _detachCursor(widget.cursorController);
     _focus.dispose();
+    _plotImage.dispose();
     super.dispose();
   }
 
@@ -1491,6 +1493,11 @@ class _ProcessHistoryChartState extends State<ProcessHistoryChart> {
                                                 followed: widget.followed,
                                                 axis: _inspection.axis,
                                                 cursorFraction: _hoverFraction,
+                                                plotImage: _plotImage,
+                                                devicePixelRatio:
+                                                    MediaQuery.devicePixelRatioOf(
+                                                      context,
+                                                    ),
                                               ),
                                       ),
                                     ),

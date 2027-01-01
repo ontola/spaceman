@@ -660,14 +660,24 @@ void main() {
       ),
     );
     await tester.pump();
-    await _tick(tester);
-    await _tick(tester);
+    // Longer than the range, so the chart no longer stretches.
+    for (var i = 0; i < 160; i++) {
+      await _tick(tester);
+    }
     await tester.pump(const Duration(milliseconds: 500));
-    // The focused window glides towards each sample.
+    // The focused window glides towards each sample, moving an image of the
+    // bands instead of filling them again each frame.
     expect(tester.binding.transientCallbackCount, greaterThan(0));
+    final plot = find
+        .byKey(const ValueKey('process-history-plot'), skipOffstage: false)
+        .first;
+    expect(plot, paints..something((method, _) => method == #drawImage));
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pump();
     expect(tester.binding.transientCallbackCount, 0);
+    // At rest it draws the outlines themselves.
+    expect(plot, isNot(paints..something((method, _) => method == #drawImage)));
+    expect(plot, paints..path());
     // Samples keep arriving behind another window, one repaint each.
     await _tick(tester);
     await tester.pump(const Duration(milliseconds: 500));

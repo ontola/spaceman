@@ -39,6 +39,9 @@ class HistoryAxis extends ChangeNotifier {
     if (!value && _ticker.isActive) hold(_to.round());
   }
 
+  /// Whether the axis is moving towards a sample right now.
+  bool get gliding => _ticker.isActive;
+
   double? _end;
   double _from = 0, _to = 0;
   Duration _startedAt = Duration.zero, _elapsed = Duration.zero;
