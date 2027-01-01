@@ -66,6 +66,8 @@ bool FlutterWindow::OnCreate() {
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     desktop_->OnFirstFrame();
+    // Started in the tray: the window was never shown, nor hidden.
+    if (!IsWindowVisible(GetHandle())) FitView(false);
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -74,6 +76,19 @@ bool FlutterWindow::OnCreate() {
   flutter_controller_->ForceRedraw();
 
   return true;
+}
+
+void FlutterWindow::FitView(bool visible) {
+  // Flutter's view only learns that it is hidden from a zero size, as when
+  // minimised. Hiding in the tray hides just this window, and the framework
+  // would keep drawing every frame. A zero-sized view makes it stop until
+  // the window is shown again.
+  if (!flutter_controller_ || !flutter_controller_->view()) return;
+  RECT rect{};
+  if (visible) GetClientRect(GetHandle(), &rect);
+  MoveWindow(flutter_controller_->view()->GetNativeWindow(), rect.left,
+             rect.top, rect.right - rect.left, rect.bottom - rect.top,
+             visible);
 }
 
 void FlutterWindow::OnDestroy() {
@@ -98,6 +113,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
   switch (message) {
+    case WM_SHOWWINDOW:
+      FitView(wparam != 0);
+      break;
     case WM_NCCALCSIZE: {
       if (!wparam) break;
       // Keep the native borders and shadow, but not the title bar: SpaceMan

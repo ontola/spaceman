@@ -24,6 +24,9 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  // Sizes Flutter's view to the window, or to nothing while it is hidden.
+  void FitView(bool visible);
+
   // The project to run.
   flutter::DartProject project_;
   const bool background_;
