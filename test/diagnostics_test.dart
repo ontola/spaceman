@@ -49,7 +49,15 @@ void main() {
     // Nothing about the device, language or time zone goes along unseen.
     final contexts = feedback['contexts'] as Map;
     expect(contexts.keys, unorderedEquals(['feedback', 'trace']));
-    expect((contexts['feedback'] as Map)['message'], 'Nice');
+    // GlitchTip drops tags on feedback, so the message carries the context.
+    expect(
+      (contexts['feedback'] as Map)['message'],
+      [
+        'Nice',
+        '',
+        for (final MapEntry(:key, :value) in context.entries) '$key: $value',
+      ].join('\n'),
+    );
 
     outbox.events.clear();
     await Sentry.captureException(Exception('off'));
@@ -185,5 +193,12 @@ void main() {
       'context': {'app.version': '1.2.3', 'screen': 'Explore'},
     });
     expect(find.text('Thanks! Your feedback was sent.'), findsOneWidget);
+  });
+
+  test('feedback text names a contact that is not an email', () {
+    expect(
+      feedbackText('Hi', contact: '@ann', context: {'screen': 'Explore'}),
+      'Hi\n\nContact: @ann\nscreen: Explore',
+    );
   });
 }

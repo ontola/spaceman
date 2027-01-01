@@ -25,11 +25,13 @@ after a website change that a visit shows up in the Umami dashboard.
 
 ## Feedback and errors
 
-Sentry project [`ontola-eu/spaceman`](https://ontola-eu.sentry.io/projects/spaceman/)
-in Sentry's EU region (`de.sentry.io`), set in `lib/diagnostics.dart`.
-Versions released before this change still report to the old US project
-[`ontola/spaceman`](https://ontola.sentry.io/projects/spaceman/); leave that
-project in place while those versions are in use.
+GlitchTip project 11 (SpaceMan) in org `ontola` on Ontola's own server
+[monitor.ontola.io](https://monitor.ontola.io) (Hetzner, Germany), set in
+`lib/diagnostics.dart`. The app still uses the Sentry SDK; only the DSN points
+at GlitchTip. Versions released before this change still report to Sentry:
+older ones to [`ontola/spaceman`](https://ontola.sentry.io/projects/spaceman/)
+(US), later ones to [`ontola-eu/spaceman`](https://ontola-eu.sentry.io/projects/spaceman/)
+(EU). Leave both projects in place while those versions are in use.
 
 - **Feedback** from Settings, Send feedback: the message, an optional email
   and the context shown in the form (app version, operating system, open
@@ -39,17 +41,22 @@ project in place while those versions are in use.
   replaced by `<path>`. Stack frames outside Dart packages keep only their
   file name. The system version goes along; breadcrumbs, host name, device
   details, language and time zone do not.
-- Sentry adds an approximate location (city) derived from the IP address. The
-  app does not send it and cannot prevent it; the privacy text mentions it.
+- GlitchTip derives no location from the IP address. Sentry did, so the
+  privacy text still mentions it for older versions.
+- GlitchTip keeps only the message and email of feedback, not its tags, so
+  `sendFeedback` also writes the context into the message. Feedback has no
+  screenshots, and the app does not use release health (sessions).
 - Release `spaceman@<version>`, environment `production` for release builds
   and `development` for debug builds. Dart stack traces are readable because
-  builds are not obfuscated.
+  builds are not obfuscated. No debug symbols are uploaded; if native symbols
+  are ever needed, use `sentry-cli --url https://monitor.ontola.io` with a
+  GlitchTip token.
 
 To check the chain after changing it: run a debug build, send a test
 feedback message, turn on crash reports and trigger a test error. Both
 should arrive in the `development` environment.
 
-Triage: unfiltered feedback stays in Sentry. Turn a confirmed, cleaned-up
+Triage: unfiltered feedback stays in GlitchTip. Turn a confirmed, cleaned-up
 bug into a GitHub issue without personal details.
 
 ## Debug builds

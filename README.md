@@ -166,7 +166,7 @@ on Windows. Other desktop builds can open the release page for a manual update.
   [GitHub issues](https://github.com/ontola/spaceman/issues). Report
   security problems through **Send feedback**, not in a public issue.
 - **Crash reports** are off by default. Turn on **Send crash reports** in
-  Settings to send errors to Ontola's Sentry. File and folder names are
+  Settings to send errors to Ontola's own GlitchTip server in Germany. File and folder names are
   removed before anything is sent. They include the version of your system.
 - Scans, file names and process history never leave your device. See the
   [privacy section](https://ontola.github.io/spaceman/#privacy) of the website.
@@ -226,7 +226,7 @@ Windows Visual Studio with the "Desktop development with C++" workload.
 
 A debug build installs as `io.ontola.spaceman.debug` and shows as
 "SpaceMan (debug)" on Android and iOS, so it sits next to a released copy.
-Debug builds report to Sentry's `development` environment, and only feedback
+Debug builds report to GlitchTip's `development` environment, and only feedback
 or crash reports you send yourself.
 
 ```sh

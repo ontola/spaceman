@@ -4,8 +4,9 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:sentry/sentry.dart';
 
-/// Feedback and, only when the user opts in, crash reports, both to the
-/// Sentry project `ontola-eu/spaceman` in Sentry's EU region. Nothing is sent
+/// Feedback and, only when the user opts in, crash reports, both to project 11
+/// on Ontola's own GlitchTip server (monitor.ontola.io, Hetzner, Germany),
+/// through the Sentry SDK. Nothing is sent
 /// until the user presses Send or a crash happens with crash reports on.
 /// Paths never leave the device: they are replaced by `<path>` before an
 /// error report is sent.
@@ -17,7 +18,7 @@ class Diagnostics {
   });
 
   static const _dsn =
-      'https://b70098002763e897c24f01e81f93b3d6@o4512674942418944.ingest.de.sentry.io/4512674946482256';
+      'https://a0bae12a9e2d4884853827ed8138da9d@monitor.ontola.io/11';
 
   final String version;
 
@@ -64,7 +65,7 @@ class Diagnostics {
   }
 
   /// Reports a failed update check, download or install, so failures that
-  /// only show as a banner reach Sentry too. Like crashes, only with crash
+  /// only show as a banner are reported too. Like crashes, only with crash
   /// reports on; [scrub] removes paths.
   void reportUpdateFailure(
     Object error,
@@ -95,9 +96,11 @@ class Diagnostics {
     final email = contact != null && contact.contains('@') ? contact : null;
     final id = await Sentry.captureFeedback(
       SentryFeedback(
-        message: email == null && contact != null && contact.isNotEmpty
-            ? '$message\n\nContact: $contact'
-            : message,
+        message: feedbackText(
+          message,
+          contact: email == null ? contact : null,
+          context: context,
+        ),
         contactEmail: email,
       ),
       withScope: (scope) async {
@@ -108,6 +111,22 @@ class Diagnostics {
     );
     if (id == SentryId.empty()) throw const FeedbackNotSent();
   }
+}
+
+/// GlitchTip keeps only the message, name and email of feedback, not its
+/// tags, so the context shown in the form goes in the message as well.
+String feedbackText(
+  String message, {
+  String? contact,
+  required Map<String, String> context,
+}) {
+  final lines = [
+    message,
+    '',
+    if (contact != null && contact.isNotEmpty) 'Contact: $contact',
+    for (final MapEntry(:key, :value) in context.entries) '$key: $value',
+  ];
+  return lines.join('\n');
 }
 
 class FeedbackNotSent implements Exception {
