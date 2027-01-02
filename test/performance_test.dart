@@ -641,6 +641,52 @@ void main() {
     },
   );
 
+  testWidgets('draws only new samples while the window is in the background', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final recorder = PerformanceRecorder(
+      openMonitor: () async => _Monitor(() async => _snapshot(cpu: 40)),
+      openArchive: null,
+      recordWhenHidden: false,
+      // Samples two seconds apart, as on the test clock.
+      now: () => tester.binding.clock.now(),
+    );
+    addTearDown(recorder.dispose);
+    recorder.start();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: PerformanceScreen(recorder: recorder)),
+      ),
+    );
+    await tester.pump();
+    // Longer than the range, so the chart no longer stretches.
+    for (var i = 0; i < 160; i++) {
+      await _tick(tester);
+    }
+    await tester.pump(const Duration(milliseconds: 500));
+    // The focused window glides towards each sample, moving an image of the
+    // bands instead of filling them again each frame.
+    final plot = find
+        .byKey(const ValueKey('process-history-plot'), skipOffstage: false)
+        .first;
+    expect(plot, paints..something((method, _) => method == #drawImage));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(tester.binding.transientCallbackCount, 0);
+    // At rest it draws the outlines themselves.
+    expect(plot, isNot(paints..something((method, _) => method == #drawImage)));
+    expect(plot, paints..path());
+    // Samples keep arriving behind another window, one repaint each.
+    await _tick(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.binding.transientCallbackCount, 0);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _tick(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(plot, paints..something((method, _) => method == #drawImage));
+  });
+
   testWidgets('records a hidden desktop and breaks the timeline after sleep', (
     tester,
   ) async {
