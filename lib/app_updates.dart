@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
+import 'windows_launch.dart';
+
 const _repo = 'ontola/spaceman';
 const _setup = 'SpaceMan-Windows-Setup.exe';
 const _dmg = 'SpaceMan-macOS.dmg';
@@ -65,7 +67,13 @@ class AppUpdates extends ChangeNotifier {
     String? swapLog,
   }) : _latest = latest ?? _latestRelease,
        _macOS = macOS ?? Platform.isMacOS,
-       _swapLog = swapLog ?? (Platform.isMacOS ? macSwapLog : null),
+       _swapLog =
+           swapLog ??
+           (Platform.isMacOS
+               ? macSwapLog
+               : Platform.isWindows
+               ? windowsUpdateLog
+               : null),
        _prepare =
            prepare ??
            (Platform.isWindows
@@ -79,7 +87,8 @@ class AppUpdates extends ChangeNotifier {
   /// Told about every failed check, download or install.
   UpdateFailure? onFailure;
 
-  /// Where the macOS swap script writes what went wrong after SpaceMan quit.
+  /// Where the macOS swap script or the Windows install helper writes what
+  /// went wrong after SpaceMan quit.
   final String? _swapLog;
 
   /// Reports, once, what the swap script logged since the last start.
@@ -251,6 +260,10 @@ class AppUpdates extends ChangeNotifier {
     _pending = null;
     if (pending == null) return false;
     try {
+      if (availableVersion != null) {
+        status = 'Installing SpaceMan $availableVersion…';
+        if (!_disposed) notifyListeners();
+      }
       await pending.install(relaunch: relaunch);
       return true;
     } on Exception catch (error, stack) {
@@ -403,10 +416,13 @@ Future<PreparedUpdate?> _prepareWindows(WindowsUpdate update) async {
   }
   final folder = await Directory.systemTemp.createTemp('SpaceMan-');
   final setup = File('${folder.path}/$_setup');
+  final started = File('${folder.path}/$_helperStarted');
   environment['SPACEMAN_SETUP'] = setup.path;
+  environment['SPACEMAN_LOG'] = windowsUpdateLog;
   Future<void> discard() async {
     try {
       if (await setup.exists()) await setup.delete();
+      if (await started.exists()) await started.delete();
       await folder.delete();
     } on FileSystemException {
       // Windows may still have the file open.
@@ -428,15 +444,24 @@ Future<PreparedUpdate?> _prepareWindows(WindowsUpdate update) async {
     return (
       discard: discard,
       install: ({bool relaunch = false}) async {
-        await Process.start(
+        // Not Process.start in detached mode: see startWithoutWindow.
+        startWithoutWindow(
           shell,
           command(_applyOnExit),
           environment: {
             ...environment,
             'SPACEMAN_RELAUNCH': relaunch ? '1' : '0',
           },
-          mode: ProcessStartMode.detached,
         );
+        // Quit only once the helper runs: otherwise SpaceMan closes and
+        // nothing installs or reopens it.
+        final deadline = DateTime.now().add(_helperTimeout);
+        while (!await started.exists()) {
+          if (DateTime.now().isAfter(deadline)) {
+            throw const UpdateNotApplied('install helper did not start');
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
       },
     );
   } catch (_) {
@@ -493,11 +518,15 @@ if ($info.ProductName.TrimEnd() -cne 'SpaceMan' -or $version.ToString() -ne $env
 
 // Recheck after the app has quit. Keep an exclusive write/delete lock through
 // process creation, never close other running programs or restart Windows.
+// Failures go to the log without paths: only the reasons thrown here, or
+// else the kind of error.
 const _applyOnExit =
     r'''
 $ErrorActionPreference = 'Stop'
 $path = $env:SPACEMAN_SETUP
+$started = [IO.Path]::Combine([IO.Path]::GetDirectoryName($path), 'helper-started')
 try {
+  [IO.File]::WriteAllText($started, '')
   $parent = Get-Process -Id $env:SPACEMAN_PID -ErrorAction SilentlyContinue
   if ($parent -and !$parent.WaitForExit(30000)) { throw 'SpaceMan is still running.' }
   $lock = [IO.File]::Open($path, 'Open', 'Read', 'Read')
@@ -506,14 +535,35 @@ try {
     _checkPackage +
     r'''
   $arguments = '/CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS'
-  Start-Process -FilePath $path -ArgumentList $arguments -WindowStyle Hidden -Wait
+  $installer = Start-Process -FilePath $path -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
+  if ($installer.ExitCode -ne 0) { throw ('installer exit code ' + $installer.ExitCode) }
   if ($env:SPACEMAN_RELAUNCH -eq '1') { Start-Process -FilePath $env:SPACEMAN_APP }
+} catch {
+  $reason = if ($_.CategoryInfo.Category -eq 'OperationStopped') { $_.Exception.Message } else { $_.Exception.GetType().Name }
+  try {
+    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($env:SPACEMAN_LOG)) | Out-Null
+    [IO.File]::AppendAllText($env:SPACEMAN_LOG, [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ') + ' ' + $reason + [Environment]::NewLine)
+  } catch {}
+  # The installer did not run to the end: reopen the old version.
+  if ($env:SPACEMAN_RELAUNCH -eq '1' -and !(Get-Process -Id $env:SPACEMAN_PID -ErrorAction SilentlyContinue)) {
+    try { Start-Process -FilePath $env:SPACEMAN_APP } catch {}
+  }
 } finally {
   if ($lock) { $lock.Dispose() }
   [IO.File]::Delete($path)
+  [IO.File]::Delete($started)
   [IO.Directory]::Delete([IO.Path]::GetDirectoryName($path))
 }
 ''';
+
+/// Written first thing by [_applyOnExit], so SpaceMan knows it may quit.
+/// The script spells out the same name.
+const _helperStarted = 'helper-started';
+const _helperTimeout = Duration(seconds: 20);
+
+/// Where [_applyOnExit] notes failures; read and cleared at the next start.
+String get windowsUpdateLog =>
+    '${Platform.environment['LOCALAPPDATA']}/Ontola/SpaceMan/update.log';
 
 /// .../SpaceMan.app/Contents/MacOS/SpaceMan -> .../SpaceMan.app
 String get _macBundle =>

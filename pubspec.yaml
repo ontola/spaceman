@@ -40,6 +40,8 @@ dependencies:
   file_selector: ^1.1.0
   material_ui: ^1.11.1
   sentry: ^10.8.0
+  # Starts the Windows install helper without a window (windows_launch.dart).
+  ffi: ^2.2.0
 
 dev_dependencies:
   flutter_test:
