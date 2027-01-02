@@ -90,7 +90,8 @@ class Diagnostics {
 
   /// Sends what the user wrote, plus the context shown in the dialog.
   /// GlitchTip stores but never shows Sentry's own feedback items, so this is
-  /// a normal info event titled with the first line, tagged `soort=feedback`.
+  /// a normal info event tagged `soort=feedback`. Its title names only the
+  /// screen: titles go into alert emails, the text and contact do not.
   Future<void> sendFeedback({
     required String message,
     String? contact,
@@ -98,29 +99,32 @@ class Diagnostics {
   }) async {
     if (!_started) await start();
     final email = contact != null && contact.contains('@') ? contact : null;
-    final name = email == null && contact != null && contact.isNotEmpty
+    final other = email == null && contact != null && contact.isNotEmpty
         ? contact
         : null;
     final id = await Sentry.captureMessage(
-      'Feedback: $message',
+      'Feedback (${context['screen'] ?? 'unknown'})',
       level: SentryLevel.info,
       withScope: (scope) async {
         await scope.setTag(_kind, _feedback);
-        // Its own issue each, even when two messages start the same.
+        // Its own issue each, even for the same screen.
         scope.fingerprint = [_feedback, SentryId.newId().toString()];
         for (final MapEntry(:key, :value) in context.entries) {
           await scope.setTag(key, value);
         }
-        if (email != null || name != null) {
-          // SentryUser needs an id, username or email; a name alone is
-          // dropped, so other contact details go in as username.
-          await scope.setUser(SentryUser(email: email, username: name));
-        }
+        await scope.setContexts(feedbackContextKey, {
+          'message': message,
+          'email': ?email,
+          'contact': ?other,
+        });
       },
     );
     if (id == SentryId.empty()) throw const FeedbackNotSent();
   }
 }
+
+/// The event context that holds the feedback text and contact details.
+const feedbackContextKey = 'feedback_form';
 
 const _kind = 'soort';
 const _feedback = 'feedback';
@@ -166,6 +170,9 @@ SentryEvent stripContexts(SentryEvent event, {bool keepSystem = false}) {
     operatingSystem: keepSystem ? contexts.operatingSystem : null,
     runtimes: keepSystem ? contexts.runtimes : null,
   );
+  if (isFeedback(event) && contexts[feedbackContextKey] != null) {
+    event.contexts[feedbackContextKey] = contexts[feedbackContextKey];
+  }
   return event;
 }
 
