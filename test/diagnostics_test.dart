@@ -45,11 +45,38 @@ void main() {
     final context = feedbackContext(version: '1.2.3', screen: 'Explore');
     await diagnostics.sendFeedback(message: 'Nice', context: context);
     final feedback = outbox.events.single;
-    expect(feedback['tags'], context);
+    expect(feedback['level'], 'info');
+    expect((feedback['message'] as Map)['formatted'], 'Feedback: Nice');
+    expect(feedback['tags'], {'soort': 'feedback', ...context});
+    expect(feedback, isNot(contains('user')));
+    final fingerprint = feedback['fingerprint'] as List;
+    expect(fingerprint.first, 'feedback');
     // Nothing about the device, language or time zone goes along unseen.
-    final contexts = feedback['contexts'] as Map;
-    expect(contexts.keys, unorderedEquals(['feedback', 'trace']));
-    expect((contexts['feedback'] as Map)['message'], 'Nice');
+    final contexts = (feedback['contexts'] ?? {}) as Map;
+    expect(contexts.keys, everyElement('trace'));
+
+    outbox.events.clear();
+    await diagnostics.sendFeedback(
+      message: 'Slow scan\nOn my NAS /Volumes/x',
+      contact: 'ann@example.com',
+      context: context,
+    );
+    final withContact = outbox.events.single;
+    expect(withContact['fingerprint'], isNot(fingerprint));
+    // Feedback is not scrubbed: the user wrote it and saw what goes along.
+    expect(
+      (withContact['message'] as Map)['formatted'],
+      'Feedback: Slow scan\nOn my NAS /Volumes/x',
+    );
+    expect(withContact['user'], {'email': 'ann@example.com'});
+
+    outbox.events.clear();
+    await diagnostics.sendFeedback(
+      message: 'Hi',
+      contact: 'Ann on Signal',
+      context: context,
+    );
+    expect(outbox.events.single['user'], {'username': 'Ann on Signal'});
 
     outbox.events.clear();
     await Sentry.captureException(Exception('off'));
@@ -159,7 +186,7 @@ void main() {
                     'context': context,
                   };
                 },
-                details: {'app.version': '1.2.3', 'screen': 'Explore'},
+                details: {'version': '1.2.3', 'screen': 'Explore'},
               ),
               child: const Text('open'),
             ),
@@ -170,7 +197,7 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Sent along: app.version: 1.2.3 · screen: Explore'),
+      find.text('Sent along: version: 1.2.3 · screen: Explore'),
       findsOneWidget,
     );
     final send = find.widgetWithText(FilledButton, 'Send');
@@ -182,7 +209,7 @@ void main() {
     expect(sent, {
       'message': 'Treemap is great',
       'contact': null,
-      'context': {'app.version': '1.2.3', 'screen': 'Explore'},
+      'context': {'version': '1.2.3', 'screen': 'Explore'},
     });
     expect(find.text('Thanks! Your feedback was sent.'), findsOneWidget);
   });

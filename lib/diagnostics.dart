@@ -4,8 +4,9 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:sentry/sentry.dart';
 
-/// Feedback and, only when the user opts in, crash reports, both to the
-/// Sentry project `ontola-eu/spaceman` in Sentry's EU region. Nothing is sent
+/// Feedback and, only when the user opts in, crash reports, both to project 11
+/// on Ontola's own GlitchTip server (monitor.ontola.io, Hetzner, Germany),
+/// through the Sentry SDK. Nothing is sent
 /// until the user presses Send or a crash happens with crash reports on.
 /// Paths never leave the device: they are replaced by `<path>` before an
 /// error report is sent.
@@ -17,7 +18,7 @@ class Diagnostics {
   });
 
   static const _dsn =
-      'https://b70098002763e897c24f01e81f93b3d6@o4512674942418944.ingest.de.sentry.io/4512674946482256';
+      'https://a0bae12a9e2d4884853827ed8138da9d@monitor.ontola.io/11';
 
   final String version;
 
@@ -38,10 +39,12 @@ class Diagnostics {
         ..sendDefaultPii = false
         // Breadcrumbs could hold paths or process names.
         ..maxBreadcrumbs = 0
-        ..beforeSend = ((event, hint) => crashReports() ? scrub(event) : null)
-        // Without this, feedback goes through beforeSend and is dropped
-        // while crash reports are off.
-        ..beforeSendFeedback = (event, hint) => stripContexts(event);
+        // Feedback is a normal event too, and goes out whatever the crash
+        // reports setting says, with only what the form shows.
+        ..beforeSend = ((event, hint) {
+          if (isFeedback(event)) return stripContexts(event);
+          return crashReports() ? scrub(event) : null;
+        });
       configure?.call(options);
     });
     _started = true;
@@ -64,7 +67,7 @@ class Diagnostics {
   }
 
   /// Reports a failed update check, download or install, so failures that
-  /// only show as a banner reach Sentry too. Like crashes, only with crash
+  /// only show as a banner are reported too. Like crashes, only with crash
   /// reports on; [scrub] removes paths.
   void reportUpdateFailure(
     Object error,
@@ -86,6 +89,8 @@ class Diagnostics {
   }
 
   /// Sends what the user wrote, plus the context shown in the dialog.
+  /// GlitchTip stores but never shows Sentry's own feedback items, so this is
+  /// a normal info event titled with the first line, tagged `soort=feedback`.
   Future<void> sendFeedback({
     required String message,
     String? contact,
@@ -93,22 +98,35 @@ class Diagnostics {
   }) async {
     if (!_started) await start();
     final email = contact != null && contact.contains('@') ? contact : null;
-    final id = await Sentry.captureFeedback(
-      SentryFeedback(
-        message: email == null && contact != null && contact.isNotEmpty
-            ? '$message\n\nContact: $contact'
-            : message,
-        contactEmail: email,
-      ),
+    final name = email == null && contact != null && contact.isNotEmpty
+        ? contact
+        : null;
+    final id = await Sentry.captureMessage(
+      'Feedback: $message',
+      level: SentryLevel.info,
       withScope: (scope) async {
+        await scope.setTag(_kind, _feedback);
+        // Its own issue each, even when two messages start the same.
+        scope.fingerprint = [_feedback, SentryId.newId().toString()];
         for (final MapEntry(:key, :value) in context.entries) {
           await scope.setTag(key, value);
+        }
+        if (email != null || name != null) {
+          // SentryUser needs an id, username or email; a name alone is
+          // dropped, so other contact details go in as username.
+          await scope.setUser(SentryUser(email: email, username: name));
         }
       },
     );
     if (id == SentryId.empty()) throw const FeedbackNotSent();
   }
 }
+
+const _kind = 'soort';
+const _feedback = 'feedback';
+
+/// Whether [event] is feedback from [Diagnostics.sendFeedback].
+bool isFeedback(SentryEvent event) => event.tags?[_kind] == _feedback;
 
 class FeedbackNotSent implements Exception {
   const FeedbackNotSent();
@@ -119,8 +137,8 @@ Map<String, String> feedbackContext({
   required String version,
   required String screen,
 }) => {
-  'app.version': version,
-  'os': Platform.operatingSystem,
+  'version': version,
+  'platform': Platform.operatingSystem,
   'screen': screen,
 };
 
@@ -144,7 +162,6 @@ SentryEvent stripContexts(SentryEvent event, {bool keepSystem = false}) {
   final contexts = event.contexts;
   event.serverName = null;
   event.contexts = Contexts(
-    feedback: contexts.feedback,
     trace: contexts.trace,
     operatingSystem: keepSystem ? contexts.operatingSystem : null,
     runtimes: keepSystem ? contexts.runtimes : null,
