@@ -42,8 +42,9 @@ older ones to [`ontola/spaceman`](https://ontola.sentry.io/projects/spaceman/)
   file name. The system version goes along; breadcrumbs, host name, device
   details, language and time zone do not.
 - GlitchTip derives no location from the IP address (Sentry did, so the
-  privacy text still mentions it for older versions). It stores the address
-  with the last part zeroed.
+  privacy text still mentions it for older versions). Since 2027-01-02 the
+  server stores no IP address with events; earlier test events still hold a
+  truncated one until they expire.
 - Retention: events 90 days; an issue and its title are gone at most 97 days
   after its last event; backups can hold deleted data for about 3 more weeks.
 - GlitchTip stores Sentry's own feedback items but never shows them or
