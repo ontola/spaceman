@@ -101,9 +101,10 @@ The newest build of `main` is the [development build](https://github.com/ontola/
   interface traffic totals.
 - **Batteries** on macOS shows the laptop and connected accessories that
   report a charge level. On Windows it shows the PC's own battery, connected
-  Bluetooth accessories (the level Settings shows), and a Cooler Master
-  MM712 on its 2.4 GHz dongle or cable. Other dongle accessories are unknown
-  to Windows and need their vendor's protocol. Click a device in the sidebar
+  Bluetooth accessories (the level Settings shows), Logitech mice and
+  keyboards on a Unifying, Bolt or Lightspeed receiver or a cable (HID++),
+  and a Cooler Master MM712 on its 2.4 GHz dongle or cable. Other dongle
+  accessories are unknown to Windows and need their vendor's protocol. Click a device in the sidebar
   for a larger chart.
   SpaceMan records device names and percentages locally once a minute while
   running, using the history duration in Settings.
