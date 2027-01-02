@@ -46,14 +46,16 @@ void main() {
     await diagnostics.sendFeedback(message: 'Nice', context: context);
     final feedback = outbox.events.single;
     expect(feedback['level'], 'info');
-    expect((feedback['message'] as Map)['formatted'], 'Feedback: Nice');
+    // The title goes into alert emails, so it holds no user text.
+    expect((feedback['message'] as Map)['formatted'], 'Feedback (Explore)');
     expect(feedback['tags'], {'soort': 'feedback', ...context});
     expect(feedback, isNot(contains('user')));
     final fingerprint = feedback['fingerprint'] as List;
     expect(fingerprint.first, 'feedback');
     // Nothing about the device, language or time zone goes along unseen.
-    final contexts = (feedback['contexts'] ?? {}) as Map;
-    expect(contexts.keys, everyElement('trace'));
+    final contexts = feedback['contexts'] as Map;
+    expect(contexts.keys, unorderedEquals(['trace', feedbackContextKey]));
+    expect(contexts[feedbackContextKey], {'message': 'Nice'});
 
     outbox.events.clear();
     await diagnostics.sendFeedback(
@@ -63,12 +65,12 @@ void main() {
     );
     final withContact = outbox.events.single;
     expect(withContact['fingerprint'], isNot(fingerprint));
+    expect(withContact, isNot(contains('user')));
     // Feedback is not scrubbed: the user wrote it and saw what goes along.
-    expect(
-      (withContact['message'] as Map)['formatted'],
-      'Feedback: Slow scan\nOn my NAS /Volumes/x',
-    );
-    expect(withContact['user'], {'email': 'ann@example.com'});
+    expect((withContact['contexts'] as Map)[feedbackContextKey], {
+      'message': 'Slow scan\nOn my NAS /Volumes/x',
+      'email': 'ann@example.com',
+    });
 
     outbox.events.clear();
     await diagnostics.sendFeedback(
@@ -76,7 +78,10 @@ void main() {
       contact: 'Ann on Signal',
       context: context,
     );
-    expect(outbox.events.single['user'], {'username': 'Ann on Signal'});
+    expect((outbox.events.single['contexts'] as Map)[feedbackContextKey], {
+      'message': 'Hi',
+      'contact': 'Ann on Signal',
+    });
 
     outbox.events.clear();
     await Sentry.captureException(Exception('off'));
@@ -88,6 +93,10 @@ void main() {
     expect(jsonEncode(error), isNot(contains('plan')));
     expect((error['contexts'] as Map).keys, isNot(contains('culture')));
     expect((error['contexts'] as Map).keys, contains('os'));
+    expect(
+      (error['contexts'] as Map).keys,
+      isNot(contains(feedbackContextKey)),
+    );
 
     outbox.online = false;
     await expectLater(

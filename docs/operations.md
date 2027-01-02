@@ -41,15 +41,19 @@ older ones to [`ontola/spaceman`](https://ontola.sentry.io/projects/spaceman/)
   replaced by `<path>`. Stack frames outside Dart packages keep only their
   file name. The system version goes along; breadcrumbs, host name, device
   details, language and time zone do not.
-- GlitchTip derives no location from the IP address. Sentry did, so the
-  privacy text still mentions it for older versions.
+- GlitchTip derives no location from the IP address (Sentry did, so the
+  privacy text still mentions it for older versions). It stores the address
+  with the last part zeroed.
+- Retention: events 90 days; an issue and its title are gone at most 97 days
+  after its last event; backups can hold deleted data for about 3 more weeks.
 - GlitchTip stores Sentry's own feedback items but never shows them or
   mails about them, so feedback is a normal event at level `info`, titled
-  `Feedback: <first line>` with the full text in the message. Tags:
-  `soort=feedback`, `version`, `platform`, `screen`. An email goes in
-  `user.email`, other contact details in `user.username`, only when filled
-  in. A random fingerprint gives each message its own issue. Filter on
-  `soort:feedback` to find it. The app uses no screenshots and
+  `Feedback (<screen>)`: no user text in the title, because titles go into
+  GlitchTip's alert emails, which are sent through Postmark (US). The text
+  and any contact details go in the event context `feedback_form`
+  (`message`, `email` or `contact`, the last two only when filled in). Tags:
+  `soort=feedback`, `version`, `platform`, `screen`. A random fingerprint
+  gives each message its own issue. Filter on `soort:feedback` to find it. The app uses no screenshots and
   no release health (sessions).
 - Release `spaceman@<version>`, environment `production` for release builds
   and `development` for debug builds. Dart stack traces are readable because
